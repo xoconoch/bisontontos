@@ -1,0 +1,54 @@
+<script>
+  import { api } from '$lib/api.js';
+
+  let name = '';
+  let email = '';
+  let message = '';
+  let website = '';
+  let error = '';
+  let sent = false;
+  let submitting = false;
+
+  async function submit() {
+    error = '';
+    sent = false;
+    submitting = true;
+    try {
+      await api('/requests', {
+        method: 'POST',
+        body: { name, email, message, website }
+      });
+      sent = true;
+      name = '';
+      email = '';
+      message = '';
+    } catch (e) {
+      error = e.message;
+    } finally {
+      submitting = false;
+    }
+  }
+</script>
+
+<svelte:head><title>Contacto y correcciónes | Bisontontos</title></svelte:head>
+
+<h1>Contacto</h1>
+<p>¿Eres profesor y quieres corregir o eliminar una reseña? ¿Encontraste un error en el directorio o quieres reportar un problema general? Escríbenos por este formulario o al correo <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>.</p>
+
+<form on:submit|preventDefault={submit} style="max-width:640px">
+  <label class="field" for="name">Tu nombre</label>
+  <input id="name" type="text" bind:value={name} maxlength="100" required />
+
+  <label class="field" for="email">Tu correo</label>
+  <input id="email" type="email" bind:value={email} maxlength="120" required />
+
+  <label class="field" for="message">Mensaje</label>
+  <textarea id="message" bind:value={message} maxlength="1500" required placeholder="Incluye el nombre del profesor o la liga del perfil si aplica."></textarea>
+
+  <input type="text" bind:value={website} tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
+
+  {#if error}<div class="error-box">{error}</div>{/if}
+  {#if sent}<div class="ok-box">Solicitud recibida. Te contactaremos al correo que proporcionaste si hace falta.</div>{/if}
+
+  <button class="btn" type="submit" disabled={submitting}>{submitting ? 'Enviando...' : 'Enviar solicitud'}</button>
+</form>

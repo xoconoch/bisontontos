@@ -1,0 +1,10 @@
+/data/
+*.db
+*.db-shm
+*.db-wal
+bisontontos
+.env
+web/node_modules/
+web/.svelte-kit/
+web/build/*
+!web/build/.keep

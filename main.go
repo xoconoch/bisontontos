@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"bisontontos/internal/api"
+	"bisontontos/internal/importer"
+	"bisontontos/internal/store"
+)
+
+//go:embed all:web/build
+var embeddedWeb embed.FS
+
+func main() {
+	dbPath := flag.String("db", envOr("DB_PATH", "./data/bisontontos.db"), "ruta de la base sqlite")
+	port := flag.String("port", envOr("PORT", "8080"), "puerto http")
+	importMP := flag.Bool("import-misprofesores", false, "importar resenas de MisProfesores y salir")
+	importMPLimit := flag.Int("limit", 0, "limite de profesores a importar (0 = todos)")
+	importHor := flag.String("import-horarios", "", "URL o ruta local del PDF de horarios a importar y salir")
+	horSemester := flag.String("semester", "", "etiqueta de semestre para la importacion de horarios")
+	horApply := flag.Bool("apply", false, "aplicar cambios de la importacion de horarios")
+	flag.Parse()
+
+	if dir := filepath.Dir(*dbPath); dir != "." && dir != "" {
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	st, err := store.Open(*dbPath)
+	if err != nil {
+		log.Fatalf("no se pudo abrir la base de datos: %v", err)
+	}
+	defer st.DB.Close()
+
+	if *importMP {
+		client := &http.Client{Timeout: 45 * time.Second}
+		sum, err := importer.ImportMisProfesores(context.Background(), client, st, *importMPLimit, func(done, total int, msg string) {
+			if done%10 == 0 || done == total {
+				fmt.Printf("[%d/%d] %s\n", done, total, msg)
+			}
+		})
+		if err != nil {
+			log.Fatalf("error importando MisProfesores: %v", err)
+		}
+		fmt.Printf("profesores %d, resenas nuevas %d, omitidas %d, nuevos %d, vinculados %d, pendientes %d, errores %d\n",
+			sum.Processed, sum.ReviewsImported, sum.ReviewsSkipped, sum.NewProfessors, sum.LinkedOfficial, sum.PendingLinks, sum.Errors)
+		return
+	}
+
+	if *importHor != "" {
+		var data []byte
+		if strings.HasPrefix(*importHor, "http://") || strings.HasPrefix(*importHor, "https://") {
+			client := &http.Client{Timeout: 45 * time.Second}
+			data, err = importer.FetchHorariosPDF(context.Background(), client, *importHor)
+			if err != nil {
+				log.Fatalf("no se pudo descargar el PDF: %v", err)
+			}
+		} else {
+			data, err = os.ReadFile(*importHor)
+			if err != nil {
+				log.Fatalf("no se pudo leer el PDF: %v", err)
+			}
+		}
+		rows, err := importer.ParseHorariosPDF(data)
+		if err != nil {
+			log.Fatalf("error leyendo PDF: %v", err)
+		}
+		res, err := importer.ImportHorarios(st, rows, *horSemester, *horApply)
+		if err != nil {
+			log.Fatalf("error importando horarios: %v", err)
+		}
+		fmt.Printf("semestre %s, clases %d, profesores %d, nuevos %d, vinculados %d, aplicado %v\n",
+			res.Semester, res.Rows, len(res.Teachers), len(res.NewTeachers), len(res.LinkedTeachers), res.Applied)
+		return
+	}
+
+	srv := api.NewServer(st)
+	apiHandler := srv.Routes()
+
+	webFS, _ := fs.Sub(embeddedWeb, "web/build")
+	staticHandler := spaHandler(webFS, os.Getenv("WEB_DIR"))
+
+	mux := http.NewServeMux()
+	mux.Handle("/api/", http.StripPrefix("/api", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/api" + r.URL.Path
+		apiHandler.ServeHTTP(w, r)
+	})))
+	mux.Handle("/", staticHandler)
+
+	addr := ":" + *port
+	log.Printf("Bisontontos escuchando en http://localhost%s", addr)
+	if err := http.ListenAndServe(addr, securityHeaders(mux)); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func spaHandler(embedded fs.FS, liveDir string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.NotFound(w, r)
+			return
+		}
+		clean := path.Clean("/" + r.URL.Path)
+		rel := strings.TrimPrefix(clean, "/")
+		var content fs.FS = embedded
+		var ok bool
+		if liveDir != "" {
+			if st, err := os.Stat(liveDir); err == nil && st.IsDir() {
+				content = os.DirFS(liveDir)
+			}
+		}
+		if rel == "" {
+			rel = "index.html"
+		}
+		if info, err := fs.Stat(content, rel); err == nil && !info.IsDir() {
+			f, err := content.Open(rel)
+			if err == nil {
+				defer f.Close()
+				if rs, ok := f.(io.ReadSeeker); ok {
+					http.ServeContent(w, r, rel, info.ModTime(), rs)
+					return
+				}
+			}
+		}
+		_ = ok
+		index, err := fs.ReadFile(content, "index.html")
+		if err != nil {
+			http.Error(w, "frontend no compilado", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(index)
+	})
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

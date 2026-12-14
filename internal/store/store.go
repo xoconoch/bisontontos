@@ -1,0 +1,891 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct {
+	DB *sql.DB
+}
+
+type Professor struct {
+	ID              int64    `json:"id"`
+	Slug            string   `json:"slug"`
+	Name            string   `json:"name"`
+	NormalizedName  string   `json:"-"`
+	Verified        bool     `json:"verified"`
+	Department      string   `json:"department"`
+	Origin          string   `json:"origin"`
+	MisProfesoresID string   `json:"misprofesores_id,omitempty"`
+	CreatedAt       string   `json:"created_at"`
+	ReviewCount     int      `json:"review_count"`
+	Average         *float64 `json:"average"`
+	ImportedCount   int      `json:"imported_count"`
+	LocalCount      int      `json:"local_count"`
+	Courses         []Course `json:"courses,omitempty"`
+}
+
+type Course struct {
+	ID        int64  `json:"id"`
+	Subject   string `json:"subject"`
+	GroupName string `json:"group_name"`
+	Semester  string `json:"semester"`
+	Schedule  string `json:"schedule"`
+	Modality  string `json:"modality"`
+}
+
+type Review struct {
+	ID             int64    `json:"id"`
+	ProfessorID    int64    `json:"professor_id"`
+	ProfessorName  string   `json:"professor_name,omitempty"`
+	ProfessorSlug  string   `json:"professor_slug,omitempty"`
+	Source         string   `json:"source"`
+	SourceID       string   `json:"source_id,omitempty"`
+	SourceURL      string   `json:"source_url,omitempty"`
+	Rating         *int     `json:"rating"`
+	Difficulty     *int     `json:"difficulty"`
+	WouldTakeAgain *int     `json:"would_take_again"`
+	Comment        string   `json:"comment"`
+	Subject        string   `json:"subject"`
+	Period         string   `json:"period"`
+	Tags           []string `json:"tags"`
+	Alias          string   `json:"alias"`
+	CreatedAt      string   `json:"created_at"`
+	ImportedAt     *string  `json:"imported_at,omitempty"`
+	Status         string   `json:"status"`
+}
+
+type Report struct {
+	ID        int64  `json:"id"`
+	ReviewID  int64  `json:"review_id"`
+	Reason    string `json:"reason"`
+	Details   string `json:"details"`
+	CreatedAt string `json:"created_at"`
+	Status    string `json:"status"`
+}
+
+type Request struct {
+	ID          int64  `json:"id"`
+	ProfessorID *int64 `json:"professor_id"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Message     string `json:"message"`
+	CreatedAt   string `json:"created_at"`
+	Status      string `json:"status"`
+}
+
+type PendingLink struct {
+	ID              int64   `json:"id"`
+	MisProfesoresID string  `json:"misprofesores_id"`
+	CandidateName   string  `json:"candidate_name"`
+	ProfessorID     *int64  `json:"professor_id"`
+	Score           float64 `json:"score"`
+	Reason          string  `json:"reason"`
+	Status          string  `json:"status"`
+	CreatedAt       string  `json:"created_at"`
+}
+
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
+		return nil, err
+	}
+	s := &Store{DB: db}
+	if err := s.migrate(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	schema := `
+CREATE TABLE IF NOT EXISTS professors (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	slug TEXT NOT NULL UNIQUE,
+	name TEXT NOT NULL,
+	normalized_name TEXT NOT NULL,
+	verified INTEGER NOT NULL DEFAULT 0,
+	department TEXT NOT NULL DEFAULT '',
+	origin TEXT NOT NULL DEFAULT 'user',
+	misprofesores_id TEXT UNIQUE,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_prof_norm ON professors(normalized_name);
+CREATE INDEX IF NOT EXISTS idx_prof_verified ON professors(verified);
+CREATE TABLE IF NOT EXISTS courses (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	professor_id INTEGER NOT NULL REFERENCES professors(id) ON DELETE CASCADE,
+	subject TEXT NOT NULL,
+	group_name TEXT NOT NULL DEFAULT '',
+	semester TEXT NOT NULL,
+	schedule TEXT NOT NULL DEFAULT '',
+	modality TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS reviews (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	professor_id INTEGER NOT NULL REFERENCES professors(id) ON DELETE CASCADE,
+	source TEXT NOT NULL DEFAULT 'local',
+	source_id TEXT,
+	source_url TEXT NOT NULL DEFAULT '',
+	rating INTEGER,
+	difficulty INTEGER,
+	would_take_again INTEGER,
+	comment TEXT NOT NULL,
+	subject TEXT NOT NULL DEFAULT '',
+	period TEXT NOT NULL DEFAULT '',
+	tags TEXT NOT NULL DEFAULT '[]',
+	raw_json TEXT NOT NULL DEFAULT '',
+	alias TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	imported_at TEXT,
+	status TEXT NOT NULL DEFAULT 'visible',
+	ip_hash TEXT NOT NULL DEFAULT '',
+	UNIQUE(source, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_prof ON reviews(professor_id, status);
+CREATE TABLE IF NOT EXISTS reports (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+	reason TEXT NOT NULL,
+	details TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'open'
+);
+CREATE TABLE IF NOT EXISTS requests (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	professor_id INTEGER,
+	name TEXT NOT NULL,
+	email TEXT NOT NULL,
+	message TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'open'
+);
+CREATE TABLE IF NOT EXISTS pending_links (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	misprofesores_id TEXT NOT NULL,
+	candidate_name TEXT NOT NULL,
+	professor_id INTEGER,
+	score REAL NOT NULL DEFAULT 0,
+	reason TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'open',
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS imports (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	kind TEXT NOT NULL,
+	summary TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+`
+	_, err := s.DB.Exec(schema)
+	return err
+}
+
+func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+func (s *Store) LogImport(kind, summary string) {
+	_, _ = s.DB.Exec(`INSERT INTO imports (kind, summary, created_at) VALUES (?,?,?)`, kind, summary, now())
+}
+
+func (s *Store) RecentImports(limit int) ([]map[string]any, error) {
+	rows, err := s.DB.Query(`SELECT id, kind, summary, created_at FROM imports ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []map[string]any
+	for rows.Next() {
+		var id int64
+		var kind, summary, created string
+		if err := rows.Scan(&id, &kind, &summary, &created); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{"id": id, "kind": kind, "summary": summary, "created_at": created})
+	}
+	return out, nil
+}
+
+func nullInt(v sql.NullInt64) *int {
+	if !v.Valid {
+		return nil
+	}
+	i := int(v.Int64)
+	return &i
+}
+
+func scanProfessor(row interface{ Scan(...any) error }) (Professor, error) {
+	var p Professor
+	var verified int
+	var mpID sql.NullString
+	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.NormalizedName, &verified, &p.Department, &p.Origin, &mpID, &p.CreatedAt)
+	if err != nil {
+		return p, err
+	}
+	p.Verified = verified == 1
+	if mpID.Valid {
+		p.MisProfesoresID = mpID.String
+	}
+	return p, nil
+}
+
+const profSelect = `SELECT p.id, p.slug, p.name, p.normalized_name, p.verified, p.department, p.origin, p.misprofesores_id, p.created_at,
+ COALESCE(SUM(CASE WHEN r.status='visible' THEN 1 ELSE 0 END),0) as review_count,
+ AVG(CASE WHEN r.status='visible' AND r.rating IS NOT NULL THEN r.rating END) as average,
+ COALESCE(SUM(CASE WHEN r.status='visible' AND r.source='misprofesores' THEN 1 ELSE 0 END),0) as imported_count,
+ COALESCE(SUM(CASE WHEN r.status='visible' AND r.source='local' THEN 1 ELSE 0 END),0) as local_count
+ FROM professors p LEFT JOIN reviews r ON r.professor_id = p.id`
+
+func scanProfessorWithStats(row interface{ Scan(...any) error }) (Professor, error) {
+	var p Professor
+	var verified int
+	var mpID sql.NullString
+	var avg sql.NullFloat64
+	err := row.Scan(&p.ID, &p.Slug, &p.Name, &p.NormalizedName, &verified, &p.Department, &p.Origin, &mpID, &p.CreatedAt, &p.ReviewCount, &avg, &p.ImportedCount, &p.LocalCount)
+	if err != nil {
+		return p, err
+	}
+	p.Verified = verified == 1
+	if mpID.Valid {
+		p.MisProfesoresID = mpID.String
+	}
+	if avg.Valid {
+		v := avg.Float64
+		p.Average = &v
+	}
+	return p, nil
+}
+
+type ProfessorFilter struct {
+	Query      string
+	Verified   string
+	Department string
+	Sort       string
+	Limit      int
+	Offset     int
+}
+
+func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
+	where := []string{"1=1"}
+	args := []any{}
+	if f.Query != "" {
+		like := "%" + strings.ToLower(f.Query) + "%"
+		where = append(where, `(p.name LIKE ? COLLATE NOCASE OR p.department LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM courses c WHERE c.professor_id=p.id AND c.subject LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM reviews rr WHERE rr.professor_id=p.id AND rr.status='visible' AND rr.subject LIKE ? COLLATE NOCASE))`)
+		args = append(args, like, like, like, like)
+	}
+	if f.Verified == "verified" {
+		where = append(where, "p.verified=1")
+	} else if f.Verified == "unverified" {
+		where = append(where, "p.verified=0")
+	}
+	if f.Department != "" {
+		where = append(where, "p.department LIKE ? COLLATE NOCASE")
+		args = append(args, "%"+f.Department+"%")
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM professors p WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	order := "p.name COLLATE NOCASE ASC"
+	switch f.Sort {
+	case "rating":
+		order = "average DESC NULLS LAST, review_count DESC"
+	case "reviews":
+		order = "review_count DESC, p.name COLLATE NOCASE ASC"
+	case "recent":
+		order = "p.created_at DESC"
+	}
+	if f.Limit <= 0 || f.Limit > 100 {
+		f.Limit = 30
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	q := profSelect + ` WHERE ` + whereSQL + ` GROUP BY p.id ORDER BY ` + order + ` LIMIT ? OFFSET ?`
+	args = append(args, f.Limit, f.Offset)
+	rows, err := s.DB.Query(q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Professor
+	for rows.Next() {
+		p, err := scanProfessorWithStats(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, p)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) GetProfessorBySlug(slug string) (*Professor, error) {
+	q := profSelect + ` WHERE p.slug=? GROUP BY p.id`
+	p, err := scanProfessorWithStats(s.DB.QueryRow(q, slug))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachCourses(&p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (s *Store) GetProfessorByID(id int64) (*Professor, error) {
+	q := profSelect + ` WHERE p.id=? GROUP BY p.id`
+	p, err := scanProfessorWithStats(s.DB.QueryRow(q, id))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachCourses(&p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (s *Store) attachCourses(p *Professor) error {
+	rows, err := s.DB.Query(`SELECT id, subject, group_name, semester, schedule, modality FROM courses WHERE professor_id=? ORDER BY semester DESC, subject`, p.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c Course
+		if err := rows.Scan(&c.ID, &c.Subject, &c.GroupName, &c.Semester, &c.Schedule, &c.Modality); err != nil {
+			return err
+		}
+		p.Courses = append(p.Courses, c)
+	}
+	return rows.Err()
+}
+
+func (s *Store) ProfessorByNormalized(norm string) ([]Professor, error) {
+	rows, err := s.DB.Query(profSelect+` WHERE p.normalized_name=? GROUP BY p.id`, norm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Professor
+	for rows.Next() {
+		p, err := scanProfessorWithStats(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ProfessorByMisProfesoresID(id string) (*Professor, error) {
+	if id == "" {
+		return nil, sql.ErrNoRows
+	}
+	q := profSelect + ` WHERE p.misprofesores_id=? GROUP BY p.id`
+	p, err := scanProfessorWithStats(s.DB.QueryRow(q, id))
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (s *Store) FindAllProfessorsLight() ([]Professor, error) {
+	rows, err := s.DB.Query(`SELECT id, slug, name, normalized_name, verified, department, origin, misprofesores_id, created_at FROM professors`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Professor
+	for rows.Next() {
+		p, err := scanProfessor(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CreateProfessor(name, department, origin, misID, slug string, verified bool) (*Professor, error) {
+	t := now()
+	v := 0
+	if verified {
+		v = 1
+	}
+	var mp any
+	if misID != "" {
+		mp = misID
+	}
+	res, err := s.DB.Exec(`INSERT INTO professors (slug, name, normalized_name, verified, department, origin, misprofesores_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		slug, name, NormalizeName(name), v, department, origin, mp, t, t)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return s.GetProfessorByID(id)
+}
+
+func (s *Store) UpdateProfessor(id int64, name, department, slug string, verified bool) error {
+	v := 0
+	if verified {
+		v = 1
+	}
+	norm := NormalizeName(name)
+	_, err := s.DB.Exec(`UPDATE professors SET name=?, normalized_name=?, department=?, slug=?, verified=?, updated_at=? WHERE id=?`, name, norm, department, slug, v, now(), id)
+	return err
+}
+
+func (s *Store) SetProfessorSlug(id int64, slug string) error {
+	_, err := s.DB.Exec(`UPDATE professors SET slug=?, updated_at=? WHERE id=?`, slug, now(), id)
+	return err
+}
+
+func (s *Store) DeleteProfessor(id int64) error {
+	_, err := s.DB.Exec(`DELETE FROM professors WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) MergeProfessors(targetID, sourceID int64) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE reviews SET professor_id=? WHERE professor_id=?`, targetID, sourceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE courses SET professor_id=? WHERE professor_id=?`, targetID, sourceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM professors WHERE id=?`, sourceID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) AddCourse(professorID int64, c Course) error {
+	_, err := s.DB.Exec(`INSERT INTO courses (professor_id, subject, group_name, semester, schedule, modality) VALUES (?,?,?,?,?,?)`,
+		professorID, c.Subject, c.GroupName, c.Semester, c.Schedule, c.Modality)
+	return err
+}
+
+func (s *Store) ReplaceCoursesForSemester(professorID int64, semester string, courses []Course) error {
+	if _, err := s.DB.Exec(`DELETE FROM courses WHERE professor_id=? AND semester=?`, professorID, semester); err != nil {
+		return err
+	}
+	for _, c := range courses {
+		if err := s.AddCourse(professorID, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) ListReviews(professorID int64, includeHidden bool) ([]Review, error) {
+	q := `SELECT id, professor_id, source, COALESCE(source_id,''), source_url, rating, difficulty, would_take_again, comment, subject, period, tags, alias, created_at, imported_at, status FROM reviews WHERE professor_id=?`
+	if !includeHidden {
+		q += ` AND status='visible'`
+	}
+	q += ` ORDER BY created_at DESC, id DESC`
+	rows, err := s.DB.Query(q, professorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanReviews(rows)
+}
+
+func scanReviews(rows *sql.Rows) ([]Review, error) {
+	var out []Review
+	for rows.Next() {
+		var r Review
+		var rating, diff, take sql.NullInt64
+		var imported sql.NullString
+		var tags string
+		if err := rows.Scan(&r.ID, &r.ProfessorID, &r.Source, &r.SourceID, &r.SourceURL, &rating, &diff, &take, &r.Comment, &r.Subject, &r.Period, &tags, &r.Alias, &r.CreatedAt, &imported, &r.Status); err != nil {
+			return nil, err
+		}
+		r.Rating = nullInt(rating)
+		r.Difficulty = nullInt(diff)
+		r.WouldTakeAgain = nullInt(take)
+		if imported.Valid {
+			v := imported.String
+			r.ImportedAt = &v
+		}
+		r.Tags = []string{}
+		_ = json.Unmarshal([]byte(tags), &r.Tags)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListAllReviews(status string, limit int) ([]Review, error) {
+	q := `SELECT r.id, r.professor_id, r.source, COALESCE(r.source_id,''), r.source_url, r.rating, r.difficulty, r.would_take_again, r.comment, r.subject, r.period, r.tags, r.alias, r.created_at, r.imported_at, r.status, p.name, p.slug FROM reviews r JOIN professors p ON p.id=r.professor_id`
+	args := []any{}
+	if status != "" {
+		q += ` WHERE r.status=?`
+		args = append(args, status)
+	}
+	q += ` ORDER BY r.id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.DB.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Review
+	for rows.Next() {
+		var r Review
+		var rating, diff, take sql.NullInt64
+		var imported sql.NullString
+		var tags string
+		if err := rows.Scan(&r.ID, &r.ProfessorID, &r.Source, &r.SourceID, &r.SourceURL, &rating, &diff, &take, &r.Comment, &r.Subject, &r.Period, &tags, &r.Alias, &r.CreatedAt, &imported, &r.Status, &r.ProfessorName, &r.ProfessorSlug); err != nil {
+			return nil, err
+		}
+		r.Rating = nullInt(rating)
+		r.Difficulty = nullInt(diff)
+		r.WouldTakeAgain = nullInt(take)
+		if imported.Valid {
+			v := imported.String
+			r.ImportedAt = &v
+		}
+		r.Tags = []string{}
+		_ = json.Unmarshal([]byte(tags), &r.Tags)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RecentReviews(limit int) ([]Review, error) {
+	q := `SELECT r.id, r.professor_id, r.source, COALESCE(r.source_id,''), r.source_url, r.rating, r.difficulty, r.would_take_again, r.comment, r.subject, r.period, r.tags, r.alias, r.created_at, r.imported_at, r.status, p.name, p.slug FROM reviews r JOIN professors p ON p.id=r.professor_id WHERE r.status='visible' AND r.source='local' ORDER BY r.id DESC LIMIT ?`
+	rows, err := s.DB.Query(q, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Review
+	for rows.Next() {
+		var r Review
+		var rating, diff, take sql.NullInt64
+		var imported sql.NullString
+		var tags string
+		if err := rows.Scan(&r.ID, &r.ProfessorID, &r.Source, &r.SourceID, &r.SourceURL, &rating, &diff, &take, &r.Comment, &r.Subject, &r.Period, &tags, &r.Alias, &r.CreatedAt, &imported, &r.Status, &r.ProfessorName, &r.ProfessorSlug); err != nil {
+			return nil, err
+		}
+		r.Rating = nullInt(rating)
+		r.Difficulty = nullInt(diff)
+		r.WouldTakeAgain = nullInt(take)
+		if imported.Valid {
+			v := imported.String
+			r.ImportedAt = &v
+		}
+		r.Tags = []string{}
+		_ = json.Unmarshal([]byte(tags), &r.Tags)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+type NewReview struct {
+	ProfessorID    int64
+	Source         string
+	SourceID       string
+	SourceURL      string
+	Rating         *int
+	Difficulty     *int
+	WouldTakeAgain *int
+	Comment        string
+	Subject        string
+	Period         string
+	Tags           []string
+	RawJSON        string
+	Alias          string
+	CreatedAt      string
+	ImportedAt     *string
+	Status         string
+	IPHash         string
+}
+
+func (s *Store) CreateReview(n NewReview) (int64, error) {
+	if n.CreatedAt == "" {
+		n.CreatedAt = now()
+	}
+	if n.Status == "" {
+		n.Status = "visible"
+	}
+	if n.Tags == nil {
+		n.Tags = []string{}
+	}
+	tags, _ := json.Marshal(n.Tags)
+	var rating, diff, take, imported, sourceID any
+	if n.Rating != nil {
+		rating = *n.Rating
+	}
+	if n.Difficulty != nil {
+		diff = *n.Difficulty
+	}
+	if n.WouldTakeAgain != nil {
+		take = *n.WouldTakeAgain
+	}
+	if n.ImportedAt != nil {
+		imported = *n.ImportedAt
+	}
+	if n.SourceID != "" {
+		sourceID = n.SourceID
+	}
+	res, err := s.DB.Exec(`INSERT INTO reviews (professor_id, source, source_id, source_url, rating, difficulty, would_take_again, comment, subject, period, tags, raw_json, alias, created_at, imported_at, status, ip_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		n.ProfessorID, n.Source, sourceID, n.SourceURL, rating, diff, take, n.Comment, n.Subject, n.Period, string(tags), n.RawJSON, n.Alias, n.CreatedAt, imported, n.Status, n.IPHash)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) ReviewExists(source, sourceID string) bool {
+	if sourceID == "" {
+		return false
+	}
+	var n int
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reviews WHERE source=? AND source_id=?`, source, sourceID).Scan(&n)
+	return n > 0
+}
+
+func (s *Store) DeleteReview(id int64) error {
+	_, err := s.DB.Exec(`DELETE FROM reviews WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) SetReviewStatus(id int64, status string) error {
+	_, err := s.DB.Exec(`UPDATE reviews SET status=? WHERE id=?`, status, id)
+	return err
+}
+
+func (s *Store) CreateReport(reviewID int64, reason, details string) error {
+	_, err := s.DB.Exec(`INSERT INTO reports (review_id, reason, details, created_at) VALUES (?,?,?,?)`, reviewID, reason, details, now())
+	return err
+}
+
+func (s *Store) ListReports(status string) ([]Report, error) {
+	q := `SELECT id, review_id, reason, details, created_at, status FROM reports`
+	args := []any{}
+	if status != "" {
+		q += ` WHERE status=?`
+		args = append(args, status)
+	}
+	q += ` ORDER BY id DESC`
+	rows, err := s.DB.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Report
+	for rows.Next() {
+		var r Report
+		if err := rows.Scan(&r.ID, &r.ReviewID, &r.Reason, &r.Details, &r.CreatedAt, &r.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ResolveReport(id int64, status string) error {
+	_, err := s.DB.Exec(`UPDATE reports SET status=? WHERE id=?`, status, id)
+	return err
+}
+
+func (s *Store) CreateRequest(professorID *int64, name, email, message string) error {
+	_, err := s.DB.Exec(`INSERT INTO requests (professor_id, name, email, message, created_at) VALUES (?,?,?,?,?)`, professorID, name, email, message, now())
+	return err
+}
+
+func (s *Store) ListRequests() ([]Request, error) {
+	rows, err := s.DB.Query(`SELECT id, professor_id, name, email, message, created_at, status FROM requests ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Request
+	for rows.Next() {
+		var r Request
+		var pid sql.NullInt64
+		if err := rows.Scan(&r.ID, &pid, &r.Name, &r.Email, &r.Message, &r.CreatedAt, &r.Status); err != nil {
+			return nil, err
+		}
+		if pid.Valid {
+			v := pid.Int64
+			r.ProfessorID = &v
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ResolveRequest(id int64, status string) error {
+	_, err := s.DB.Exec(`UPDATE requests SET status=? WHERE id=?`, status, id)
+	return err
+}
+
+func (s *Store) AddPendingLink(misID, name string, professorID *int64, score float64, reason string) error {
+	_, err := s.DB.Exec(`INSERT INTO pending_links (misprofesores_id, candidate_name, professor_id, score, reason, created_at) VALUES (?,?,?,?,?,?)`, misID, name, professorID, score, reason, now())
+	return err
+}
+
+func (s *Store) ListPendingLinks() ([]PendingLink, error) {
+	rows, err := s.DB.Query(`SELECT id, misprofesores_id, candidate_name, professor_id, score, reason, status, created_at FROM pending_links WHERE status='open' ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingLink
+	for rows.Next() {
+		var p PendingLink
+		var pid sql.NullInt64
+		if err := rows.Scan(&p.ID, &p.MisProfesoresID, &p.CandidateName, &pid, &p.Score, &p.Reason, &p.Status, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		if pid.Valid {
+			v := pid.Int64
+			p.ProfessorID = &v
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ResolvePendingLink(id int64, professorID int64) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var misID string
+	var placeholderID sql.NullInt64
+	if err := tx.QueryRow(`SELECT misprofesores_id, professor_id FROM pending_links WHERE id=?`, id).Scan(&misID, &placeholderID); err != nil {
+		return err
+	}
+	var misArg any
+	if misID != "" {
+		misArg = misID
+	}
+	if placeholderID.Valid && placeholderID.Int64 != professorID {
+		srcID := placeholderID.Int64
+		if _, err := tx.Exec(`UPDATE reviews SET professor_id=? WHERE professor_id=?`, professorID, srcID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE courses SET professor_id=? WHERE professor_id=?`, professorID, srcID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM professors WHERE id=?`, srcID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE professors SET misprofesores_id=COALESCE(misprofesores_id, ?) WHERE id=?`, misArg, professorID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE pending_links SET status='resolved', professor_id=? WHERE id=?`, professorID, id); err != nil {
+		return err
+	}
+	if misID != "" {
+		if _, err := tx.Exec(`UPDATE pending_links SET status='resolved' WHERE misprofesores_id=? AND status='open'`, misID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) DismissPendingLink(id int64) error {
+	_, err := s.DB.Exec(`UPDATE pending_links SET status='dismissed' WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) DeletePendingForMisID(misID string) error {
+	_, err := s.DB.Exec(`UPDATE pending_links SET status='resolved' WHERE misprofesores_id=?`, misID)
+	return err
+}
+
+func (s *Store) Stats() (map[string]any, error) {
+	var profs, verified, reviews, imported, pending, reports int
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM professors`).Scan(&profs)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM professors WHERE verified=1`).Scan(&verified)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reviews WHERE status='visible'`).Scan(&reviews)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reviews WHERE source='misprofesores' AND status='visible'`).Scan(&imported)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM pending_links WHERE status='open'`).Scan(&pending)
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reports WHERE status='open'`).Scan(&reports)
+	return map[string]any{"professors": profs, "verified": verified, "reviews": reviews, "imported_reviews": imported, "pending_links": pending, "open_reports": reports}, nil
+}
+
+var ErrNotFound = errors.New("not found")
+var ErrDuplicate = errors.New("duplicate")
+
+func IsUniqueErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "unique")
+}
+
+func (s *Store) ListDepartments() ([]string, error) {
+	rows, err := s.DB.Query(`SELECT DISTINCT department FROM professors WHERE department != '' ORDER BY department COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CountCourses() (int, error) {
+	var n int
+	err := s.DB.QueryRow(`SELECT COUNT(*) FROM courses`).Scan(&n)
+	return n, err
+}
+
+func (s *Store) DebugCount(table string) (int, error) {
+	if table != "professors" && table != "reviews" && table != "courses" && table != "pending_links" {
+		return 0, fmt.Errorf("bad table")
+	}
+	var n int
+	err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n)
+	return n, err
+}
+
+func (s *Store) MarkProfessorVerified(id int64, department string) error {
+	if department == "" {
+		_, err := s.DB.Exec(`UPDATE professors SET verified=1, updated_at=? WHERE id=?`, now(), id)
+		return err
+	}
+	_, err := s.DB.Exec(`UPDATE professors SET verified=1, department=CASE WHEN department='' THEN ? ELSE department END, updated_at=? WHERE id=?`, department, now(), id)
+	return err
+}
+
+func (s *Store) SetMisProfesoresID(id int64, misID string) error {
+	_, err := s.DB.Exec(`UPDATE professors SET misprofesores_id=?, updated_at=? WHERE id=?`, misID, now(), id)
+	return err
+}
+
+func (s *Store) UpdateDepartmentIfEmpty(id int64, department string) error {
+	if department == "" {
+		return nil
+	}
+	_, err := s.DB.Exec(`UPDATE professors SET department=?, updated_at=? WHERE id=? AND department=''`, department, now(), id)
+	return err
+}

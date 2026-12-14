@@ -1,0 +1,74 @@
+# Bisontontos
+
+Sitio de reseñas anónimas de profesores de la FCFM de la UANL. Usa una interfaz inspirada en el estilo Frutiger Metro / Y2K glossy de lucida.to, con backend en Go, SQLite y frontend en SvelteKit (SPA estática incrustada en el binario).
+
+## Funciones
+
+- Directorio de profesores con búsqueda por nombre, materia o departamento, filtros por Verificado / No Verificado y orden por promedio o número de reseñas.
+- Perfiles con materias y grupos del PDF oficial de horarios, promedio general, desglose de reseñas nuevas e importadas y lista de reseñas.
+- Reseñas anónimas sin cuenta: calidad 1 a 10, dificultad 1 a 5, recomendación, etiquetas, materia, periodo, alias opcional y comentario.
+- Alta inmediata de profesores no verificados por parte de usuarios, con detección de duplicados y vinculación automática al PDF oficial normalizando mayúsculas y acentos.
+- Importación manual del PDF oficial de horarios desde el panel de admin, con previsualización antes de aplicar.
+- Importación de las reseñas existentes de MisProfesores.com (escuela UANL FCFM), marcadas como importadas y con enlace a la fuente.
+- Cola de vinculaciones pendientes para nombres ambiguos o parecidos, fusión y edición de profesores, moderación de reseñas, reportes y solicitudes de contacto.
+- Anti abuso: Cloudflare Turnstile opcional, honeypot y límite de intentos por IP hasheada.
+
+## Levantar con Docker
+
+1. Copia `.env.example` a `.env` y cambia `ADMIN_PASSWORD` y `SESSION_SECRET`.
+2. Ejecuta `docker compose up -d --build`.
+3. Abre `http://localhost:8080`. El panel de admin está en `/admin`.
+
+Para importar datos entra al panel de admin:
+
+- En "Resumen e importaciones" pega la URL del aviso de horarios de la FCFM y usa "Previsualizar PDF" y luego "Aplicar importación".
+- Usa "Iniciar importación de MisProfesores" para copiar las reseñas existentes. Se ejecuta en segundo plano y se puede repetir sin duplicar reseñas.
+
+También se puede importar por línea de comandos dentro del contenedor o en local:
+
+```bash
+go run . -import-horarios "https://www.fcfm.uanl.mx/avisos/horarios-de-clase-semestre-enero-junio-2027/" -semester enero-junio-2027 -apply
+go run . -import-misprofesores
+```
+
+## Desarrollo local
+
+Requisitos: Go 1.24 o superior, Node 24 o superior.
+
+```bash
+cd web
+npm install
+npm run build
+cd ..
+go run .
+```
+
+Para desarrollar el frontend con recarga en caliente:
+
+```bash
+# terminal 1
+go run .
+# terminal 2
+cd web && npm run dev
+```
+
+Vite hace proxy de `/api` hacia `http://localhost:8080`.
+
+## Variables de entorno
+
+| Variable | Valor por defecto | Uso |
+| --- | --- | --- |
+| `PORT` | `8080` | Puerto HTTP |
+| `DB_PATH` | `./data/bisontontos.db` | Ruta del archivo SQLite |
+| `ADMIN_PASSWORD` | `admin` | Contraseña del panel de admin. Cámbiala siempre en producción |
+| `SESSION_SECRET` | `change-me-in-production` | Secreto para firmar la cookie de sesión y hashear IPs |
+| `TURNSTILE_SITE_KEY` | vacío | Site key de Cloudflare Turnstile. Si está vacío no se muestra captcha |
+| `TURNSTILE_SECRET_KEY` | vacío | Secret key de Cloudflare Turnstile |
+| `WEB_DIR` | vacío | Carpeta con el build de Svelte para servir desde disco en desarrollo |
+
+## Notas
+
+- Las reseñas importadas de MisProfesores.com se muestran con atribución y enlace a la fuente. El operador del sitio asume la responsabilidad de su uso.
+- La lista verificada se deriva del PDF de horarios publicado por la FCFM. Los profesores que solo existen en MisProfesores o fueron agregados por usuarios llevan la etiqueta "No verificado".
+- Los datos se guardan en un volumen Docker persistente. Respalda el archivo SQLite de forma periódica.
+- Contacto del sitio: contacto@cordovault.com

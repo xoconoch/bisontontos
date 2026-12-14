@@ -1,0 +1,41 @@
+export class ApiError extends Error {
+  constructor(message, status, data) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+export async function api(path, options = {}) {
+  const opts = { credentials: 'include', ...options };
+  if (opts.body && !(opts.body instanceof FormData)) {
+    opts.headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    if (typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch('/api' + path, opts);
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  if (!res.ok) {
+    throw new ApiError((data && data.error) || 'Error de conexion', res.status, data);
+  }
+  return data;
+}
+
+export function fmtAvg(v) {
+  if (v === null || v === undefined) return 'Sin datos';
+  return Number(v).toFixed(1);
+}
+
+export function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('es-MX', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+export function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
+}

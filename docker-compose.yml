@@ -1,0 +1,16 @@
+services:
+  bisontontos:
+    build: .
+    image: bisontontos:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      SESSION_SECRET: ${SESSION_SECRET:-cambia-esta-cadena-en-produccion}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+    volumes:
+      - bisontontos_data:/data
+volumes:
+  bisontontos_data:
