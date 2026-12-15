@@ -18,14 +18,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if subjects == nil {
 		subjects = []store.Subject{}
 	}
-	departments, _ := s.Store.ListDepartments()
-	if departments == nil {
-		departments = []string{}
-	}
 	writeJSON(w, 200, map[string]any{
 		"turnstile_site_key": s.TurnstileKey,
 		"subjects":           subjects,
-		"departments":        departments,
 	})
 }
 

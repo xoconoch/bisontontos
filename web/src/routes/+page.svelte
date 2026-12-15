@@ -1,7 +1,6 @@
 <script>
   import { onMount, onDestroy, tick } from 'svelte';
   import { api, fmtAvg } from '$lib/api.js';
-  import { siteConfig } from '$lib/stores.js';
   import Icon from '$lib/Icon.svelte';
   import Sheet from '$lib/Sheet.svelte';
   import PullToRefresh from '$lib/PullToRefresh.svelte';
@@ -32,7 +31,6 @@
   let q = '';
   let sort = 'reviews';
   let verified = '';
-  let department = '';
   let loadedPages = 1;
   let total = 0;
   let items = [];
@@ -52,19 +50,16 @@
   let filterOpen = false;
   let draftSort = 'reviews';
   let draftVerified = '';
-  let draftDepartment = '';
 
   let sentinel = null;
   let observer = null;
   let scrollRestoreTimer = null;
   let leavingViaCard = false;
 
-  $: departments = $siteConfig.departments || [];
-  $: filterCount = (sort !== 'reviews' ? 1 : 0) + (verified ? 1 : 0) + (department ? 1 : 0);
+  $: filterCount = (sort !== 'reviews' ? 1 : 0) + (verified ? 1 : 0);
   $: activeChips = [
     ...(sort !== 'reviews' ? [{ key: 'sort', label: sortLabels[sort] || sort }] : []),
-    ...(verified ? [{ key: 'verified', label: verified === 'verified' ? 'Verificados' : 'No verificados' }] : []),
-    ...(department ? [{ key: 'department', label: department }] : [])
+    ...(verified ? [{ key: 'verified', label: verified === 'verified' ? 'Verificados' : 'No verificados' }] : [])
   ];
   $: canLoadMore = firstLoadDone && !loading && !loadingMore && items.length < total && !moreError && !error;
   $: resultLabel = loading && !items.length ? 'Buscando…' : `${total} ${total === 1 ? 'profesor' : 'profesores'}`;
@@ -93,7 +88,6 @@
     if (q.trim()) params.set('q', q.trim());
     if (sort && sort !== 'reviews') params.set('sort', sort);
     if (verified) params.set('verified', verified);
-    if (department) params.set('department', department);
     return params;
   }
 
@@ -113,7 +107,6 @@
     directoryMemory.q = q;
     directoryMemory.sort = sort;
     directoryMemory.verified = verified;
-    directoryMemory.department = department;
   }
 
   function syncUrl() {
@@ -128,7 +121,7 @@
 
   function readFiltersFromSearch(searchStr) {
     const sp = new URLSearchParams(searchStr || '');
-    const hasAnyParam = ['q', 'sort', 'verified', 'department'].some((key) => sp.has(key));
+    const hasAnyParam = ['q', 'sort', 'verified'].some((key) => sp.has(key));
     const prefs = getDirectoryPrefs();
 
     q = sp.get('q') || '';
@@ -136,11 +129,9 @@
       sort = sp.get('sort') || 'reviews';
       const urlVerified = sp.get('verified');
       verified = urlVerified === 'verified' || urlVerified === 'unverified' ? urlVerified : '';
-      department = sp.get('department') || '';
     } else {
       sort = prefs.sort;
       verified = prefs.verified;
-      department = prefs.department;
     }
   }
 
@@ -182,7 +173,7 @@
       error = '';
       if (reset) {
         syncUrl();
-        saveDirectoryPrefs({ sort, verified, department });
+        saveDirectoryPrefs({ sort, verified });
       }
       saveMemory(false);
       if (reset && options.pull) toast('Directorio actualizado', { type: 'success', duration: 2200 });
@@ -266,21 +257,18 @@
   function openFilters() {
     draftSort = sort;
     draftVerified = verified;
-    draftDepartment = department;
     filterOpen = true;
   }
 
   function resetDraftFilters() {
     draftSort = 'reviews';
     draftVerified = '';
-    draftDepartment = '';
   }
 
   function applyFilters() {
-    const changed = draftSort !== sort || draftVerified !== verified || draftDepartment !== department;
+    const changed = draftSort !== sort || draftVerified !== verified;
     sort = draftSort;
     verified = draftVerified;
-    department = draftDepartment;
     filterOpen = false;
     if (changed) {
       haptic(8);
@@ -292,7 +280,6 @@
   function clearChip(key) {
     if (key === 'sort') sort = 'reviews';
     if (key === 'verified') verified = '';
-    if (key === 'department') department = '';
     haptic(6);
     firstLoadDone = false;
     search(true);
@@ -302,7 +289,6 @@
     if (!filterCount) return;
     sort = 'reviews';
     verified = '';
-    department = '';
     haptic(6);
     firstLoadDone = false;
     search(true);
@@ -497,7 +483,6 @@
               {#if p.verified}<span class="badge ok">Verificado</span>{/if}
             </div>
             <div class="prof-meta">
-              {#if p.department}<span class="prof-dept">{p.department}</span>{/if}
               {#if p.subjects && p.subjects.length}
                 Materias: {p.subjects.slice(0, 4).map((s) => s.name).join(', ')}{#if p.subjects.length > 4} y {p.subjects.length - 4} más{/if}
               {:else}
@@ -561,16 +546,6 @@
         <button class="segment" class:active={draftVerified === 'unverified'} type="button" on:click={() => (draftVerified = 'unverified')}>No verificados</button>
       </div>
     </fieldset>
-
-    <div class="filter-group">
-      <label class="field" for="dept-filter">Departamento</label>
-      <select id="dept-filter" bind:value={draftDepartment}>
-        <option value="">Todos los departamentos</option>
-        {#each departments as d}
-          <option value={d}>{d}</option>
-        {/each}
-      </select>
-    </div>
 
     <div class="filter-actions">
       <button class="btn dark filter-btn-secondary" type="button" on:click={resetDraftFilters}>Restablecer</button>
@@ -777,8 +752,6 @@
   .empty-state p { margin-bottom: 10px; }
 
   .prof-name .badge { margin-left: 5px; vertical-align: 1px; }
-  .prof-dept { font-weight: 600; color: #5a3a44; }
-  .prof-dept::after { content: ' · '; font-weight: 400; }
 
   .load-more-zone {
     display: flex;

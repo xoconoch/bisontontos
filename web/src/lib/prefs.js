@@ -79,16 +79,14 @@ export function getDirectoryPrefs() {
   const prefs = readJSON(KEY_PREFS, {});
   return {
     sort: typeof prefs.sort === 'string' && prefs.sort ? prefs.sort : 'reviews',
-    verified: prefs.verified === 'verified' || prefs.verified === 'unverified' ? prefs.verified : '',
-    department: typeof prefs.department === 'string' ? prefs.department : ''
+    verified: prefs.verified === 'verified' || prefs.verified === 'unverified' ? prefs.verified : ''
   };
 }
 
 export function saveDirectoryPrefs(prefs) {
   writeJSON(KEY_PREFS, {
     sort: prefs.sort || 'reviews',
-    verified: prefs.verified || '',
-    department: prefs.department || ''
+    verified: prefs.verified || ''
   });
 }
 
@@ -128,6 +126,5 @@ export const directoryMemory = {
   scrollY: 0,
   q: '',
   sort: 'reviews',
-  verified: '',
-  department: ''
+  verified: ''
 };
