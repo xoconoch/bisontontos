@@ -141,9 +141,10 @@ func fetchHTML(ctx context.Context, client *http.Client, url string) (string, er
 }
 
 var (
-	dateRe    = regexp.MustCompile(`(\d{1,2})/([A-Za-z]{3})/(\d{4})`)
-	commentID = regexp.MustCompile(`Reportar-Comentario_(\d+)`)
-	takeAgain = regexp.MustCompile(`(?s)Would Take Again:.*?<span class="response">\s*(Yes|No)\s*</span>`)
+	dateRe      = regexp.MustCompile(`(\d{1,2})/([A-Za-z]{3})/(\d{4})`)
+	commentID   = regexp.MustCompile(`Reportar-Comentario_(\d+)`)
+	takeAgain   = regexp.MustCompile(`(?s)Would Take Again:.*?<span class="response">\s*(Yes|No)\s*</span>`)
+	htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
 
 var monthES = map[string]time.Month{
@@ -261,7 +262,10 @@ func ParseMPReviewsHTML(html string, pageURL string) []MPReview {
 			}
 		})
 		var take *int
+		// MisProfesores deja comentado el bloque "Would Take Again" con un valor
+		// por defecto de "No"; ignóralo y usa la etiqueta real de la reseña.
 		rowHTML, _ := tr.Html()
+		rowHTML = htmlComment.ReplaceAllString(rowHTML, "")
 		if m := takeAgain.FindStringSubmatch(rowHTML); len(m) == 2 {
 			v := 0
 			if m[1] == "Yes" {
@@ -269,10 +273,14 @@ func ParseMPReviewsHTML(html string, pageURL string) []MPReview {
 			}
 			take = &v
 		}
+		if take == nil {
+			take = takeAgainFromTags(tags)
+		}
 		raw := map[string]any{
 			"source_id": sourceID, "date": date, "quality_raw": quality, "ease_raw": ease,
 			"subject": subject, "attendance": attendance, "grade_received": grade,
 			"interest": interest, "tags": tags, "comment": comment, "url": pageURL,
+			"would_take_again": take,
 		}
 		out = append(out, MPReview{
 			SourceID: sourceID, Date: date, Rating: rating, Difficulty: difficulty,
@@ -281,6 +289,28 @@ func ParseMPReviewsHTML(html string, pageURL string) []MPReview {
 		})
 	})
 	return out
+}
+
+// takeAgainFromTags infers "would take again" from MisProfesores review tags.
+// Returns nil when the review has no explicit signal either way.
+func takeAgainFromTags(tags []string) *int {
+	negative := false
+	for _, tag := range tags {
+		t := strings.ToLower(stripAccents(strings.TrimSpace(tag)))
+		if strings.Contains(t, "no ") && strings.Contains(t, "tomar") && strings.Contains(t, "otra vez") {
+			negative = true
+			continue
+		}
+		if strings.Contains(t, "tomar") && strings.Contains(t, "otra vez") {
+			v := 1
+			return &v
+		}
+	}
+	if negative {
+		v := 0
+		return &v
+	}
+	return nil
 }
 
 func ScrapeMPProfile(ctx context.Context, client *http.Client, t MPTeacher) ([]MPReview, string, error) {

@@ -386,9 +386,88 @@ CREATE INDEX IF NOT EXISTS idx_security_events_created ON security_events(create
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(`INSERT OR IGNORE INTO professor_sources (misprofesores_id, professor_id, candidate_name, created_at)
-		SELECT misprofesores_id, id, name, created_at FROM professors WHERE misprofesores_id IS NOT NULL AND misprofesores_id != ''`)
-	return err
+	if _, err = s.DB.Exec(`INSERT OR IGNORE INTO professor_sources (misprofesores_id, professor_id, candidate_name, created_at)
+		SELECT misprofesores_id, id, name, created_at FROM professors WHERE misprofesores_id IS NOT NULL AND misprofesores_id != ''`); err != nil {
+		return err
+	}
+	return s.repairImportedTakeAgain()
+}
+
+// repairImportedTakeAgain corrige reseñas importadas antiguas que quedaron con
+// would_take_again=0 porque el scraper leía el bloque comentado de
+// MisProfesores. Ahora se deriva de la etiqueta "Tomaría su clase otra vez" y,
+// si no hay señal, se deja como desconocido (NULL).
+func (s *Store) repairImportedTakeAgain() error {
+	rows, err := s.DB.Query(`SELECT id, tags FROM reviews WHERE source='misprofesores' AND would_take_again=0`)
+	if err != nil {
+		return err
+	}
+	type fix struct {
+		id   int64
+		take *int
+	}
+	var fixes []fix
+	for rows.Next() {
+		var id int64
+		var tagsJSON string
+		if err := rows.Scan(&id, &tagsJSON); err != nil {
+			rows.Close()
+			return err
+		}
+		var tags []string
+		_ = json.Unmarshal([]byte(tagsJSON), &tags)
+		var take *int
+		for _, tag := range tags {
+			t := strings.ToLower(tag)
+			t = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u").Replace(t)
+			if strings.Contains(t, "tomar") && strings.Contains(t, "otra vez") {
+				if strings.Contains(t, "no ") {
+					v := 0
+					take = &v
+				} else {
+					v := 1
+					take = &v
+				}
+				break
+			}
+		}
+		fixes = append(fixes, fix{id: id, take: take})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if len(fixes) == 0 {
+		return nil
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmtSet, err := tx.Prepare(`UPDATE reviews SET would_take_again=1 WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer stmtSet.Close()
+	stmtClear, err := tx.Prepare(`UPDATE reviews SET would_take_again=NULL WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer stmtClear.Close()
+	for _, f := range fixes {
+		if f.take == nil {
+			if _, err := stmtClear.Exec(f.id); err != nil {
+				return err
+			}
+		} else if *f.take == 1 {
+			if _, err := stmtSet.Exec(f.id); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
