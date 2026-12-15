@@ -22,6 +22,7 @@
   let horFile = null;
 
   let mpLimit = 0;
+  let mpOnlyVerified = false;
   let mpBusy = false;
 
   let pending = [];
@@ -196,7 +197,7 @@
     message = '';
     mpBusy = true;
     try {
-      await api('/admin/import/misprofesores', { method: 'POST', body: { limit: Number(mpLimit) || 0 } });
+      await api('/admin/import/misprofesores', { method: 'POST', body: { limit: Number(mpLimit) || 0, only_verified: mpOnlyVerified } });
       message = 'Importación de MisProfesores iniciada en segundo plano.';
       job = { running: true, message: 'iniciando...', done: 0, total: 0 };
     } catch (e) {
@@ -375,6 +376,11 @@
     <p class="hint">Copia las reseñas existentes de la escuela UANL-FCFM (ID 2263). Se ejecuta en segundo plano y se puede repetir sin duplicar reseñas.</p>
     <label class="field" for="mplimit">Límite de profesores (0 = todos)</label>
     <input id="mplimit" type="number" min="0" bind:value={mpLimit} style="max-width:180px" />
+    <label style="display:flex; align-items:center; gap:8px; margin-top:12px; font-size:0.85rem;">
+      <input type="checkbox" bind:checked={mpOnlyVerified} style="width:auto;" />
+      Importar solo profesores verificados (vinculados a horarios oficiales)
+    </label>
+    <p class="hint">Omite profesores de MisProfesores que no coincidan con un profesor verificado y evita crear perfiles no verificados.</p>
     <div style="margin-top:10px;">
       <button class="btn" type="button" disabled={mpBusy || job.running} on:click={startMisProfesores}>
         {job.running ? 'Importación en curso...' : 'Iniciar importación de MisProfesores'}

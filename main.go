@@ -28,6 +28,7 @@ func main() {
 	port := flag.String("port", envOr("PORT", "8080"), "puerto http")
 	importMP := flag.Bool("import-misprofesores", false, "importar resenas de MisProfesores y salir")
 	importMPLimit := flag.Int("limit", 0, "limite de profesores a importar (0 = todos)")
+	importMPOnlyVerified := flag.Bool("only-verified", false, "con -import-misprofesores, importar solo profesores verificados")
 	importHor := flag.String("import-horarios", "", "URL o ruta local del PDF de horarios a importar y salir")
 	horSemester := flag.String("semester", "", "etiqueta de semestre para la importacion de horarios")
 	horApply := flag.Bool("apply", false, "aplicar cambios de la importacion de horarios")
@@ -44,7 +45,7 @@ func main() {
 
 	if *importMP {
 		client := &http.Client{Timeout: 45 * time.Second}
-		sum, err := importer.ImportMisProfesores(context.Background(), client, st, *importMPLimit, func(done, total int, msg string) {
+		sum, err := importer.ImportMisProfesores(context.Background(), client, st, *importMPLimit, *importMPOnlyVerified, func(done, total int, msg string) {
 			if done%10 == 0 || done == total {
 				fmt.Printf("[%d/%d] %s\n", done, total, msg)
 			}
@@ -52,8 +53,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("error importando MisProfesores: %v", err)
 		}
-		fmt.Printf("profesores %d, resenas nuevas %d, omitidas %d, nuevos %d, vinculados %d, pendientes %d, errores %d\n",
-			sum.Processed, sum.ReviewsImported, sum.ReviewsSkipped, sum.NewProfessors, sum.LinkedOfficial, sum.PendingLinks, sum.Errors)
+		fmt.Printf("profesores %d, resenas nuevas %d, omitidas %d, nuevos %d, vinculados %d, pendientes %d, no verificados omitidos %d, errores %d\n",
+			sum.Processed, sum.ReviewsImported, sum.ReviewsSkipped, sum.NewProfessors, sum.LinkedOfficial, sum.PendingLinks, sum.SkippedUnverified, sum.Errors)
 		return
 	}
 

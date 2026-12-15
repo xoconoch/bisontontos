@@ -69,6 +69,7 @@ type Review struct {
 	WouldTakeAgain *int     `json:"would_take_again"`
 	Comment        string   `json:"comment"`
 	Subject        string   `json:"subject"`
+	CanonicalSubject string `json:"canonical_subject,omitempty"`
 	Period         string   `json:"period"`
 	Tags           []string `json:"tags"`
 	Alias          string   `json:"alias"`
@@ -320,12 +321,36 @@ type ProfessorFilter struct {
 	Offset     int
 }
 
+var accentPairs = [][2]string{
+	{"á", "a"}, {"à", "a"}, {"ä", "a"}, {"â", "a"}, {"ã", "a"}, {"å", "a"},
+	{"é", "e"}, {"è", "e"}, {"ë", "e"}, {"ê", "e"},
+	{"í", "i"}, {"ì", "i"}, {"ï", "i"}, {"î", "i"},
+	{"ó", "o"}, {"ò", "o"}, {"ö", "o"}, {"ô", "o"}, {"õ", "o"},
+	{"ú", "u"}, {"ù", "u"}, {"ü", "u"}, {"û", "u"},
+	{"ñ", "n"}, {"ç", "c"},
+	{"Á", "a"}, {"À", "a"}, {"Ä", "a"}, {"Â", "a"}, {"Ã", "a"}, {"Å", "a"},
+	{"É", "e"}, {"È", "e"}, {"Ë", "e"}, {"Ê", "e"},
+	{"Í", "i"}, {"Ì", "i"}, {"Ï", "i"}, {"Î", "i"},
+	{"Ó", "o"}, {"Ò", "o"}, {"Ö", "o"}, {"Ô", "o"}, {"Õ", "o"},
+	{"Ú", "u"}, {"Ù", "u"}, {"Ü", "u"}, {"Û", "u"},
+	{"Ñ", "n"}, {"Ç", "c"},
+}
+
+// foldSQL returns a SQL expression that lowercases and strips diacritics,
+// so LIKE comparisons are case- and accent-insensitive.
+func foldSQL(expr string) string {
+	for _, p := range accentPairs {
+		expr = "REPLACE(" + expr + ",'" + p[0] + "','" + p[1] + "')"
+	}
+	return "LOWER(" + expr + ")"
+}
+
 func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	where := []string{"1=1"}
 	args := []any{}
 	if f.Query != "" {
-		like := "%" + strings.ToLower(f.Query) + "%"
-		where = append(where, `(p.name LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM professor_subjects ps JOIN subjects s ON s.id=ps.subject_id WHERE ps.professor_id=p.id AND s.name LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM courses c WHERE c.professor_id=p.id AND c.subject LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM reviews rr WHERE rr.professor_id=p.id AND rr.status='visible' AND rr.subject LIKE ? COLLATE NOCASE))`)
+		like := "%" + stripAccents(strings.ToLower(f.Query)) + "%"
+		where = append(where, `(`+foldSQL("p.name")+` LIKE ? OR EXISTS (SELECT 1 FROM professor_subjects ps JOIN subjects s ON s.id=ps.subject_id WHERE ps.professor_id=p.id AND `+foldSQL("s.name")+` LIKE ?) OR EXISTS (SELECT 1 FROM courses c WHERE c.professor_id=p.id AND `+foldSQL("c.subject")+` LIKE ?) OR EXISTS (SELECT 1 FROM reviews rr WHERE rr.professor_id=p.id AND rr.status='visible' AND `+foldSQL("rr.subject")+` LIKE ?))`)
 		args = append(args, like, like, like, like)
 	}
 	if f.Verified == "verified" {
@@ -338,12 +363,12 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM professors p WHERE `+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	order := "p.name COLLATE NOCASE ASC"
+	order := "review_count DESC, p.name COLLATE NOCASE ASC"
 	switch f.Sort {
+	case "name":
+		order = "p.name COLLATE NOCASE ASC"
 	case "rating":
 		order = "average DESC NULLS LAST, review_count DESC"
-	case "reviews":
-		order = "review_count DESC, p.name COLLATE NOCASE ASC"
 	case "recent":
 		order = "p.created_at DESC"
 	}
@@ -596,7 +621,33 @@ func (s *Store) ListReviews(professorID int64, includeHidden bool) ([]Review, er
 		return nil, err
 	}
 	defer rows.Close()
-	return scanReviews(rows)
+	reviews, err := scanReviews(rows)
+	if err != nil {
+		return nil, err
+	}
+	s.attachCanonicalSubjects(reviews)
+	return reviews, nil
+}
+
+// attachCanonicalSubjects resolves each review's raw subject against the
+// canonical catalog (normalized name or alias). Unknown or placeholder values
+// (e.g. "---") resolve to an empty CanonicalSubject.
+func (s *Store) attachCanonicalSubjects(reviews []Review) {
+	cache := map[string]string{}
+	for i := range reviews {
+		raw := strings.TrimSpace(reviews[i].Subject)
+		if raw == "" {
+			continue
+		}
+		name, ok := cache[raw]
+		if !ok {
+			if id, err := s.ResolveSubjectID(raw); err == nil {
+				_ = s.DB.QueryRow(`SELECT name FROM subjects WHERE id=?`, id).Scan(&name)
+			}
+			cache[raw] = name
+		}
+		reviews[i].CanonicalSubject = name
+	}
 }
 
 func scanReviews(rows *sql.Rows) ([]Review, error) {

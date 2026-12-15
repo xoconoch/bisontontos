@@ -111,21 +111,22 @@ func (s *Server) handleImportMisProfesores(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var body struct {
-		Limit int `json:"limit"`
+		Limit        int  `json:"limit"`
+		OnlyVerified bool `json:"only_verified"`
 	}
 	_ = decodeJSON(r, &body)
 	s.setJob(JobStatus{Running: true, Message: "iniciando importacion"})
 	go func() {
 		ctx := context.Background()
-		sum, err := importer.ImportMisProfesores(ctx, s.HTTPClient, s.Store, body.Limit, func(done, total int, msg string) {
+		sum, err := importer.ImportMisProfesores(ctx, s.HTTPClient, s.Store, body.Limit, body.OnlyVerified, func(done, total int, msg string) {
 			s.setJob(JobStatus{Running: true, Done: done, Total: total, Message: msg})
 		})
 		if err != nil {
 			s.setJob(JobStatus{Running: false, Error: err.Error(), Message: "error en la importacion"})
 			return
 		}
-		summary := fmt.Sprintf("profesores %d, reseñas nuevas %d, omitidas %d, profesores nuevos %d, vinculados %d, pendientes %d, errores %d",
-			sum.Processed, sum.ReviewsImported, sum.ReviewsSkipped, sum.NewProfessors, sum.LinkedOfficial, sum.PendingLinks, sum.Errors)
+		summary := fmt.Sprintf("profesores %d, reseñas nuevas %d, omitidas %d, profesores nuevos %d, vinculados %d, pendientes %d, no verificados omitidos %d, errores %d",
+			sum.Processed, sum.ReviewsImported, sum.ReviewsSkipped, sum.NewProfessors, sum.LinkedOfficial, sum.PendingLinks, sum.SkippedUnverified, sum.Errors)
 		s.Store.LogImport("misprofesores", summary)
 		s.setJob(JobStatus{Running: false, Done: sum.Processed, Total: sum.TotalTeachers, Message: summary})
 	}()

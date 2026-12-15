@@ -316,26 +316,57 @@ func ScrapeMPProfile(ctx context.Context, client *http.Client, t MPTeacher) ([]M
 }
 
 type MPImportSummary struct {
-	TotalTeachers   int `json:"total_teachers"`
-	Processed       int `json:"processed"`
-	ReviewsImported int `json:"reviews_imported"`
-	ReviewsSkipped  int `json:"reviews_skipped"`
-	NewProfessors   int `json:"new_professors"`
-	LinkedOfficial  int `json:"linked_official"`
-	PendingLinks    int `json:"pending_links"`
-	Errors          int `json:"errors"`
+	TotalTeachers     int `json:"total_teachers"`
+	Processed         int `json:"processed"`
+	ReviewsImported   int `json:"reviews_imported"`
+	ReviewsSkipped    int `json:"reviews_skipped"`
+	NewProfessors     int `json:"new_professors"`
+	LinkedOfficial    int `json:"linked_official"`
+	PendingLinks      int `json:"pending_links"`
+	SkippedUnverified int `json:"skipped_unverified"`
+	Errors            int `json:"errors"`
 }
 
-func ImportMisProfesores(ctx context.Context, client *http.Client, st *store.Store, limit int, progress func(done, total int, msg string)) (*MPImportSummary, error) {
+// matchesVerifiedProfessor reports whether a MisProfesores teacher corresponds
+// to a verified professor in the store (linked by source ID or unique exact name).
+func matchesVerifiedProfessor(st *store.Store, t MPTeacher, all []store.Professor) bool {
+	if p, err := st.ProfessorByMisProfesoresID(t.ID); err == nil {
+		return p.Verified
+	}
+	norm := store.NormalizeName(t.FullName())
+	var exact *store.Professor
+	count := 0
+	for i := range all {
+		if all[i].NormalizedName == norm {
+			count++
+			exact = &all[i]
+		}
+	}
+	return count == 1 && exact.Verified
+}
+
+func ImportMisProfesores(ctx context.Context, client *http.Client, st *store.Store, limit int, onlyVerified bool, progress func(done, total int, msg string)) (*MPImportSummary, error) {
 	list, err := FetchMisProfesoresList(ctx, client)
 	if err != nil {
 		return nil, err
 	}
+	allProfs, _ := st.FindAllProfessorsLight()
+	sum := &MPImportSummary{}
+	if onlyVerified {
+		filtered := make([]MPTeacher, 0, len(list))
+		for _, t := range list {
+			if matchesVerifiedProfessor(st, t, allProfs) {
+				filtered = append(filtered, t)
+			} else {
+				sum.SkippedUnverified++
+			}
+		}
+		list = filtered
+	}
 	if limit > 0 && limit < len(list) {
 		list = list[:limit]
 	}
-	sum := &MPImportSummary{TotalTeachers: len(list)}
-	allProfs, _ := st.FindAllProfessorsLight()
+	sum.TotalTeachers = len(list)
 	for i, t := range list {
 		if ctx.Err() != nil {
 			return sum, ctx.Err()

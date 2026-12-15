@@ -2,27 +2,9 @@
   import '../app.css';
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
-  import { loadConfig, loadStats } from '$lib/stores.js';
-  import { api, fmtAvg } from '$lib/api.js';
+  import { loadConfig } from '$lib/stores.js';
 
-  let recent = [];
-  let tickerText = 'Cargando reseñas recientes...';
-
-  onMount(async () => {
-    await loadConfig();
-    await loadStats();
-    try {
-      const data = await api('/recent-reviews');
-      recent = data.items || [];
-      if (recent.length) {
-        tickerText = recent.map((r) => `${r.professor_name} (${fmtAvg(r.rating)})`).join('  •  ');
-      } else {
-        tickerText = 'Se el primero en reseñar a un profesor de la FCFM';
-      }
-    } catch {
-      tickerText = 'Reseñas anónimas de profesores de la FCFM';
-    }
-  });
+  onMount(() => { loadConfig(); });
 
   $: path = $page.url.pathname;
   function active(prefix) {
@@ -61,42 +43,20 @@
         </svg>
         <span class="logo-text">
           BISONTONTOS
-          <span class="logo-sub">reseñas fcFm uanl</span>
+          <span class="logo-sub">reseñas fcfm uanl</span>
         </span>
       </a>
     </header>
 
     <nav class="nav-row" aria-label="Navegación principal">
-      <a class="nav-link" class:active={active('/')} href="/">HOME</a>
-      <a class="nav-link" class:active={active('/agregar')} href="/agregar">AGREGAR PROFESOR</a>
-      <a class="nav-link" class:active={active('/contacto')} href="/contacto">CONTACTO</a>
-      <a class="nav-link" class:active={active('/admin')} href="/admin">ADMIN</a>
+      <a class="nav-link" class:active={active('/')} href="/">Inicio</a>
+      <a class="nav-link" class:active={active('/agregar')} href="/agregar">Agregar profesor</a>
+      <a class="nav-link" class:active={active('/contacto')} href="/contacto">Contacto</a>
     </nav>
 
-    <div class="ticker" aria-label="Reseñas recientes">
-      <div class="ticker-track">
-        <span>RESENAS RECIENTES &gt;&gt; {tickerText}</span>
-        <span>RESENAS RECIENTES &gt;&gt; {tickerText}</span>
-      </div>
-    </div>
-
-    <div class="layout">
-      <aside class="sidebar">
-        <div class="side-title">NAVEGACION</div>
-        <a class="side-link" href="/">Buscar profesores</a>
-        <a class="side-link" href="/?sort=rating">Mejor calificados</a>
-        <a class="side-link" href="/?sort=reviews">Más reseñados</a>
-        <a class="side-link" href="/?verified=unverified">No verificados</a>
-        <a class="side-link" href="/agregar">Agregar profesor</a>
-        <div class="side-title" style="margin-top:14px">INFORMACION</div>
-        <a class="side-link" href="/contacto">Solicitud de corrección</a>
-        <a class="side-link" href="/terminos">Términos de uso</a>
-        <a class="side-link" href="/privacidad">Aviso de privacidad</a>
-      </aside>
-      <main class="content">
-        <slot />
-      </main>
-    </div>
+    <main class="content">
+      <slot />
+    </main>
 
     <footer class="footer-area">
       <div class="footer-links">
@@ -107,7 +67,7 @@
         <a href="/privacidad">Privacidad</a>
         <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>
       </div>
-      <p class="disclaimer">Bisontontos es un sitio independiente. No esta afiliado a la UANL, a la FCFM ni a MisProfesores.com. Las reseñas son opiniones de estudiantes y se publican de forma anónima.</p>
+      <p class="disclaimer">Bisontontos es un sitio independiente. No está afiliado a la UANL, a la FCFM ni a MisProfesores.com. Las reseñas son opiniones de estudiantes y se publican de forma anónima.</p>
     </footer>
   </div>
 </div>

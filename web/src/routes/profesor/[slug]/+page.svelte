@@ -18,7 +18,8 @@
   let difficulty = 3;
   let wouldTakeAgain = '1';
   let subject = '';
-  let period = '';
+  let period = 'Ago-Dic 2026';
+  const periods = ['Ago-Dic 2026', 'Ene-Jun 2027'];
   let tags = '';
   let comment = '';
   let alias = '';
@@ -101,6 +102,16 @@
   }
 
   $: avg = professor ? fmtAvg(professor.average) : '';
+  $: profSubjectNames = professor && professor.subjects ? professor.subjects.map((s) => s.name) : [];
+  $: profSubjectSet = new Set(profSubjectNames);
+  $: otherSubjects = $siteConfig.subjects.filter((s) => !profSubjectSet.has(s.name));
+
+  function cleanTags(tags) {
+    if (!Array.isArray(tags)) return [];
+    return tags
+      .map((t) => String(t).trim())
+      .filter((t) => t && !/^[-–—_.\s]+$/.test(t));
+  }
 </script>
 
 <svelte:head><title>{professor ? professor.name + ' | Bisontontos' : 'Profesor | Bisontontos'}</title></svelte:head>
@@ -111,24 +122,18 @@
   <div class="error-box">{error}</div>
   <p><a href="/">Volver al directorio</a></p>
 {:else if professor}
-  <p style="margin-top:0"><a href="/">← Volver al directorio</a></p>
-  <h1>{professor.name}</h1>
-  <p style="margin-top:0">
-    {#if professor.verified}
-      <span class="badge ok">Verificado en horarios oficiales</span>
-    {:else}
-      <span class="badge unverified">No verificado</span>
-    {/if}
-    {#if professor.misprofesores_id}
-      <span class="badge imported">Perfil de MisProfesores vinculado</span>
-    {/if}
-  </p>
-
-  <div class="rating-grid">
-    <div class="stat-box"><b>{avg}</b><span>Calidad general</span></div>
-    <div class="stat-box"><b>{professor.review_count}</b><span>Reseñas</span></div>
-    <div class="stat-box"><b>{professor.local_count}</b><span>Nuevas</span></div>
-    <div class="stat-box"><b>{professor.imported_count}</b><span>Importadas</span></div>
+  <p class="back-link"><a href="/">← Volver al directorio</a></p>
+  <div class="prof-head">
+    <div>
+      <h1>{professor.name}</h1>
+      {#if professor.verified}
+        <span class="badge ok">Verificado</span>
+      {/if}
+    </div>
+    <div class="prof-score">
+      <b>{avg}</b>
+      <span>{professor.review_count} {professor.review_count === 1 ? 'reseña' : 'reseñas'}</span>
+    </div>
   </div>
 
   <h2>Materias</h2>
@@ -197,18 +202,33 @@
         <label class="field" for="subject">Materia (opcional)</label>
         <select id="subject" bind:value={subject}>
           <option value="">Selecciona una materia</option>
-          {#each $siteConfig.subjects as s}
-            <option value={s.name}>{s.name}</option>
-          {/each}
+          {#if profSubjectNames.length}
+            <optgroup label="Materias de este profesor">
+              {#each profSubjectNames as name}
+                <option value={name}>{name}</option>
+              {/each}
+            </optgroup>
+          {/if}
+          {#if otherSubjects.length}
+            <optgroup label="Todas las materias">
+              {#each otherSubjects as s}
+                <option value={s.name}>{s.name}</option>
+              {/each}
+            </optgroup>
+          {/if}
         </select>
       </div>
       <div>
-        <label class="field" for="period">Periodo (opcional)</label>
-        <input id="period" type="text" bind:value={period} placeholder="Ej. Ago-Dic 2026" maxlength="60" />
+        <label class="field" for="period">Periodo</label>
+        <select id="period" bind:value={period}>
+          {#each periods as p}
+            <option value={p}>{p}</option>
+          {/each}
+        </select>
       </div>
     </div>
 
-    <label class="field">¿Lo recomiendas?</label>
+    <span class="field-label">¿Lo recomiendas?</span>
     <div style="display:flex; gap:16px; flex-wrap:wrap;">
       <label><input type="radio" name="recommend" value="1" bind:group={wouldTakeAgain} /> Sí</label>
       <label><input type="radio" name="recommend" value="0" bind:group={wouldTakeAgain} /> No</label>
@@ -240,39 +260,40 @@
   {/if}
 
   {#each reviews as r (r.id)}
+    {@const tags = cleanTags(r.tags)}
     <article class="review">
       <div class="review-head">
         <strong>{r.alias || 'Anónimo'}</strong>
         <span>{fmtDate(r.created_at)}</span>
         {#if r.source === 'misprofesores'}
-          <span class="badge imported">Importada de MisProfesores</span>
+          <span>Importada de MisProfesores</span>
         {/if}
         {#if r.status === 'hidden'}
           <span class="badge hidden">Oculta</span>
         {/if}
       </div>
 
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
-        {#if r.rating !== null}<span class="tag">Calidad {r.rating}/10</span>{/if}
-        {#if r.difficulty !== null}<span class="tag">Dificultad {r.difficulty}/5</span>{/if}
+      <div class="review-meta">
+        {#if r.rating !== null}<span>Calidad {r.rating}/10</span>{/if}
+        {#if r.difficulty !== null}<span>Dificultad {r.difficulty}/5</span>{/if}
         {#if r.would_take_again !== null}
-          <span class="tag">{r.would_take_again ? 'Sí lo recomienda' : 'No lo recomienda'}</span>
+          <span>{r.would_take_again ? 'Sí lo recomienda' : 'No lo recomienda'}</span>
         {/if}
-        {#if r.subject}<span class="tag">{r.subject}</span>{/if}
-        {#if r.period}<span class="tag">{r.period}</span>{/if}
+        {#if r.canonical_subject}<span>{r.canonical_subject}</span>{/if}
+        {#if r.period}<span>{r.period}</span>{/if}
       </div>
 
       <p class="body">{r.comment}</p>
 
-      {#if r.tags && r.tags.length}
-        <div>{#each r.tags as t}<span class="tag">#{t}</span>{/each}</div>
+      {#if tags.length}
+        <div class="review-tags">{#each tags as t}<span>#{t}</span>{/each}</div>
       {/if}
 
-      <div style="font-family:var(--font-ui); font-size:0.75rem; color:#4b2e36; display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+      <div class="review-actions">
         {#if r.source === 'misprofesores' && r.source_url}
           <a href={r.source_url} target="_blank" rel="noopener noreferrer">Ver reseña original</a>
         {/if}
-        <button class="tab-btn" type="button" on:click={() => (reportOpen = reportOpen === r.id ? null : r.id)}>Reportar</button>
+        <button class="link-btn" type="button" on:click={() => (reportOpen = reportOpen === r.id ? null : r.id)}>Reportar</button>
       </div>
 
       {#if reportOpen === r.id}

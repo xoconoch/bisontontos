@@ -29,7 +29,10 @@ También se puede importar por línea de comandos dentro del contenedor o en loc
 ```bash
 go run . -import-horarios "https://www.fcfm.uanl.mx/avisos/horarios-de-clase-semestre-enero-junio-2027/" -semester enero-junio-2027 -apply
 go run . -import-misprofesores
+go run . -import-misprofesores -only-verified
 ```
+
+La opción `-only-verified` (o la casilla equivalente en el panel de admin) importa únicamente reseñas de profesores que ya existen como verificados en el directorio oficial, omitiendo el resto sin crear perfiles no verificados.
 
 ## Desarrollo local
 

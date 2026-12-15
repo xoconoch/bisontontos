@@ -11,6 +11,6 @@ services:
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     volumes:
-      - bisontontos_data:/data
+      - ./bisontontos_data:/data
 volumes:
   bisontontos_data:
