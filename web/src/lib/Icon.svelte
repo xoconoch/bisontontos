@@ -83,6 +83,10 @@
   {:else if name === 'clock'}
     <circle cx="12" cy="12" r="9" />
     <path d="M12 7v5l3.2 2" />
+  {:else if name === 'aulas'}
+    <path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16" />
+    <path d="M3 21h18M9 3v18" />
+    <circle cx="14.2" cy="12" r="1" fill="currentColor" stroke="none" />
   {:else if name === 'link'}
     <path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.2 1.2" />
     <path d="M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.2-1.2" />

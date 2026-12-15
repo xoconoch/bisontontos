@@ -37,7 +37,24 @@ type HorariosResult struct {
 	NewTeachers    []string `json:"new_teachers"`
 	LinkedTeachers []string `json:"linked_teachers"`
 	Courses        int      `json:"courses"`
+	Sessions       int      `json:"sessions"`
+	Rooms          []string `json:"rooms"`
+	Warnings       []string `json:"warnings"`
 	Applied        bool     `json:"applied"`
+	Activated      bool     `json:"activated"`
+}
+
+type ImportOptions struct {
+	Semester  string
+	Apply     bool
+	SourceURL string
+	Activate  bool
+}
+
+type ScheduleExtraction struct {
+	Rooms    []string
+	Sessions []store.ClassSession
+	Warnings []string
 }
 
 var (
@@ -145,11 +162,229 @@ func ParseHorariosPDF(data []byte) ([]HorarioRow, error) {
 	return rows, nil
 }
 
-func ImportHorarios(st *store.Store, rows []HorarioRow, semester string, apply bool) (*HorariosResult, error) {
+var dayAliases = map[string]int{
+	"LU": 1, "LUNES": 1, "L": 1,
+	"MA": 2, "MARTES": 2, "M": 2,
+	"MI": 3, "MIERCOLES": 3, "X": 3,
+	"JU": 4, "JUEVES": 4, "J": 4,
+	"VI": 5, "VIERNES": 5, "V": 5,
+	"SA": 6, "SABADO": 6, "S": 6,
+	"DO": 7, "DOMINGO": 7, "D": 7,
+}
+
+func dayCode(token string) (int, bool) {
+	token = strings.ToUpper(strings.TrimSpace(token))
+	token = strings.NewReplacer("Á", "A", "É", "E", "Í", "I", "Ó", "O", "Ú", "U").Replace(token)
+	day, ok := dayAliases[token]
+	return day, ok
+}
+
+// ParseDays expands expressions like "LU", "L-V", "LU,MA y MI" into ISO days
+// (1 = lunes ... 7 = domingo).
+func ParseDays(freq string) ([]int, error) {
+	s := strings.ToUpper(strings.TrimSpace(freq))
+	s = strings.NewReplacer("Á", "A", "É", "E", "Í", "I", "Ó", "O", "Ú", "U").Replace(s)
+	s = strings.ReplaceAll(s, " Y ", " ")
+	// Also handle "y" surrounded by tabs or multiple spaces.
+	s = regexp.MustCompile(`(?i)\s+Y\s+`).ReplaceAllString(s, " ")
+	tokens := strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ';' || r == '/' || unicode.IsSpace(r)
+	})
+	seen := map[int]bool{}
+	var days []int
+	for _, token := range tokens {
+		token = strings.TrimSpace(token)
+		if token == "" {
+			continue
+		}
+		if strings.Contains(token, "-") {
+			parts := strings.Split(token, "-")
+			if len(parts) != 2 {
+				return nil, fmt.Errorf("frecuencia inválida %q", freq)
+			}
+			from, ok1 := dayCode(parts[0])
+			to, ok2 := dayCode(parts[1])
+			if !ok1 || !ok2 {
+				return nil, fmt.Errorf("frecuencia inválida %q", freq)
+			}
+			for d := from; ; d = d%7 + 1 {
+				seen[d] = true
+				if d == to {
+					break
+				}
+			}
+			continue
+		}
+		d, ok := dayCode(token)
+		if !ok {
+			return nil, fmt.Errorf("frecuencia inválida %q", freq)
+		}
+		seen[d] = true
+	}
+	if len(seen) == 0 {
+		return nil, fmt.Errorf("frecuencia vacía")
+	}
+	for d := range seen {
+		days = append(days, d)
+	}
+	sort.Ints(days)
+	return days, nil
+}
+
+func parseClockRange(raw string) (int, int, error) {
+	m := regexp.MustCompile(`^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$`).FindStringSubmatch(strings.TrimSpace(raw))
+	if m == nil {
+		return 0, 0, fmt.Errorf("horario inválido %q", raw)
+	}
+	atoi := func(s string) int {
+		n := 0
+		for _, r := range s {
+			n = n*10 + int(r-'0')
+		}
+		return n
+	}
+	h1, m1, h2, m2 := atoi(m[1]), atoi(m[2]), atoi(m[3]), atoi(m[4])
+	if h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59 {
+		return 0, 0, fmt.Errorf("horario inválido %q", raw)
+	}
+	start := h1*60 + m1
+	end := h2*60 + m2
+	if end <= start {
+		return 0, 0, fmt.Errorf("horario inválido %q", raw)
+	}
+	return start, end, nil
+}
+
+func normalizeRoom(raw string) string {
+	s := strings.Join(strings.Fields(strings.ToUpper(strings.TrimSpace(raw))), " ")
+	s = strings.Trim(s, ",;/-")
+	if s == "" || s == "N/A" || s == "NA" || strings.Contains(s, "POR ASIGNAR") || strings.Contains(s, "SIN ASIGNAR") || strings.Contains(s, "SIN AULA") {
+		return ""
+	}
+	return s
+}
+
+func splitRooms(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '/'
+	})
+	seen := map[string]bool{}
+	var out []string
+	for _, part := range parts {
+		room := normalizeRoom(part)
+		if room == "" || seen[room] {
+			continue
+		}
+		seen[room] = true
+		out = append(out, room)
+	}
+	return out
+}
+
+func normModality(raw string) string {
+	return strings.Join(strings.Fields(strings.ToUpper(strings.TrimSpace(raw))), " ")
+}
+
+func isPresencialModality(mod string) bool {
+	return normModality(mod) == "PRESENCIAL"
+}
+
+// isPhysicalModality includes hybrid classes (MIXTA); only fully online or
+// distance rows are excluded from occupying a physical room.
+func isPhysicalModality(mod string) bool {
+	m := normModality(mod)
+	if m == "" {
+		return false
+	}
+	return !strings.Contains(m, "LINEA") && !strings.Contains(m, "DISTANCIA") && !strings.Contains(m, "VIRTUAL") && !strings.Contains(m, "REMOTO")
+}
+
+// ExtractSchedule builds the physical-room schedule for the aulas libres
+// section. The room catalogue only contains rooms that appear in at least one
+// PRESENCIAL row; PRESENCIAL and MIXTA rows occupying those rooms block them.
+func ExtractSchedule(rows []HorarioRow) ScheduleExtraction {
+	ext := ScheduleExtraction{Rooms: []string{}, Sessions: []store.ClassSession{}, Warnings: []string{}}
+	universe := map[string]bool{}
+	for _, r := range rows {
+		if !isPresencialModality(r.Modality) {
+			continue
+		}
+		for _, room := range splitRooms(r.Room) {
+			universe[room] = true
+		}
+	}
+	for room := range universe {
+		ext.Rooms = append(ext.Rooms, room)
+	}
+	sort.Strings(ext.Rooms)
+
+	warned := map[string]bool{}
+	addWarning := func(msg string) {
+		if warned[msg] {
+			return
+		}
+		warned[msg] = true
+		ext.Warnings = append(ext.Warnings, msg)
+	}
+	for _, r := range rows {
+		if !isPhysicalModality(r.Modality) {
+			continue
+		}
+		label := fmt.Sprintf("%s %s (%s, %s)", strings.TrimSpace(r.Code), strings.TrimSpace(r.Subject), strings.TrimSpace(r.Group), strings.TrimSpace(r.Teacher))
+		allRooms := splitRooms(r.Room)
+		if len(allRooms) == 0 {
+			addWarning(label + ": sin aula física asignada; no ocupa aula")
+			continue
+		}
+		var rooms []string
+		for _, room := range allRooms {
+			if universe[room] {
+				rooms = append(rooms, room)
+			}
+		}
+		if len(rooms) == 0 {
+			continue
+		}
+		start, end, err := parseClockRange(r.Schedule)
+		if err != nil {
+			addWarning(label + ": " + err.Error())
+			continue
+		}
+		days, err := ParseDays(r.Freq)
+		if err != nil {
+			addWarning(label + ": " + err.Error())
+			continue
+		}
+		for _, room := range rooms {
+			for _, day := range days {
+				ext.Sessions = append(ext.Sessions, store.ClassSession{
+					Room:      room,
+					Day:       day,
+					StartMin:  start,
+					EndMin:    end,
+					Subject:   strings.Join(strings.Fields(r.Subject), " "),
+					GroupName: strings.TrimSpace(r.Group),
+					Teacher:   strings.TrimSpace(r.Teacher),
+					Modality:  normModality(r.Modality),
+				})
+			}
+		}
+	}
+	return ext
+}
+
+func ImportHorarios(st *store.Store, rows []HorarioRow, opts ImportOptions) (*HorariosResult, error) {
+	semester := strings.TrimSpace(opts.Semester)
 	if semester == "" {
 		semester = "Actual"
 	}
-	res := &HorariosResult{Semester: semester, Rows: len(rows), Applied: apply, Teachers: []string{}, NewTeachers: []string{}, LinkedTeachers: []string{}}
+	apply := opts.Apply
+	schedule := ExtractSchedule(rows)
+	res := &HorariosResult{
+		Semester: semester, Rows: len(rows), Applied: apply,
+		Teachers: []string{}, NewTeachers: []string{}, LinkedTeachers: []string{},
+		Sessions: len(schedule.Sessions), Rooms: schedule.Rooms, Warnings: schedule.Warnings,
+	}
 	seenTeacher := map[string]bool{}
 	teacherNames := map[string]string{}
 	coursesByTeacher := map[string][]store.Course{}
@@ -222,6 +457,18 @@ func ImportHorarios(st *store.Store, rows []HorarioRow, semester string, apply b
 		if apply && target != nil {
 			if err := st.ReplaceCoursesForSemester(target.ID, semester, courses); err != nil {
 				return nil, err
+			}
+		}
+	}
+	if apply {
+		if err := st.ReplaceSemesterSchedule(semester, strings.TrimSpace(opts.SourceURL), schedule.Rooms, schedule.Sessions, opts.Activate); err != nil {
+			return nil, err
+		}
+		res.Activated = opts.Activate
+		if !opts.Activate {
+			sem, err := st.ActiveSemester()
+			if err == nil && sem != nil && sem.Name == semester {
+				res.Activated = true
 			}
 		}
 	}

@@ -57,25 +57,25 @@ type Course struct {
 }
 
 type Review struct {
-	ID             int64    `json:"id"`
-	ProfessorID    int64    `json:"professor_id"`
-	ProfessorName  string   `json:"professor_name,omitempty"`
-	ProfessorSlug  string   `json:"professor_slug,omitempty"`
-	Source         string   `json:"source"`
-	SourceID       string   `json:"source_id,omitempty"`
-	SourceURL      string   `json:"source_url,omitempty"`
-	Rating         *int     `json:"rating"`
-	Difficulty     *int     `json:"difficulty"`
-	WouldTakeAgain *int     `json:"would_take_again"`
-	Comment        string   `json:"comment"`
-	Subject        string   `json:"subject"`
-	CanonicalSubject string `json:"canonical_subject,omitempty"`
-	Period         string   `json:"period"`
-	Tags           []string `json:"tags"`
-	Alias          string   `json:"alias"`
-	CreatedAt      string   `json:"created_at"`
-	ImportedAt     *string  `json:"imported_at,omitempty"`
-	Status         string   `json:"status"`
+	ID               int64    `json:"id"`
+	ProfessorID      int64    `json:"professor_id"`
+	ProfessorName    string   `json:"professor_name,omitempty"`
+	ProfessorSlug    string   `json:"professor_slug,omitempty"`
+	Source           string   `json:"source"`
+	SourceID         string   `json:"source_id,omitempty"`
+	SourceURL        string   `json:"source_url,omitempty"`
+	Rating           *int     `json:"rating"`
+	Difficulty       *int     `json:"difficulty"`
+	WouldTakeAgain   *int     `json:"would_take_again"`
+	Comment          string   `json:"comment"`
+	Subject          string   `json:"subject"`
+	CanonicalSubject string   `json:"canonical_subject,omitempty"`
+	Period           string   `json:"period"`
+	Tags             []string `json:"tags"`
+	Alias            string   `json:"alias"`
+	CreatedAt        string   `json:"created_at"`
+	ImportedAt       *string  `json:"imported_at,omitempty"`
+	Status           string   `json:"status"`
 }
 
 type Report struct {
@@ -95,6 +95,78 @@ type Request struct {
 	Message     string `json:"message"`
 	CreatedAt   string `json:"created_at"`
 	Status      string `json:"status"`
+}
+
+type Semester struct {
+	Name       string `json:"name"`
+	SourceURL  string `json:"source_url"`
+	ImportedAt string `json:"imported_at"`
+	IsActive   bool   `json:"is_active"`
+	Sessions   int    `json:"sessions"`
+	Rooms      int    `json:"rooms"`
+}
+
+type ClassSession struct {
+	Room      string `json:"room"`
+	Day       int    `json:"day"`
+	StartMin  int    `json:"start_min"`
+	EndMin    int    `json:"end_min"`
+	Subject   string `json:"subject"`
+	GroupName string `json:"group_name"`
+	Teacher   string `json:"teacher"`
+	Modality  string `json:"modality"`
+	Kind      string `json:"kind,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+type AulaReport struct {
+	ID             int64  `json:"id"`
+	Semester       string `json:"semester"`
+	Room           string `json:"room"`
+	Day            int    `json:"day"`
+	StartMin       int    `json:"start_min"`
+	EndMin         int    `json:"end_min"`
+	Note           string `json:"note"`
+	Status         string `json:"status"`
+	CreatedAt      string `json:"created_at"`
+	ReviewedAt     string `json:"reviewed_at,omitempty"`
+	OverlapWarning string `json:"overlap_warning,omitempty"`
+}
+
+type AulaOccupancy struct {
+	ID          int64  `json:"id"`
+	Semester    string `json:"semester"`
+	Room        string `json:"room"`
+	Day         int    `json:"day"`
+	StartMin    int    `json:"start_min"`
+	EndMin      int    `json:"end_min"`
+	Note        string `json:"note"`
+	ReportID    *int64 `json:"report_id,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+	OverlapWarn string `json:"overlap_warning,omitempty"`
+}
+
+type AulaScheduleMeta struct {
+	Semester  string   `json:"semester"`
+	Available bool     `json:"available"`
+	Rooms     []string `json:"rooms"`
+	Days      []int    `json:"days"`
+	StartMin  int      `json:"start_min"`
+	EndMin    int      `json:"end_min"`
+}
+
+type AulasData struct {
+	Available  bool           `json:"available"`
+	Reason     string         `json:"reason,omitempty"`
+	Semester   string         `json:"semester,omitempty"`
+	SourceURL  string         `json:"source_url,omitempty"`
+	ImportedAt string         `json:"imported_at,omitempty"`
+	Days       []int          `json:"days"`
+	StartMin   int            `json:"start_min"`
+	EndMin     int            `json:"end_min"`
+	Rooms      []string       `json:"rooms"`
+	Sessions   []ClassSession `json:"sessions"`
 }
 
 type PendingLink struct {
@@ -228,6 +300,57 @@ CREATE TABLE IF NOT EXISTS professor_subjects (
 	PRIMARY KEY (professor_id, subject_id)
 );
 CREATE INDEX IF NOT EXISTS idx_prof_subjects_prof ON professor_subjects(professor_id);
+CREATE TABLE IF NOT EXISTS semesters (
+	name TEXT PRIMARY KEY,
+	source_url TEXT NOT NULL DEFAULT '',
+	imported_at TEXT NOT NULL,
+	is_active INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS class_sessions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	semester TEXT NOT NULL REFERENCES semesters(name) ON DELETE CASCADE,
+	room TEXT NOT NULL,
+	day INTEGER NOT NULL,
+	start_min INTEGER NOT NULL,
+	end_min INTEGER NOT NULL,
+	subject TEXT NOT NULL,
+	group_name TEXT NOT NULL DEFAULT '',
+	teacher TEXT NOT NULL DEFAULT '',
+	modality TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_sem_room_day ON class_sessions(semester, room, day);
+CREATE TABLE IF NOT EXISTS semester_rooms (
+	semester TEXT NOT NULL REFERENCES semesters(name) ON DELETE CASCADE,
+	room TEXT NOT NULL,
+	PRIMARY KEY (semester, room)
+);
+CREATE TABLE IF NOT EXISTS aula_reports (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	semester TEXT NOT NULL,
+	room TEXT NOT NULL,
+	day INTEGER NOT NULL,
+	start_min INTEGER NOT NULL,
+	end_min INTEGER NOT NULL,
+	note TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending',
+	created_at TEXT NOT NULL,
+	reviewed_at TEXT,
+	ip_hash TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_aula_reports_status ON aula_reports(status, semester, created_at);
+CREATE TABLE IF NOT EXISTS aula_occupancies (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	semester TEXT NOT NULL,
+	room TEXT NOT NULL,
+	day INTEGER NOT NULL,
+	start_min INTEGER NOT NULL,
+	end_min INTEGER NOT NULL,
+	note TEXT NOT NULL DEFAULT '',
+	report_id INTEGER,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aula_occ_sem ON aula_occupancies(semester, day, room);
 `
 	_, err := s.DB.Exec(schema)
 	if err != nil {

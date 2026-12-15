@@ -9,7 +9,8 @@ const PUBLIC_API_PREFIXES = [
   '/api/config',
   '/api/stats',
   '/api/recent-reviews',
-  '/api/professors'
+  '/api/professors',
+  '/api/aulas'
 ];
 
 self.addEventListener('install', (event) => {
@@ -64,7 +65,15 @@ async function networkFirst(request) {
     return response;
   } catch {
     const cached = await cache.match(request, { ignoreSearch: false });
-    if (cached) return cached;
+    if (cached) {
+      const headers = new Headers(cached.headers);
+      headers.set('X-BT-From-Cache', '1');
+      return new Response(cached.body, {
+        status: cached.status,
+        statusText: cached.statusText,
+        headers
+      });
+    }
     return new Response(JSON.stringify({ error: 'Sin conexión' }), {
       status: 503,
       headers: { 'Content-Type': 'application/json; charset=utf-8' }

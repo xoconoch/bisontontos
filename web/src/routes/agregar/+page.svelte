@@ -1,6 +1,9 @@
 <script>
-  import { api } from '$lib/api.js';
+  import { onDestroy } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { api, fmtAvg } from '$lib/api.js';
   import Turnstile from '$lib/Turnstile.svelte';
+  import Icon from '$lib/Icon.svelte';
   import { haptic, toast } from '$lib/ui.js';
 
   let name = '';
@@ -11,11 +14,151 @@
   let existing = null;
   let submitting = false;
 
+  let suggestions = [];
+  let searching = false;
+  let suggested = false;
+  let focused = false;
+  let activeIndex = -1;
+  let suggestSeq = 0;
+  let debounceTimer = null;
+  let abortCtrl = null;
+
+  $: query = name.trim();
+  $: normalizedQuery = normalizeName(query);
+  $: exactIndex = suggestions.findIndex((p) => normalizeName(p.name) === normalizedQuery);
+  $: exactMatch = normalizedQuery.length >= 2 && exactIndex >= 0;
+  $: panelVisible = focused && query.length >= 2 && (searching || suggestions.length > 0 || suggested);
+
+  function normalizeName(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function rankSuggestion(p, nq) {
+    const n = normalizeName(p.name);
+    if (n === nq) return 0;
+    if (n.startsWith(nq)) return 1;
+    if (n.split(' ').some((word) => word.startsWith(nq))) return 2;
+    return 3;
+  }
+
+  function onNameInput(value) {
+    clearTimeout(debounceTimer);
+    if (abortCtrl) {
+      abortCtrl.abort();
+      abortCtrl = null;
+    }
+    const seq = ++suggestSeq;
+    activeIndex = -1;
+    suggestions = [];
+    suggested = false;
+
+    const q = String(value || '').trim();
+    if (q.length < 2) {
+      searching = false;
+      return;
+    }
+    searching = true;
+    debounceTimer = setTimeout(() => fetchSuggestions(q, seq), 220);
+  }
+
+  async function fetchSuggestions(q, seq) {
+    abortCtrl = new AbortController();
+    try {
+      const params = new URLSearchParams({ q, limit: '10', sort: 'name' });
+      const data = await api('/professors?' + params.toString(), { signal: abortCtrl.signal });
+      if (seq !== suggestSeq) return;
+      const nq = normalizeName(q);
+      const items = (data.items || [])
+        .slice()
+        .sort((a, b) => {
+          const diff = rankSuggestion(a, nq) - rankSuggestion(b, nq);
+          return diff !== 0 ? diff : a.name.localeCompare(b.name, 'es');
+        })
+        .slice(0, 6);
+      suggestions = items;
+      suggested = true;
+      searching = false;
+      activeIndex = items.length === 1 && normalizeName(items[0].name) === nq ? 0 : -1;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      if (seq !== suggestSeq) return;
+      searching = false;
+      suggested = false;
+      suggestions = [];
+    }
+  }
+
+  function onFocus() {
+    focused = true;
+    if (query.length >= 2 && !suggested && !searching) {
+      onNameInput(name);
+    }
+  }
+
+  function onBlur() {
+    focused = false;
+    activeIndex = -1;
+  }
+
+  function closePanel() {
+    focused = false;
+    activeIndex = -1;
+  }
+
+  function onNameKeydown(event) {
+    if (event.key === 'Escape') {
+      if (panelVisible) {
+        event.preventDefault();
+        closePanel();
+      }
+      return;
+    }
+    if (!panelVisible || suggestions.length === 0) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % suggestions.length;
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      activeIndex = activeIndex <= 0 ? suggestions.length - 1 : activeIndex - 1;
+    } else if (event.key === 'Enter' && activeIndex >= 0) {
+      event.preventDefault();
+      openSuggestion(suggestions[activeIndex]);
+    }
+  }
+
+  async function openSuggestion(p) {
+    closePanel();
+    haptic(6);
+    await goto(`/profesor/${p.slug}`);
+  }
+
+  function onSuggestionClick(event, p) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      closePanel();
+      return;
+    }
+    event.preventDefault();
+    openSuggestion(p);
+  }
+
+  function subjectSummary(p) {
+    if (!p.subjects || p.subjects.length === 0) return 'Sin materias registradas';
+    const names = p.subjects.slice(0, 2).map((s) => s.name);
+    return names.join(', ') + (p.subjects.length > 2 ? ` y ${p.subjects.length - 2} más` : '');
+  }
+
   async function submit() {
     error = '';
     existing = null;
     created = null;
     submitting = true;
+    clearTimeout(debounceTimer);
+    if (abortCtrl) abortCtrl.abort();
     try {
       created = await api('/professors', {
         method: 'POST',
@@ -23,6 +166,10 @@
       });
       name = '';
       token = '';
+      suggestions = [];
+      suggested = false;
+      searching = false;
+      closePanel();
       haptic(10);
       toast('Profesor agregado al directorio', { type: 'success', duration: 2800 });
     } catch (e) {
@@ -34,6 +181,11 @@
       submitting = false;
     }
   }
+
+  onDestroy(() => {
+    clearTimeout(debounceTimer);
+    if (abortCtrl) abortCtrl.abort();
+  });
 </script>
 
 <svelte:head><title>Agregar profesor | Bisontontos</title></svelte:head>
@@ -41,9 +193,89 @@
 <h1>Agregar un profesor</h1>
 <p>¿No encuentras a tu profesor en la lista? Agrégalo aquí. Se creará con la etiqueta <span class="badge unverified">No verificado</span> y se vinculará automáticamente cuando aparezca en el PDF oficial de horarios.</p>
 
-<form on:submit|preventDefault={submit} style="max-width:620px">
+<form on:submit|preventDefault={submit} class="add-form">
   <label class="field" for="name">Nombre completo</label>
-  <input id="name" type="text" bind:value={name} placeholder="Ej. Juan Carlos Pérez López" maxlength="120" required autocomplete="name" autocapitalize="words" enterkeyhint="done" />
+  <div class="suggest-wrap">
+    <div class="suggest-input">
+      <span class="suggest-search-icon" aria-hidden="true"><Icon name="search" size={19} /></span>
+      <input
+        id="name"
+        type="text"
+        bind:value={name}
+        on:input={(e) => onNameInput(e.currentTarget.value)}
+        on:focus={onFocus}
+        on:click={() => (focused = true)}
+        on:blur={onBlur}
+        on:keydown={onNameKeydown}
+        placeholder="Ej. Juan Carlos Pérez López"
+        maxlength="120"
+        required
+        autocomplete="off"
+        autocapitalize="words"
+        enterkeyhint="done"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={panelVisible}
+        aria-controls="name-suggestions"
+        aria-activedescendant={panelVisible && activeIndex >= 0 && suggestions[activeIndex] ? `suggestion-${suggestions[activeIndex].slug}` : undefined}
+      />
+    </div>
+
+    {#if panelVisible}
+      <div class="suggest-panel" id="name-suggestions" role="listbox" aria-label="Profesores ya registrados">
+        {#if exactMatch}
+          <div class="suggest-note">
+            <Icon name="info" size={16} />
+            <span>Ya existe un profesor con ese nombre. Revisa su perfil antes de continuar.</span>
+          </div>
+        {/if}
+
+        {#if searching && suggestions.length === 0}
+          <div class="suggest-status" role="status">
+            <span class="suggest-spinner" aria-hidden="true"></span>
+            Buscando profesores registrados…
+          </div>
+        {:else if suggestions.length > 0}
+          {#each suggestions as p, i (p.slug)}
+            <a
+              id={`suggestion-${p.slug}`}
+              class="suggest-item"
+              class:active={activeIndex === i}
+              class:exact={normalizeName(p.name) === normalizedQuery}
+              href={`/profesor/${p.slug}`}
+              role="option"
+              aria-selected={activeIndex === i}
+              tabindex="-1"
+              on:mousedown|preventDefault
+              on:mouseenter={() => (activeIndex = i)}
+              on:click={(e) => onSuggestionClick(e, p)}
+            >
+              <span class="suggest-avatar" aria-hidden="true"><Icon name={p.verified ? 'check' : 'user'} size={17} /></span>
+              <span class="suggest-copy">
+                <span class="suggest-name">
+                  {p.name}
+                  {#if p.verified}<span class="badge ok">Verificado</span>{/if}
+                  {#if normalizeName(p.name) === normalizedQuery}<span class="badge exact-badge">Ya registrado</span>{/if}
+                </span>
+                <span class="suggest-meta">{subjectSummary(p)}</span>
+              </span>
+              <span class="suggest-score">
+                {fmtAvg(p.average)}
+                <small>{p.review_count} {p.review_count === 1 ? 'reseña' : 'reseñas'}</small>
+              </span>
+              <span class="suggest-chevron" aria-hidden="true"><Icon name="chevron-right" size={18} /></span>
+            </a>
+          {/each}
+          <div class="suggest-foot">Toca un profesor para ver su perfil antes de agregarlo.</div>
+        {:else if suggested}
+          <div class="suggest-empty" role="status">
+            <Icon name="user" size={18} />
+            <span>No encontramos profesores registrados con ese nombre. Puedes agregarlo.</span>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
   <p class="hint">Escribe nombre y apellidos. No importan mayúsculas ni acentos para detectar duplicados.</p>
 
   <input type="text" bind:value={website} tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
@@ -67,5 +299,211 @@
     </div>
   {/if}
 
-  <button class="btn" type="submit" disabled={submitting}>{submitting ? 'Agregando...' : 'Agregar profesor'}</button>
+  <button class="btn add-submit" type="submit" disabled={submitting}>{submitting ? 'Agregando...' : 'Agregar profesor'}</button>
 </form>
+
+<style>
+  .add-form {
+    max-width: 620px;
+  }
+
+  .suggest-wrap {
+    position: relative;
+  }
+
+  .suggest-input {
+    position: relative;
+  }
+
+  .suggest-search-icon {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    color: #5a3d47;
+    pointer-events: none;
+  }
+
+  .suggest-input input {
+    padding-left: 42px;
+  }
+
+  .suggest-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 45;
+    background: #fbf5f1;
+    color: #1d171a;
+    border: 1.5px solid #3b242c;
+    border-radius: 15px;
+    box-shadow: 0 16px 36px rgba(35, 12, 22, 0.32);
+    overflow: hidden;
+    max-height: min(380px, 55dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .suggest-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #fff2c9;
+    color: #523c05;
+    border-bottom: 1px solid rgba(82, 60, 5, 0.18);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .suggest-note :global(.icon) { margin-top: 1px; flex: 0 0 auto; }
+
+  .suggest-status,
+  .suggest-empty {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 13px 14px;
+    font-size: 0.86rem;
+    line-height: 1.4;
+    color: #4b323b;
+  }
+
+  .suggest-empty {
+    background: rgba(255, 255, 255, 0.35);
+  }
+  .suggest-empty :global(.icon) { flex: 0 0 auto; color: #7a3f59; }
+
+  .suggest-spinner {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    border: 2.5px solid rgba(79, 48, 56, 0.22);
+    border-top-color: #b81763;
+    animation: suggest-spin 0.75s linear infinite;
+  }
+
+  .suggest-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 60px;
+    padding: 9px 10px 9px 12px;
+    color: #1d171a;
+    text-decoration: none;
+    border-bottom: 1px solid rgba(70, 30, 45, 0.12);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .suggest-item.active,
+  .suggest-item:hover {
+    background: rgba(255, 63, 154, 0.11);
+  }
+  .suggest-item.exact {
+    background: rgba(255, 63, 154, 0.07);
+  }
+  .suggest-item.exact.active,
+  .suggest-item.exact:hover {
+    background: rgba(255, 63, 154, 0.16);
+  }
+
+  .suggest-avatar {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: #2f2f2f;
+    color: #ffe0f0;
+  }
+
+  .suggest-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .suggest-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    line-height: 1.3;
+    color: #1d171a;
+    text-decoration: none;
+  }
+  .suggest-name .badge { font-size: 0.6rem; padding: 2px 6px; }
+  .suggest-name .exact-badge {
+    background: #ff3f9a;
+    color: #fff;
+    border-color: #5a0f38;
+  }
+
+  .suggest-meta {
+    font-size: 0.76rem;
+    color: #5a3c46;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .suggest-score {
+    flex: 0 0 auto;
+    text-align: right;
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: #7a1046;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .suggest-score small {
+    display: block;
+    margin-top: 2px;
+    font-weight: 400;
+    font-size: 0.66rem;
+    color: #5a3c46;
+  }
+
+  .suggest-chevron {
+    flex: 0 0 auto;
+    display: inline-flex;
+    color: #6a4b56;
+  }
+
+  .suggest-foot {
+    padding: 8px 12px;
+    font-size: 0.72rem;
+    color: #6a4b56;
+    background: rgba(59, 36, 44, 0.05);
+    text-align: center;
+  }
+
+  .add-submit {
+    min-width: 190px;
+  }
+
+  @keyframes suggest-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @media (max-width: 420px) {
+    .suggest-score { display: none; }
+    .suggest-item { padding-right: 8px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .suggest-spinner { animation-duration: 2s; }
+  }
+</style>

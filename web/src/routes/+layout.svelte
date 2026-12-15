@@ -36,6 +36,8 @@
         ? 'Agregar profesor'
         : path.startsWith('/contacto')
           ? 'Contacto'
+          : path.startsWith('/aulas')
+            ? 'Aulas libres'
           : path.startsWith('/admin')
             ? 'Administración'
             : path === '/terminos'
@@ -70,6 +72,7 @@
 
     <nav class="nav-row" aria-label="Navegación principal">
       <a class="nav-link" class:active={active('/')} href="/">Inicio</a>
+      <a class="nav-link" class:active={active('/aulas')} href="/aulas">Aulas libres</a>
       <a class="nav-link" class:active={active('/agregar')} href="/agregar">Agregar profesor</a>
       <a class="nav-link" class:active={active('/contacto')} href="/contacto">Contacto</a>
     </nav>
@@ -87,6 +90,7 @@
     <footer class="footer-area">
       <div class="footer-links">
         <a href="/">Inicio</a>
+        <a href="/aulas">Aulas libres</a>
         <a href="/agregar">Agregar profesor</a>
         <a href="/contacto">Contacto</a>
         <a href="/terminos">Términos</a>

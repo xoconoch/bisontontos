@@ -4,6 +4,7 @@
   import Icon from '$lib/Icon.svelte';
   import Sheet from '$lib/Sheet.svelte';
   import { confirmSheet, haptic, toast } from '$lib/ui.js';
+  import { DAY_NAMES, formatMinutes, formatTimeRange } from '$lib/aulas.js';
 
   let authed = false;
   let checking = true;
@@ -23,6 +24,9 @@
   let horPreview = null;
   let horBusy = false;
   let horFile = null;
+  let horActivate = false;
+  let semesters = [];
+  let activatingSemester = '';
 
   let mpLimit = 0;
   let mpOnlyVerified = false;
@@ -45,6 +49,15 @@
   let reports = [];
   let requests = [];
 
+  let aulaReports = [];
+  let aulaHistory = [];
+  let aulaOccupancies = [];
+  let aulaMeta = {};
+  let reportEdits = {};
+  let occEdits = {};
+  let aulaBusy = '';
+  let occForm = { semester: '', room: '', day: 1, start_min: 420, end_min: 480, note: '' };
+
   let actionSheet = null;
 
   const tabs = [
@@ -52,6 +65,7 @@
     ['pendientes', 'Vinculaciones'],
     ['profesores', 'Profesores'],
     ['reseñas', 'Reseñas'],
+    ['aulas', 'Aulas'],
     ['reportes', 'Reportes'],
     ['solicitudes', 'Solicitudes']
   ];
@@ -140,6 +154,9 @@
         job = data.job || job;
         const im = await api('/admin/imports');
         imports = im.items || [];
+        const sem = await api('/admin/semesters');
+        semesters = sem.items || [];
+        if (!semesters.some((s) => s.is_active)) horActivate = true;
       } else if (tab === 'pendientes') {
         const data = await api('/admin/pending-links');
         pending = data.items || [];
@@ -153,6 +170,26 @@
       } else if (tab === 'reseñas') {
         const data = await api('/admin/reviews' + (reviewStatus ? `?status=${reviewStatus}` : ''));
         reviews = data.items || [];
+      } else if (tab === 'aulas') {
+        const [pendingRes, historyRes, occRes, metaRes, semRes] = await Promise.all([
+          api('/admin/aula-reports?status=pending'),
+          api('/admin/aula-reports?status=resolved'),
+          api('/admin/aula-occupancies'),
+          api('/admin/aulas/meta'),
+          api('/admin/semesters')
+        ]);
+        aulaReports = pendingRes.items || [];
+        aulaHistory = historyRes.items || [];
+        aulaOccupancies = occRes.items || [];
+        semesters = semRes.items || [];
+        const map = {};
+        for (const meta of metaRes.items || []) map[meta.semester] = meta;
+        aulaMeta = map;
+        reportEdits = {};
+        for (const report of aulaReports) reportEdits[report.id] = makeReportEdit(report);
+        occEdits = {};
+        for (const occ of aulaOccupancies) occEdits[occ.id] = makeOccEdit(occ);
+        initOccForm();
       } else if (tab === 'reportes') {
         const data = await api('/admin/reports');
         reports = data.items || [];
@@ -200,7 +237,7 @@
       } else {
         horPreview = await api('/admin/import/horarios', {
           method: 'POST',
-          body: { url: horUrl, semester: horSemester, apply: false }
+          body: { url: horUrl, semester: horSemester, apply: false, activate: false }
         });
       }
     } catch (e) {
@@ -213,7 +250,9 @@
   async function applyHorarios() {
     const confirmed = await confirmSheet({
       title: '¿Aplicar la importación?',
-      message: 'Se agregarán profesores verificados y materias del PDF de horarios.',
+      message: horActivate
+        ? 'Se actualizarán profesores, materias y el horario de aulas del semestre, y se marcará como semestre activo para aulas libres.'
+        : 'Se actualizarán profesores, materias y el horario de aulas del semestre sin cambiar el semestre activo.',
       confirmLabel: 'Aplicar',
       cancelLabel: 'Cancelar'
     });
@@ -228,20 +267,267 @@
         fd.append('file', horFile);
         fd.append('semester', horSemester);
         fd.append('apply', '1');
+        fd.append('activate', horActivate ? '1' : '0');
         res = await api('/admin/import/horarios', { method: 'POST', body: fd });
       } else {
         res = await api('/admin/import/horarios', {
           method: 'POST',
-          body: { url: horUrl, semester: horSemester, apply: true }
+          body: { url: horUrl, semester: horSemester, apply: true, activate: horActivate }
         });
       }
       horPreview = res;
-      showOk(`Importación aplicada: ${res.rows} clases, ${res.teachers.length} profesores, ${res.new_teachers.length} nuevos, ${res.linked_teachers.length} vinculados.`);
+      showOk(`Importación aplicada: ${res.rows} clases, ${res.teachers.length} profesores, ${res.new_teachers.length} nuevos, ${res.linked_teachers.length} vinculados, ${res.sessions} sesiones de aula en ${res.rooms.length} aulas.`);
       await loadTab();
     } catch (e) {
       showError(e.message);
     } finally {
       horBusy = false;
+    }
+  }
+
+  function aulaMetaFor(semester) {
+    return aulaMeta[semester] || { semester, available: false, rooms: [], days: [1, 2, 3, 4, 5, 6], start_min: 420, end_min: 1320 };
+  }
+
+  function aulaDays(meta) {
+    return meta && meta.days && meta.days.length ? meta.days : [1, 2, 3, 4, 5, 6];
+  }
+
+  function aulaHours(meta) {
+    if (!meta || !meta.available) return [];
+    const out = [];
+    for (let t = meta.start_min; t + 60 <= meta.end_min; t += 60) out.push(t);
+    return out;
+  }
+
+  function aulaEndHours(meta, start) {
+    if (!meta || !meta.available) return [];
+    const out = [];
+    for (let t = start + 60; t <= meta.end_min; t += 60) out.push(t);
+    if (out.length === 0) out.push(meta.end_min);
+    return out;
+  }
+
+  function makeReportEdit(report) {
+    return { room: report.room, day: report.day, start_min: report.start_min, end_min: report.end_min, note: report.note || '' };
+  }
+
+  function makeOccEdit(occ) {
+    return { room: occ.room, day: occ.day, start_min: occ.start_min, end_min: occ.end_min, note: occ.note || '' };
+  }
+
+  function initOccForm(forceSemester = null) {
+    const list = Object.values(aulaMeta);
+    if (list.length === 0) return;
+    const active = semesters.find((s) => s.is_active)?.name;
+    let target = forceSemester || occForm.semester;
+    if (!target || !aulaMeta[target]) target = active && aulaMeta[active] ? active : list[0].semester;
+    const meta = aulaMetaFor(target);
+    const rooms = meta.rooms || [];
+    const days = aulaDays(meta);
+    const start = meta.available ? meta.start_min : 420;
+    const end = meta.available ? Math.min(start + 60, meta.end_min) : 480;
+    occForm = {
+      semester: target,
+      room: rooms.includes(occForm.room) ? occForm.room : rooms[0] || '',
+      day: days.includes(Number(occForm.day)) ? Number(occForm.day) : days[0],
+      start_min: start,
+      end_min: end,
+      note: occForm.note || ''
+    };
+  }
+
+  function updateReportEdit(id, patch) {
+    reportEdits = { ...reportEdits, [id]: { ...reportEdits[id], ...patch } };
+  }
+
+  function updateReportStart(id, semester, raw) {
+    const meta = aulaMetaFor(semester);
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const current = reportEdits[id];
+    let end = current.end_min;
+    if (end <= value) end = Math.min(value + 60, meta.end_min);
+    if (end > meta.end_min) end = meta.end_min;
+    updateReportEdit(id, { start_min: value, end_min: end });
+  }
+
+  function updateOccEdit(id, patch) {
+    occEdits = { ...occEdits, [id]: { ...occEdits[id], ...patch } };
+  }
+
+  function updateOccEditStart(id, semester, raw) {
+    const meta = aulaMetaFor(semester);
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const current = occEdits[id];
+    let end = current.end_min;
+    if (end <= value) end = Math.min(value + 60, meta.end_min);
+    if (end > meta.end_min) end = meta.end_min;
+    updateOccEdit(id, { start_min: value, end_min: end });
+  }
+
+  function changeOccSemester(name) {
+    occForm = { ...occForm, semester: name };
+    initOccForm(name);
+  }
+
+  function updateOccFormStart(raw) {
+    const meta = aulaMetaFor(occForm.semester);
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    let end = occForm.end_min;
+    if (end <= value) end = Math.min(value + 60, meta.end_min);
+    if (end > meta.end_min) end = meta.end_min;
+    occForm = { ...occForm, start_min: value, end_min: end };
+  }
+
+  async function approveAulaReport(report) {
+    const edit = reportEdits[report.id];
+    if (!edit) return;
+    const confirmed = await confirmSheet({
+      title: '¿Aprobar reporte de aula?',
+      message: `Se publicará como ocupación manual: aula ${edit.room}, ${DAY_NAMES[edit.day]} ${formatTimeRange(Number(edit.start_min), Number(edit.end_min))} (${report.semester}).`,
+      confirmLabel: 'Aprobar',
+      cancelLabel: 'Cancelar'
+    });
+    if (!confirmed) return;
+    aulaBusy = `report-${report.id}`;
+    error = '';
+    try {
+      await api(`/admin/aula-reports/${report.id}/approve`, {
+        method: 'POST',
+        body: {
+          room: edit.room,
+          day: Number(edit.day),
+          start_min: Number(edit.start_min),
+          end_min: Number(edit.end_min),
+          note: edit.note
+        }
+      });
+      showOk('Reporte aprobado y publicado como ocupación manual.');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      aulaBusy = '';
+    }
+  }
+
+  async function rejectAulaReport(report) {
+    const confirmed = await confirmSheet({
+      title: '¿Rechazar reporte de aula?',
+      message: 'El reporte quedará en el historial como rechazado y no se modificará la disponibilidad pública.',
+      confirmLabel: 'Rechazar',
+      cancelLabel: 'Cancelar'
+    });
+    if (!confirmed) return;
+    aulaBusy = `report-${report.id}`;
+    error = '';
+    try {
+      await api(`/admin/aula-reports/${report.id}/reject`, { method: 'POST' });
+      showOk('Reporte rechazado.');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      aulaBusy = '';
+    }
+  }
+
+  async function createAulaOccupancy() {
+    if (!occForm.semester || !occForm.room) {
+      showError('Selecciona un semestre con aulas disponibles.');
+      return;
+    }
+    aulaBusy = 'occ-create';
+    error = '';
+    try {
+      await api('/admin/aula-occupancies', {
+        method: 'POST',
+        body: {
+          semester: occForm.semester,
+          room: occForm.room,
+          day: Number(occForm.day),
+          start_min: Number(occForm.start_min),
+          end_min: Number(occForm.end_min),
+          note: occForm.note
+        }
+      });
+      showOk('Ocupación manual creada.');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      aulaBusy = '';
+    }
+  }
+
+  async function saveAulaOccupancy(occ) {
+    const edit = occEdits[occ.id];
+    if (!edit) return;
+    aulaBusy = `occ-${occ.id}`;
+    error = '';
+    try {
+      await api(`/admin/aula-occupancies/${occ.id}/update`, {
+        method: 'POST',
+        body: {
+          room: edit.room,
+          day: Number(edit.day),
+          start_min: Number(edit.start_min),
+          end_min: Number(edit.end_min),
+          note: edit.note
+        }
+      });
+      showOk('Ocupación manual actualizada.');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      aulaBusy = '';
+    }
+  }
+
+  async function deleteAulaOccupancy(occ) {
+    const confirmed = await confirmSheet({
+      title: '¿Eliminar ocupación manual?',
+      message: `El aula ${occ.room} dejará de aparecer ocupada en ${DAY_NAMES[occ.day]} ${formatTimeRange(occ.start_min, occ.end_min)} (${occ.semester}).`,
+      confirmLabel: 'Eliminar',
+      cancelLabel: 'Cancelar'
+    });
+    if (!confirmed) return;
+    aulaBusy = `occ-${occ.id}`;
+    error = '';
+    try {
+      await api(`/admin/aula-occupancies/${occ.id}`, { method: 'DELETE' });
+      showOk('Ocupación manual eliminada.');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      aulaBusy = '';
+    }
+  }
+
+  async function activateSemester(name) {
+    if (!name) return;
+    const confirmed = await confirmSheet({
+      title: '¿Activar este semestre?',
+      message: `Aulas libres mostrará el horario de ${name}. Los demás semestres se conservan fuera de la vista pública.`,
+      confirmLabel: 'Activar',
+      cancelLabel: 'Cancelar'
+    });
+    if (!confirmed) return;
+    activatingSemester = name;
+    error = '';
+    try {
+      const res = await api('/admin/semesters/active', { method: 'POST', body: { semester: name } });
+      semesters = res.items || [];
+      showOk(`Semestre activo para aulas libres: ${name}`);
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      activatingSemester = '';
     }
   }
 
@@ -451,6 +737,10 @@
     <input id="horsem" type="text" bind:value={horSemester} placeholder="enero-junio-2027" autocapitalize="none" />
     <label class="field" for="horfile">O sube el PDF directamente</label>
     <input id="horfile" class="file-input" type="file" accept="application/pdf" on:change={(e) => (horFile = e.currentTarget.files[0] || null)} />
+    <label class="admin-check">
+      <input type="checkbox" bind:checked={horActivate} />
+      <span>Marcar como semestre activo al aplicar (visible en Aulas libres)</span>
+    </label>
     <div class="admin-btn-row">
       <button class="btn aqua" type="button" disabled={horBusy} on:click={previewHorarios}>{horBusy ? 'Procesando...' : 'Previsualizar PDF'}</button>
       <button class="btn" type="button" disabled={horBusy} on:click={applyHorarios}>Aplicar importación</button>
@@ -459,13 +749,79 @@
     {#if horPreview}
       <div class="lead-box" style="margin-top:14px">
         <strong>Semestre {horPreview.semester}:</strong> {horPreview.rows} clases, {horPreview.teachers.length} profesores, {horPreview.new_teachers.length} nuevos, {horPreview.linked_teachers.length} vinculados.
+        <br />
+        <strong>Aulas libres:</strong> {horPreview.sessions ?? 0} sesiones de aula en {(horPreview.rooms && horPreview.rooms.length) || 0} aulas presenciales.
         {#if horPreview.applied}<span class="badge ok">Aplicado</span>{/if}
+        {#if horPreview.activated}<span class="badge ok">Semestre activo</span>{/if}
+        {#if horPreview.rooms && horPreview.rooms.length}
+          <details style="margin-top:8px">
+            <summary>Ver aulas detectadas ({horPreview.rooms.length})</summary>
+            <p class="hint">{horPreview.rooms.join(', ')}</p>
+          </details>
+        {/if}
+        {#if horPreview.warnings && horPreview.warnings.length}
+          <details style="margin-top:8px" open>
+            <summary>Advertencias de la importación ({horPreview.warnings.length})</summary>
+            <ul class="hint" style="margin:6px 0 0; padding-left:18px">
+              {#each horPreview.warnings as warning}
+                <li>{warning}</li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
         {#if horPreview.new_teachers.length}
           <details style="margin-top:8px">
             <summary>Ver profesores nuevos ({horPreview.new_teachers.length})</summary>
             <p class="hint">{horPreview.new_teachers.slice(0, 120).join(', ')}</p>
           </details>
         {/if}
+      </div>
+    {/if}
+
+    <h2>Semestre activo de Aulas libres</h2>
+    <p class="hint">Elige qué semestre importado se muestra en la sección pública de aulas libres. Puedes importar otro semestre sin publicarlo todavía.</p>
+    {#if semesters.length === 0}
+      <p class="hint">Aún no hay semestres con horario de aulas importado.</p>
+    {:else}
+      <div class="table-scroll desktop-table">
+        <table class="admin-table">
+          <thead><tr><th>Semestre</th><th>Importado</th><th>Aulas</th><th>Sesiones</th><th>Estado</th></tr></thead>
+          <tbody>
+            {#each semesters as sem}
+              <tr>
+                <td><strong>{sem.name}</strong></td>
+                <td>{fmtDateTime(sem.imported_at)}</td>
+                <td>{sem.rooms}</td>
+                <td>{sem.sessions}</td>
+                <td>
+                  {#if sem.is_active}
+                    <span class="badge ok">Activo</span>
+                  {:else}
+                    <button class="btn small" type="button" disabled={activatingSemester === sem.name} on:click={() => activateSemester(sem.name)}>
+                      {activatingSemester === sem.name ? 'Activando...' : 'Activar'}
+                    </button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile-cards">
+        {#each semesters as sem}
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <strong>{sem.name}</strong>
+              {#if sem.is_active}<span class="badge ok">Activo</span>{/if}
+            </div>
+            <p class="admin-card-meta">Importado {fmtDateTime(sem.imported_at)} · {sem.rooms} aulas · {sem.sessions} sesiones</p>
+            {#if !sem.is_active}
+              <button class="btn small" type="button" disabled={activatingSemester === sem.name} on:click={() => activateSemester(sem.name)}>
+                {activatingSemester === sem.name ? 'Activando...' : 'Activar para Aulas libres'}
+              </button>
+            {/if}
+          </article>
+        {/each}
       </div>
     {/if}
 
@@ -515,6 +871,239 @@
               <span class="admin-card-date">{fmtDateTime(im.created_at)}</span>
             </div>
             <p class="admin-card-text">{im.summary}</p>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  {:else if tab === 'aulas'}
+    <div class="aula-admin-head">
+      <div>
+        <h2>Reportes de aula pendientes</h2>
+        <p class="hint">Reportes enviados por estudiantes para el semestre activo al momento de enviarse. Aprobar publica una ocupación manual; rechazar solo conserva el historial.</p>
+      </div>
+      <span class="badge">{aulaReports.length} pendientes</span>
+    </div>
+    {#if aulaReports.length === 0}
+      <p class="hint">No hay reportes de aula pendientes.</p>
+    {:else}
+      {#each aulaReports as report (report.id)}
+        {@const meta = aulaMetaFor(report.semester)}
+        {@const edit = reportEdits[report.id]}
+        {#if edit}
+          <article class="admin-card aula-admin-card">
+            <div class="admin-card-head">
+              <strong>Reporte #{report.id} · {report.semester}</strong>
+              <span class="admin-card-date">{fmtDateTime(report.created_at)}</span>
+            </div>
+            {#if report.overlap_warning}
+              <p class="aula-warning"><Icon name="alert" size={14} /> {report.overlap_warning}</p>
+            {/if}
+            {#if report.note}
+              <p class="admin-card-text"><strong>Motivo del usuario:</strong> {report.note}</p>
+            {/if}
+            <div class="aula-edit-grid">
+              <label class="field">
+                Aula
+                <select value={edit.room} disabled={aulaBusy === `report-${report.id}`} on:change={(e) => updateReportEdit(report.id, { room: e.currentTarget.value })}>
+                  {#each meta.rooms as room}
+                    <option value={room}>{room}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                Día
+                <select value={String(edit.day)} disabled={aulaBusy === `report-${report.id}`} on:change={(e) => updateReportEdit(report.id, { day: Number(e.currentTarget.value) })}>
+                  {#each aulaDays(meta) as day}
+                    <option value={String(day)}>{DAY_NAMES[day]}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                De
+                <select value={String(edit.start_min)} disabled={aulaBusy === `report-${report.id}`} on:change={(e) => updateReportStart(report.id, report.semester, e.currentTarget.value)}>
+                  {#each aulaHours(meta) as hour}
+                    <option value={String(hour)}>{formatMinutes(hour)}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                A
+                <select value={String(edit.end_min)} disabled={aulaBusy === `report-${report.id}`} on:change={(e) => updateReportEdit(report.id, { end_min: Number(e.currentTarget.value) })}>
+                  {#each aulaEndHours(meta, Number(edit.start_min)) as hour}
+                    <option value={String(hour)}>{formatMinutes(hour)}</option>
+                  {/each}
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              Nota pública (opcional)
+              <input type="text" maxlength="300" value={edit.note} placeholder="Se mostrará en el detalle del aula si la dejas escrita" disabled={aulaBusy === `report-${report.id}`} on:input={(e) => updateReportEdit(report.id, { note: e.currentTarget.value })} />
+            </label>
+            <div class="admin-btn-row">
+              <button class="btn aqua small" type="button" disabled={aulaBusy === `report-${report.id}`} on:click={() => approveAulaReport(report)}>
+                {aulaBusy === `report-${report.id}` ? 'Procesando...' : 'Aprobar y publicar'}
+              </button>
+              <button class="btn danger small" type="button" disabled={aulaBusy === `report-${report.id}`} on:click={() => rejectAulaReport(report)}>Rechazar</button>
+            </div>
+          </article>
+        {/if}
+      {/each}
+    {/if}
+
+    <h2>Crear ocupación manual</h2>
+    <p class="hint">Agrega directamente un bloque ocupado sin esperar un reporte. Solo se permiten aulas, días y bloques válidos del semestre elegido.</p>
+    {#if Object.keys(aulaMeta).length === 0}
+      <p class="hint">Primero importa un horario de aulas.</p>
+    {:else}
+      {@const createMeta = aulaMetaFor(occForm.semester)}
+      <article class="admin-card aula-admin-card">
+        <div class="aula-edit-grid">
+          <label class="field">
+            Semestre
+            <select value={occForm.semester} disabled={aulaBusy === 'occ-create'} on:change={(e) => changeOccSemester(e.currentTarget.value)}>
+              {#each semesters as sem}
+                <option value={sem.name}>{sem.name}{sem.is_active ? ' (activo)' : ''}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field">
+            Aula
+            <select value={occForm.room} disabled={aulaBusy === 'occ-create' || !createMeta.rooms.length} on:change={(e) => (occForm = { ...occForm, room: e.currentTarget.value })}>
+              {#each createMeta.rooms as room}
+                <option value={room}>{room}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field">
+            Día
+            <select value={String(occForm.day)} disabled={aulaBusy === 'occ-create'} on:change={(e) => (occForm = { ...occForm, day: Number(e.currentTarget.value) })}>
+              {#each aulaDays(createMeta) as day}
+                <option value={String(day)}>{DAY_NAMES[day]}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field">
+            De
+            <select value={String(occForm.start_min)} disabled={aulaBusy === 'occ-create'} on:change={(e) => updateOccFormStart(e.currentTarget.value)}>
+              {#each aulaHours(createMeta) as hour}
+                <option value={String(hour)}>{formatMinutes(hour)}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field">
+            A
+            <select value={String(occForm.end_min)} disabled={aulaBusy === 'occ-create'} on:change={(e) => (occForm = { ...occForm, end_min: Number(e.currentTarget.value) })}>
+              {#each aulaEndHours(createMeta, Number(occForm.start_min)) as hour}
+                <option value={String(hour)}>{formatMinutes(hour)}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          Nota pública (opcional)
+          <input type="text" maxlength="300" value={occForm.note} placeholder="Ej. evento, examen, clase no publicada…" disabled={aulaBusy === 'occ-create'} on:input={(e) => (occForm = { ...occForm, note: e.currentTarget.value })} />
+        </label>
+        <div class="admin-btn-row">
+          <button class="btn aqua small" type="button" disabled={aulaBusy === 'occ-create' || !createMeta.rooms.length} on:click={createAulaOccupancy}>
+            {aulaBusy === 'occ-create' ? 'Creando...' : 'Agregar ocupación manual'}
+          </button>
+        </div>
+      </article>
+    {/if}
+
+    <h2>Ocupaciones manuales publicadas</h2>
+    <p class="hint">Ajustes que actualmente modifican la disponibilidad de aulas libres. Puedes editar aula, día, horario o nota, o eliminarlos.</p>
+    {#if aulaOccupancies.length === 0}
+      <p class="hint">Todavía no hay ocupaciones manuales.</p>
+    {:else}
+      {#each aulaOccupancies as occ (occ.id)}
+        {@const meta = aulaMetaFor(occ.semester)}
+        {@const edit = occEdits[occ.id]}
+        {#if edit}
+          <article class="admin-card aula-admin-card">
+            <div class="admin-card-head">
+              <strong>Aula {occ.room} · {occ.semester}</strong>
+              <span class="badge">{occ.report_id ? `Reporte #${occ.report_id}` : 'Manual'}</span>
+            </div>
+            <p class="admin-card-meta">Actualizado {fmtDateTime(occ.updated_at)}</p>
+            <div class="aula-edit-grid">
+              <label class="field">
+                Aula
+                <select value={edit.room} disabled={aulaBusy === `occ-${occ.id}`} on:change={(e) => updateOccEdit(occ.id, { room: e.currentTarget.value })}>
+                  {#each meta.rooms as room}
+                    <option value={room}>{room}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                Día
+                <select value={String(edit.day)} disabled={aulaBusy === `occ-${occ.id}`} on:change={(e) => updateOccEdit(occ.id, { day: Number(e.currentTarget.value) })}>
+                  {#each aulaDays(meta) as day}
+                    <option value={String(day)}>{DAY_NAMES[day]}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                De
+                <select value={String(edit.start_min)} disabled={aulaBusy === `occ-${occ.id}`} on:change={(e) => updateOccEditStart(occ.id, occ.semester, e.currentTarget.value)}>
+                  {#each aulaHours(meta) as hour}
+                    <option value={String(hour)}>{formatMinutes(hour)}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                A
+                <select value={String(edit.end_min)} disabled={aulaBusy === `occ-${occ.id}`} on:change={(e) => updateOccEdit(occ.id, { end_min: Number(e.currentTarget.value) })}>
+                  {#each aulaEndHours(meta, Number(edit.start_min)) as hour}
+                    <option value={String(hour)}>{formatMinutes(hour)}</option>
+                  {/each}
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              Nota pública (opcional)
+              <input type="text" maxlength="300" value={edit.note} placeholder="Sin nota: solo se mostrará como Ocupación reportada" disabled={aulaBusy === `occ-${occ.id}`} on:input={(e) => updateOccEdit(occ.id, { note: e.currentTarget.value })} />
+            </label>
+            <div class="admin-btn-row">
+              <button class="btn aqua small" type="button" disabled={aulaBusy === `occ-${occ.id}`} on:click={() => saveAulaOccupancy(occ)}>
+                {aulaBusy === `occ-${occ.id}` ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+              <button class="btn danger small" type="button" disabled={aulaBusy === `occ-${occ.id}`} on:click={() => deleteAulaOccupancy(occ)}>Eliminar</button>
+            </div>
+          </article>
+        {/if}
+      {/each}
+    {/if}
+
+    {#if aulaHistory.length}
+      <h2>Historial de reportes revisados</h2>
+      <div class="table-scroll desktop-table">
+        <table class="admin-table">
+          <thead><tr><th>ID</th><th>Semestre</th><th>Aula / horario</th><th>Motivo</th><th>Estado</th><th>Revisado</th></tr></thead>
+          <tbody>
+            {#each aulaHistory as report}
+              <tr>
+                <td>#{report.id}</td>
+                <td>{report.semester}</td>
+                <td>{report.room} · {DAY_NAMES[report.day]} {formatTimeRange(report.start_min, report.end_min)}</td>
+                <td>{report.note || '—'}</td>
+                <td><span class="badge" class:ok={report.status === 'approved'} class:hidden={report.status === 'rejected'}>{report.status === 'approved' ? 'Aprobado' : 'Rechazado'}</span></td>
+                <td>{fmtDateTime(report.reviewed_at)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile-cards">
+        {#each aulaHistory as report}
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <strong>Reporte #{report.id}</strong>
+              <span class="badge" class:ok={report.status === 'approved'} class:hidden={report.status === 'rejected'}>{report.status === 'approved' ? 'Aprobado' : 'Rechazado'}</span>
+            </div>
+            <p class="admin-card-meta">{report.semester} · Aula {report.room} · {DAY_NAMES[report.day]} {formatTimeRange(report.start_min, report.end_min)}</p>
+            {#if report.note}<p class="admin-card-text">{report.note}</p>{/if}
+            <p class="admin-card-meta">Revisado {fmtDateTime(report.reviewed_at)}</p>
           </article>
         {/each}
       </div>
@@ -861,6 +1450,44 @@
   .admin-head h1 { margin-bottom: 0; }
 
   .admin-tabs { margin-top: 16px; }
+
+  .aula-admin-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .aula-admin-head .badge { flex: 0 0 auto; margin-top: 6px; }
+  .aula-admin-card { margin-bottom: 12px; }
+  .aula-edit-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .aula-edit-grid .field { margin: 6px 0 4px; font-size: 0.76rem; }
+  .aula-edit-grid select,
+  .aula-admin-card input[type="text"] {
+    width: 100%;
+    min-height: 40px;
+    padding: 7px 9px;
+    font-size: 0.86rem;
+  }
+  .aula-edit-grid select { padding-right: 28px; }
+  .aula-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    background: #fff0a9;
+    border: 1px solid #8a6d1d;
+    color: #3a2b0b;
+    font-size: 0.78rem;
+    line-height: 1.35;
+  }
+  .aula-warning :global(.icon) { margin-top: 1px; flex: 0 0 auto; }
 
   .admin-stats { margin-top: 12px; }
 

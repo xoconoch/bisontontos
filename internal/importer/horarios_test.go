@@ -22,7 +22,7 @@ func TestImportHorariosLinksUnverifiedTeacherIgnoringAccentsAndCase(t *testing.T
 		{Code: "430010", Subject: "CALCULO DIFERENCIAL", Modality: "PRESENCIAL", Teacher: "Abrego Martínez José Ángel", Schedule: "09:00-10:00", Freq: "L-V", Group: "101", SemNum: "1"},
 		{Code: "430010", Subject: "CALCULO DIFERENCIAL", Modality: "PRESENCIAL", Teacher: "ABREGO MARTINEZ JOSE ANGEL, DR.", Schedule: "11:00-12:00", Freq: "L-V", Group: "102", SemNum: "1"},
 	}
-	res, err := ImportHorarios(st, rows, "enero-junio-2027", true)
+	res, err := ImportHorarios(st, rows, ImportOptions{Semester: "enero-junio-2027", Apply: true})
 	if err != nil {
 		t.Fatal(err)
 	}

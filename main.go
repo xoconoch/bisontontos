@@ -34,6 +34,7 @@ func main() {
 	importHor := flag.String("import-horarios", "", "URL o ruta local del PDF de horarios a importar y salir")
 	horSemester := flag.String("semester", "", "etiqueta de semestre para la importacion de horarios")
 	horApply := flag.Bool("apply", false, "aplicar cambios de la importacion de horarios")
+	horActivate := flag.Bool("activate", false, "marcar el semestre importado como activo en aulas libres")
 	flag.Parse()
 
 	if dir := filepath.Dir(*dbPath); dir != "." && dir != "" {
@@ -78,12 +79,23 @@ func main() {
 		if err != nil {
 			log.Fatalf("error leyendo PDF: %v", err)
 		}
-		res, err := importer.ImportHorarios(st, rows, *horSemester, *horApply)
+		sourceURL := ""
+		if strings.HasPrefix(*importHor, "http://") || strings.HasPrefix(*importHor, "https://") {
+			sourceURL = *importHor
+		}
+		res, err := importer.ImportHorarios(st, rows, importer.ImportOptions{
+			Semester: *horSemester, Apply: *horApply, SourceURL: sourceURL, Activate: *horActivate,
+		})
 		if err != nil {
 			log.Fatalf("error importando horarios: %v", err)
 		}
-		fmt.Printf("semestre %s, clases %d, profesores %d, nuevos %d, vinculados %d, aplicado %v\n",
-			res.Semester, res.Rows, len(res.Teachers), len(res.NewTeachers), len(res.LinkedTeachers), res.Applied)
+		fmt.Printf("semestre %s, clases %d, profesores %d, nuevos %d, vinculados %d, sesiones %d, aulas %d, advertencias %d, aplicado %v, activo %v\n",
+			res.Semester, res.Rows, len(res.Teachers), len(res.NewTeachers), len(res.LinkedTeachers), res.Sessions, len(res.Rooms), len(res.Warnings), res.Applied, res.Activated)
+		if len(res.Warnings) > 0 {
+			for _, w := range res.Warnings {
+				fmt.Printf("advertencia: %s\n", w)
+			}
+		}
 		return
 	}
 

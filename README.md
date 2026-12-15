@@ -8,7 +8,9 @@ Sitio de reseñas anónimas de profesores de la FCFM de la UANL. Usa una interfa
 - Perfiles con materias y grupos del PDF oficial de horarios, promedio general, desglose de reseñas nuevas e importadas y lista de reseñas.
 - Reseñas anónimas sin cuenta: calidad 1 a 10, dificultad 1 a 5, recomendación, etiquetas, materia, periodo, alias opcional y comentario.
 - Alta inmediata de profesores no verificados por parte de usuarios, con detección de duplicados y vinculación automática al PDF oficial normalizando mayúsculas y acentos.
-- Importación manual del PDF oficial de horarios desde el panel de admin, con previsualización antes de aplicar.
+- Sección pública de **Aulas libres** (`/aulas`): consulta por día y rango de horas qué aulas presenciales no tienen clase según el PDF oficial, con búsqueda por código, detalle de clases ocupadas, aviso de fecha de importación y lectura offline de la última consulta. Solo considera aulas que aparecen en al menos una entrada `PRESENCIAL`; las filas `EN LINEA` no ocupan aula física.
+- Reportes anónimos de aulas ocupadas desde el detalle de un aula libre (con aula, día y horario precargados, motivo opcional, honeypot y límite de 10 envíos/hora por IP). El admin los revisa en la pestaña "Aulas" y puede aprobarlos como ocupaciones manuales, rechazarlos o administrar ocupaciones manuales directamente; los reportes pendientes no afectan la disponibilidad pública.
+- Importación manual del PDF oficial de horarios desde el panel de admin, con previsualización antes de aplicar, conteo de aulas/sesiones, advertencias de filas dudosas y selección explícita del semestre activo para Aulas libres.
 - Importación de las reseñas existentes de MisProfesores.com (escuela UANL FCFM), marcadas como importadas y con enlace a la fuente.
 - Cola de vinculaciones pendientes para nombres ambiguos o parecidos, fusión y edición de profesores, moderación de reseñas, reportes y solicitudes de contacto.
 - Anti abuso: Cloudflare Turnstile opcional, honeypot y límite de intentos por IP hasheada.
@@ -22,13 +24,13 @@ Sitio de reseñas anónimas de profesores de la FCFM de la UANL. Usa una interfa
 
 Para importar datos entra al panel de admin:
 
-- En "Resumen e importaciones" pega la URL del aviso de horarios de la FCFM y usa "Previsualizar PDF" y luego "Aplicar importación".
+- En "Resumen e importaciones" pega la URL del aviso de horarios de la FCFM y usa "Previsualizar PDF" y luego "Aplicar importación". Marca "Marcar como semestre activo al aplicar" si quieres publicarlo en Aulas libres, o actívalo después en la sección "Semestre activo de Aulas libres".
 - Usa "Iniciar importación de MisProfesores" para copiar las reseñas existentes. Se ejecuta en segundo plano y se puede repetir sin duplicar reseñas.
 
 También se puede importar por línea de comandos dentro del contenedor o en local:
 
 ```bash
-go run . -import-horarios "https://www.fcfm.uanl.mx/avisos/horarios-de-clase-semestre-enero-junio-2027/" -semester enero-junio-2027 -apply
+go run . -import-horarios "https://www.fcfm.uanl.mx/avisos/horarios-de-clase-semestre-enero-junio-2027/" -semester enero-junio-2027 -apply -activate
 go run . -import-misprofesores
 go run . -import-misprofesores -only-verified
 ```
@@ -73,6 +75,7 @@ Vite hace proxy de `/api` hacia `http://localhost:8080`.
 ## Notas
 
 - Las reseñas importadas de MisProfesores.com se muestran con atribución y enlace a la fuente. El operador del sitio asume la responsabilidad de su uso.
+- Aulas libres requiere reimportar el PDF después de actualizar el sitio si la base venía de una versión anterior: los cursos previos no guardaban aula ni día, así que el semestre activo debe importarse de nuevo (sin duplicar profesores ni reseñas) para poblar las sesiones de aula.
 - La lista verificada se deriva del PDF de horarios publicado por la FCFM. Los profesores que solo existen en MisProfesores o fueron agregados por usuarios llevan la etiqueta "No verificado".
 - Los datos se guardan en un volumen Docker persistente. Respalda el archivo SQLite de forma periódica.
 - Contacto del sitio: contacto@cordovault.com

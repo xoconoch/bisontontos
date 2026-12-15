@@ -33,6 +33,8 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 	var pdfData []byte
 	semester := ""
 	apply := false
+	activate := false
+	sourceURL := ""
 	if strings.HasPrefix(ct, "multipart/form-data") {
 		if err := r.ParseMultipartForm(30 << 20); err != nil {
 			writeErr(w, 400, "formulario inválido")
@@ -51,11 +53,14 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 		}
 		semester = strings.TrimSpace(r.FormValue("semester"))
 		apply = r.FormValue("apply") == "1" || r.FormValue("apply") == "true"
+		activate = r.FormValue("activate") == "1" || r.FormValue("activate") == "true"
+		sourceURL = strings.TrimSpace(r.FormValue("source_url"))
 	} else {
 		var body struct {
 			URL      string `json:"url"`
 			Semester string `json:"semester"`
 			Apply    bool   `json:"apply"`
+			Activate bool   `json:"activate"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			writeErr(w, 400, "solicitud inválida")
@@ -76,6 +81,8 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 			semester = semesterFromURL(body.URL)
 		}
 		apply = body.Apply
+		activate = body.Activate
+		sourceURL = strings.TrimSpace(body.URL)
 	}
 	if !bytes.HasPrefix(pdfData, []byte("%PDF")) {
 		writeErr(w, 400, "el archivo no parece ser un PDF")
@@ -90,13 +97,16 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "no se encontraron clases en el PDF, revisa el formato")
 		return
 	}
-	res, err := importer.ImportHorarios(s.Store, rows, semester, apply)
+	res, err := importer.ImportHorarios(s.Store, rows, importer.ImportOptions{
+		Semester: semester, Apply: apply, SourceURL: sourceURL, Activate: activate,
+	})
 	if err != nil {
 		writeErr(w, 500, "error al importar: "+err.Error())
 		return
 	}
 	if apply {
-		summary := fmt.Sprintf("semestre %s: %d clases, %d profesores, %d nuevos, %d vinculados", res.Semester, res.Rows, len(res.Teachers), len(res.NewTeachers), len(res.LinkedTeachers))
+		summary := fmt.Sprintf("semestre %s: %d clases, %d profesores, %d nuevos, %d vinculados, %d sesiones de aula, %d aulas, %d advertencias",
+			res.Semester, res.Rows, len(res.Teachers), len(res.NewTeachers), len(res.LinkedTeachers), res.Sessions, len(res.Rooms), len(res.Warnings))
 		s.Store.LogImport("horarios", summary)
 	}
 	writeJSON(w, 200, res)
