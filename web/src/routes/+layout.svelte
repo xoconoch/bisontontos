@@ -89,13 +89,10 @@
 
     <footer class="footer-area">
       <div class="footer-links">
-        <a href="/">Inicio</a>
-        <a href="/aulas">Aulas libres</a>
-        <a href="/agregar">Agregar profesor</a>
-        <a href="/contacto">Contacto</a>
         <a href="/terminos">Términos</a>
         <a href="/privacidad">Privacidad</a>
         <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>
+        <a href="https://github.com/xoconoch/bisontontos" target="_blank" rel="noopener noreferrer">Fuente</a>
         {#if !$isStandalone}
           <button class="footer-install" type="button" on:click={promptInstall}>
             <Icon name="install" size={15} /> Instalar app
