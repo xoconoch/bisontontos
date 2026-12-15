@@ -88,3 +88,19 @@ func Slugify(name string) string {
 	}
 	return out
 }
+
+func NormalizeSubject(s string) string {
+	clean := stripAccents(strings.ToLower(s))
+	var b strings.Builder
+	lastSpace := true
+	for _, r := range clean {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			lastSpace = false
+		} else if !lastSpace {
+			b.WriteByte(' ')
+			lastSpace = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}

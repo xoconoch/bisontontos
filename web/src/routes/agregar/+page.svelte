@@ -3,7 +3,6 @@
   import Turnstile from '$lib/Turnstile.svelte';
 
   let name = '';
-  let department = '';
   let website = '';
   let token = '';
   let error = '';
@@ -19,10 +18,9 @@
     try {
       created = await api('/professors', {
         method: 'POST',
-        body: { name, department, turnstile_token: token, website }
+        body: { name, turnstile_token: token, website }
       });
       name = '';
-      department = '';
       token = '';
     } catch (e) {
       error = e.message;
@@ -44,9 +42,6 @@
   <label class="field" for="name">Nombre completo</label>
   <input id="name" type="text" bind:value={name} placeholder="Ej. Juan Carlos Pérez López" maxlength="120" required />
   <p class="hint">Escribe nombre y apellidos. No importan mayúsculas ni acentos para detectar duplicados.</p>
-
-  <label class="field" for="department">Departamento o carrera (opcional)</label>
-  <input id="department" type="text" bind:value={department} placeholder="Ej. Actuaría, LMAD, FCFM" maxlength="80" />
 
   <input type="text" bind:value={website} tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
 

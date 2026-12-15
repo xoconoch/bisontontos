@@ -1,7 +1,7 @@
 import { writable } from 'svelte/store';
 import { api } from './api.js';
 
-export const siteConfig = writable({ turnstile_site_key: '', departments: [] });
+export const siteConfig = writable({ turnstile_site_key: '', subjects: [] });
 export const stats = writable(null);
 
 export async function loadConfig(force = false) {
@@ -15,7 +15,7 @@ export async function loadConfig(force = false) {
     siteConfig.set(cfg);
     return cfg;
   } catch {
-    return { turnstile_site_key: '', departments: [] };
+    return { turnstile_site_key: '', subjects: [] };
   }
 }
 

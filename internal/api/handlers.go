@@ -14,10 +14,13 @@ import (
 )
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
-	depts, _ := s.Store.ListDepartments()
+	subjects, _ := s.Store.ListSubjects()
+	if subjects == nil {
+		subjects = []store.Subject{}
+	}
 	writeJSON(w, 200, map[string]any{
 		"turnstile_site_key": s.TurnstileKey,
-		"departments":        depts,
+		"subjects":           subjects,
 	})
 }
 
@@ -99,7 +102,6 @@ func (s *Server) handleListReviews(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name           string `json:"name"`
-		Department     string `json:"department"`
 		TurnstileToken string `json:"turnstile_token"`
 		Honeypot       string `json:"website"`
 	}
@@ -112,13 +114,8 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := cleanText(body.Name)
-	department := cleanText(body.Department)
 	if len([]rune(name)) < 5 || len([]rune(name)) > 120 {
 		writeErr(w, 400, "el nombre debe tener entre 5 y 120 caracteres")
-		return
-	}
-	if len([]rune(department)) > 80 {
-		writeErr(w, 400, "el departamento es demasiado largo")
 		return
 	}
 	ip := s.hashIP(r)
@@ -143,7 +140,7 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.Store.GetProfessorBySlug(slug); err == nil {
 		slug = fmt.Sprintf("%s-%d", slug, time.Now().Unix()%100000)
 	}
-	p, err := s.Store.CreateProfessor(name, department, "user", "", slug, false)
+	p, err := s.Store.CreateProfessor(name, "", "user", "", slug, false)
 	if err != nil {
 		writeErr(w, 500, "no se pudo crear el profesor")
 		return

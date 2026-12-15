@@ -243,15 +243,6 @@
     }
   }
 
-  async function updateDepartment(p) {
-    try {
-      await api(`/admin/professors/${p.id}/update`, { method: 'POST', body: { department: p.department } });
-      message = 'Departamento guardado';
-    } catch (e) {
-      error = e.message;
-    }
-  }
-
   async function deleteProfessor(p) {
     if (!confirm(`¿Eliminar a ${p.name} y todas sus reseñas?`)) return;
     try {
@@ -466,15 +457,18 @@
     <p class="hint">{profTotal} profesores. Mostrando hasta 50.</p>
     <div class="table-scroll">
       <table class="admin-table">
-        <thead><tr><th>ID</th><th>Nombre / Slug</th><th>Departamento</th><th>Estado</th><th>Reseñas</th><th>Acciones</th></tr></thead>
+        <thead><tr><th>ID</th><th>Nombre / Slug</th><th>Materias</th><th>Estado</th><th>Reseñas</th><th>Acciones</th></tr></thead>
         <tbody>
           {#each professors as p (p.id)}
             <tr>
               <td>{p.id}</td>
               <td><a href={`/profesor/${p.slug}`} target="_blank" rel="noopener noreferrer">{p.name}</a><br /><span class="hint">{p.slug} · {p.origin}</span></td>
               <td>
-                <input type="text" bind:value={p.department} placeholder="Departamento" />
-                <button class="btn dark small" type="button" on:click={() => updateDepartment(p)}>Guardar</button>
+                {#if p.subjects && p.subjects.length}
+                  {p.subjects.slice(0, 6).map((s) => s.name).join(', ')}{#if p.subjects.length > 6} y {p.subjects.length - 6} más{/if}
+                {:else}
+                  <span class="hint">Sin materias</span>
+                {/if}
               </td>
               <td>
                 {#if p.verified}<span class="badge ok">Verificado</span>{:else}<span class="badge unverified">No verificado</span>{/if}

@@ -3,6 +3,7 @@
   import { page } from '$app/stores';
   import { api, fmtAvg, fmtDate } from '$lib/api.js';
   import Turnstile from '$lib/Turnstile.svelte';
+  import { siteConfig } from '$lib/stores.js';
 
   let slug = '';
   let professor = null;
@@ -36,8 +37,8 @@
       professor = await api(`/professors/${slug}`);
       const data = await api(`/professors/${slug}/reviews`);
       reviews = data.items || [];
-      if (!subject && professor.courses && professor.courses.length) {
-        subject = professor.courses[0].subject;
+      if (!subject && professor.subjects && professor.subjects.length) {
+        subject = professor.subjects[0].name;
       }
     } catch (e) {
       error = e.message;
@@ -118,9 +119,6 @@
     {:else}
       <span class="badge unverified">No verificado</span>
     {/if}
-    {#if professor.department}
-      <span class="badge">{professor.department}</span>
-    {/if}
     {#if professor.misprofesores_id}
       <span class="badge imported">Perfil de MisProfesores vinculado</span>
     {/if}
@@ -133,6 +131,20 @@
     <div class="stat-box"><b>{professor.imported_count}</b><span>Importadas</span></div>
   </div>
 
+  <h2>Materias</h2>
+  {#if professor.subjects && professor.subjects.length}
+    <div style="display:flex; flex-wrap:wrap; gap:6px; margin: 8px 0 4px;">
+      {#each professor.subjects as s}
+        <span class="tag" title={s.inferred ? 'Inferida a partir de las reseñas' : `Horario oficial (${s.official_count} grupo(s))`}>
+          {s.name}
+          {#if s.inferred}<small style="opacity:0.75"> (inferida)</small>{/if}
+        </span>
+      {/each}
+    </div>
+  {:else}
+    <p class="hint">Todavía no hay materias asociadas a este profesor.</p>
+  {/if}
+
   {#if !professor.verified}
     <div class="lead-box">
       Este profesor todavía no aparece en el PDF oficial de horarios. Puedes reseñarlo igual, pero su información puede estar incompleta o duplicada.
@@ -140,7 +152,7 @@
   {/if}
 
   {#if professor.courses && professor.courses.length}
-    <h2>Materias y grupos</h2>
+    <h2>Grupos en horarios oficiales</h2>
     <div class="table-scroll">
       <table class="admin-table">
         <thead><tr><th>Materia</th><th>Grupo</th><th>Horario</th><th>Modalidad</th><th>Semestre</th></tr></thead>
@@ -183,7 +195,12 @@
       </div>
       <div>
         <label class="field" for="subject">Materia (opcional)</label>
-        <input id="subject" type="text" bind:value={subject} placeholder="Ej. Cálculo Diferencial" maxlength="120" />
+        <select id="subject" bind:value={subject}>
+          <option value="">Selecciona una materia</option>
+          {#each $siteConfig.subjects as s}
+            <option value={s.name}>{s.name}</option>
+          {/each}
+        </select>
       </div>
       <div>
         <label class="field" for="period">Periodo (opcional)</label>

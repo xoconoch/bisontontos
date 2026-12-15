@@ -5,7 +5,6 @@
 
   let q = '';
   let verified = '';
-  let department = '';
   let sort = 'name';
   let page = 1;
   let limit = 24;
@@ -29,7 +28,6 @@
       const params = new URLSearchParams();
       if (q.trim()) params.set('q', q.trim());
       if (verified) params.set('verified', verified);
-      if (department) params.set('department', department);
       if (sort) params.set('sort', sort);
       params.set('page', String(page));
       params.set('limit', String(limit));
@@ -50,7 +48,6 @@
     const sp = new URLSearchParams(window.location.search);
     q = sp.get('q') || '';
     verified = sp.get('verified') || '';
-    department = sp.get('department') || '';
     sort = sp.get('sort') || 'name';
     page = Number(sp.get('page') || 1) || 1;
     loadStats();
@@ -73,7 +70,6 @@
   function clearFilters() {
     q = '';
     verified = '';
-    department = '';
     sort = 'name';
     search(true);
   }
@@ -87,7 +83,7 @@
   <p style="margin-top:0">
     <span class="highlight-bar">Con Bisontontos puedes leer y escribir reseñas anónimas de los profesores de la Facultad de Ciencias Físico Matemáticas de la UANL. Sin cuentas, sin anuncios y sin vueltas.</span>
   </p>
-  <p style="margin-bottom:0">Busca por nombre, materia o departamento, o agrega a un profesor que falte en la lista.</p>
+  <p style="margin-bottom:0">Busca por nombre o materia, o agrega a un profesor que falte en la lista.</p>
 </div>
 
 {#if $stats}
@@ -100,7 +96,7 @@
 {/if}
 
 <form class="search-grid" on:submit|preventDefault={() => search(true)}>
-  <input type="search" bind:value={q} placeholder="Buscar profesor, materia o departamento..." aria-label="Buscar" />
+  <input type="search" bind:value={q} placeholder="Buscar profesor o materia..." aria-label="Buscar" />
   <select bind:value={verified} aria-label="Estado de verificación">
     <option value="">Todos</option>
     <option value="verified">Verificados</option>
@@ -147,9 +143,10 @@
         {/if}
       </div>
       <div class="prof-meta">
-        {p.department || 'Sin departamento'}
-        {#if p.courses && p.courses.length}
-          · {p.courses.length} materia(s) en el semestre
+        {#if p.subjects && p.subjects.length}
+          Materias: {p.subjects.slice(0, 4).map((s) => s.name).join(', ')}{#if p.subjects.length > 4} y {p.subjects.length - 4} más{/if}
+        {:else}
+          Sin materias registradas
         {/if}
       </div>
     </div>

@@ -16,20 +16,35 @@ type Store struct {
 }
 
 type Professor struct {
-	ID              int64    `json:"id"`
-	Slug            string   `json:"slug"`
-	Name            string   `json:"name"`
-	NormalizedName  string   `json:"-"`
-	Verified        bool     `json:"verified"`
-	Department      string   `json:"department"`
-	Origin          string   `json:"origin"`
-	MisProfesoresID string   `json:"misprofesores_id,omitempty"`
-	CreatedAt       string   `json:"created_at"`
-	ReviewCount     int      `json:"review_count"`
-	Average         *float64 `json:"average"`
-	ImportedCount   int      `json:"imported_count"`
-	LocalCount      int      `json:"local_count"`
-	Courses         []Course `json:"courses,omitempty"`
+	ID              int64              `json:"id"`
+	Slug            string             `json:"slug"`
+	Name            string             `json:"name"`
+	NormalizedName  string             `json:"-"`
+	Verified        bool               `json:"verified"`
+	Department      string             `json:"-"`
+	Origin          string             `json:"origin"`
+	MisProfesoresID string             `json:"misprofesores_id,omitempty"`
+	CreatedAt       string             `json:"created_at"`
+	ReviewCount     int                `json:"review_count"`
+	Average         *float64           `json:"average"`
+	ImportedCount   int                `json:"imported_count"`
+	LocalCount      int                `json:"local_count"`
+	Courses         []Course           `json:"courses,omitempty"`
+	Subjects        []ProfessorSubject `json:"subjects,omitempty"`
+}
+
+type Subject struct {
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	NormalizedName string `json:"-"`
+}
+
+type ProfessorSubject struct {
+	SubjectID     int64  `json:"subject_id"`
+	Name          string `json:"name"`
+	OfficialCount int    `json:"official_count"`
+	ReviewCount   int    `json:"review_count"`
+	Inferred      bool   `json:"inferred"`
 }
 
 type Course struct {
@@ -188,8 +203,37 @@ CREATE TABLE IF NOT EXISTS imports (
 	summary TEXT NOT NULL,
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS professor_sources (
+	misprofesores_id TEXT PRIMARY KEY,
+	professor_id INTEGER NOT NULL REFERENCES professors(id) ON DELETE CASCADE,
+	candidate_name TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_prof_sources_prof ON professor_sources(professor_id);
+CREATE TABLE IF NOT EXISTS subjects (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	normalized_name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS subject_aliases (
+	alias_normalized TEXT PRIMARY KEY,
+	subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS professor_subjects (
+	professor_id INTEGER NOT NULL REFERENCES professors(id) ON DELETE CASCADE,
+	subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+	official_count INTEGER NOT NULL DEFAULT 0,
+	review_count INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (professor_id, subject_id)
+);
+CREATE INDEX IF NOT EXISTS idx_prof_subjects_prof ON professor_subjects(professor_id);
 `
 	_, err := s.DB.Exec(schema)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT OR IGNORE INTO professor_sources (misprofesores_id, professor_id, candidate_name, created_at)
+		SELECT misprofesores_id, id, name, created_at FROM professors WHERE misprofesores_id IS NOT NULL AND misprofesores_id != ''`)
 	return err
 }
 
@@ -281,17 +325,13 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	args := []any{}
 	if f.Query != "" {
 		like := "%" + strings.ToLower(f.Query) + "%"
-		where = append(where, `(p.name LIKE ? COLLATE NOCASE OR p.department LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM courses c WHERE c.professor_id=p.id AND c.subject LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM reviews rr WHERE rr.professor_id=p.id AND rr.status='visible' AND rr.subject LIKE ? COLLATE NOCASE))`)
+		where = append(where, `(p.name LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM professor_subjects ps JOIN subjects s ON s.id=ps.subject_id WHERE ps.professor_id=p.id AND s.name LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM courses c WHERE c.professor_id=p.id AND c.subject LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM reviews rr WHERE rr.professor_id=p.id AND rr.status='visible' AND rr.subject LIKE ? COLLATE NOCASE))`)
 		args = append(args, like, like, like, like)
 	}
 	if f.Verified == "verified" {
 		where = append(where, "p.verified=1")
 	} else if f.Verified == "unverified" {
 		where = append(where, "p.verified=0")
-	}
-	if f.Department != "" {
-		where = append(where, "p.department LIKE ? COLLATE NOCASE")
-		args = append(args, "%"+f.Department+"%")
 	}
 	whereSQL := strings.Join(where, " AND ")
 	var total int
@@ -328,7 +368,13 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 		}
 		out = append(out, p)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	for i := range out {
+		_ = s.attachSubjects(&out[i])
+	}
+	return out, total, nil
 }
 
 func (s *Store) GetProfessorBySlug(slug string) (*Professor, error) {
@@ -368,6 +414,28 @@ func (s *Store) attachCourses(p *Professor) error {
 		}
 		p.Courses = append(p.Courses, c)
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return s.attachSubjects(p)
+}
+
+func (s *Store) attachSubjects(p *Professor) error {
+	rows, err := s.DB.Query(`SELECT s.id, s.name, ps.official_count, ps.review_count
+		FROM professor_subjects ps JOIN subjects s ON s.id=ps.subject_id
+		WHERE ps.professor_id=? ORDER BY (ps.official_count>0) DESC, ps.review_count DESC, s.name COLLATE NOCASE`, p.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ps ProfessorSubject
+		if err := rows.Scan(&ps.SubjectID, &ps.Name, &ps.OfficialCount, &ps.ReviewCount); err != nil {
+			return err
+		}
+		ps.Inferred = ps.OfficialCount == 0 && ps.ReviewCount > 0
+		p.Subjects = append(p.Subjects, ps)
+	}
 	return rows.Err()
 }
 
@@ -391,6 +459,11 @@ func (s *Store) ProfessorByNormalized(norm string) ([]Professor, error) {
 func (s *Store) ProfessorByMisProfesoresID(id string) (*Professor, error) {
 	if id == "" {
 		return nil, sql.ErrNoRows
+	}
+	var pid int64
+	err := s.DB.QueryRow(`SELECT professor_id FROM professor_sources WHERE misprofesores_id=?`, id).Scan(&pid)
+	if err == nil {
+		return s.GetProfessorByID(pid)
 	}
 	q := profSelect + ` WHERE p.misprofesores_id=? GROUP BY p.id`
 	p, err := scanProfessorWithStats(s.DB.QueryRow(q, id))
@@ -433,6 +506,9 @@ func (s *Store) CreateProfessor(name, department, origin, misID, slug string, ve
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	if misID != "" {
+		_, _ = s.DB.Exec(`INSERT OR REPLACE INTO professor_sources (misprofesores_id, professor_id, candidate_name, created_at) VALUES (?,?,?,?)`, misID, id, name, t)
+	}
 	return s.GetProfessorByID(id)
 }
 
@@ -462,14 +538,31 @@ func (s *Store) MergeProfessors(targetID, sourceID int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	var sourceMis sql.NullString
+	if err := tx.QueryRow(`SELECT misprofesores_id FROM professors WHERE id=?`, sourceID).Scan(&sourceMis); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`UPDATE reviews SET professor_id=? WHERE professor_id=?`, targetID, sourceID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE courses SET professor_id=? WHERE professor_id=?`, targetID, sourceID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`UPDATE professor_sources SET professor_id=? WHERE professor_id=?`, targetID, sourceID); err != nil {
+		return err
+	}
+	if sourceMis.Valid && sourceMis.String != "" {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO professor_sources (misprofesores_id, professor_id, created_at) VALUES (?,?,?)`, sourceMis.String, targetID, now()); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(`DELETE FROM professors WHERE id=?`, sourceID); err != nil {
 		return err
+	}
+	if sourceMis.Valid && sourceMis.String != "" {
+		if _, err := tx.Exec(`UPDATE professors SET misprofesores_id=COALESCE(misprofesores_id, ?), updated_at=? WHERE id=?`, sourceMis.String, now(), targetID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -489,7 +582,7 @@ func (s *Store) ReplaceCoursesForSemester(professorID int64, semester string, co
 			return err
 		}
 	}
-	return nil
+	return s.SyncOfficialSubjects(professorID)
 }
 
 func (s *Store) ListReviews(professorID int64, includeHidden bool) ([]Review, error) {
@@ -649,7 +742,13 @@ func (s *Store) CreateReview(n NewReview) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, _ := res.LastInsertId()
+	if strings.TrimSpace(n.Subject) != "" {
+		if sid, err := s.ResolveSubjectID(n.Subject); err == nil {
+			_ = s.AddProfessorSubjectReview(n.ProfessorID, sid)
+		}
+	}
+	return id, nil
 }
 
 func (s *Store) ReviewExists(source, sourceID string) bool {
@@ -662,8 +761,19 @@ func (s *Store) ReviewExists(source, sourceID string) bool {
 }
 
 func (s *Store) DeleteReview(id int64) error {
-	_, err := s.DB.Exec(`DELETE FROM reviews WHERE id=?`, id)
-	return err
+	var professorID int64
+	var subject string
+	_ = s.DB.QueryRow(`SELECT professor_id, subject FROM reviews WHERE id=?`, id).Scan(&professorID, &subject)
+	if _, err := s.DB.Exec(`DELETE FROM reviews WHERE id=?`, id); err != nil {
+		return err
+	}
+	if strings.TrimSpace(subject) != "" {
+		if sid, err := s.ResolveSubjectID(subject); err == nil {
+			_, _ = s.DB.Exec(`UPDATE professor_subjects SET review_count=MAX(review_count-1,0) WHERE professor_id=? AND subject_id=?`, professorID, sid)
+			_, _ = s.DB.Exec(`DELETE FROM professor_subjects WHERE professor_id=? AND subject_id=? AND official_count=0 AND review_count=0`, professorID, sid)
+		}
+	}
+	return nil
 }
 
 func (s *Store) SetReviewStatus(id int64, status string) error {
@@ -779,12 +889,18 @@ func (s *Store) ResolvePendingLink(id int64, professorID int64) error {
 	if misID != "" {
 		misArg = misID
 	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO professor_sources (misprofesores_id, professor_id, created_at) SELECT ?, ?, ? WHERE ? != ''`, misID, professorID, now(), misID); err != nil {
+		return err
+	}
 	if placeholderID.Valid && placeholderID.Int64 != professorID {
 		srcID := placeholderID.Int64
 		if _, err := tx.Exec(`UPDATE reviews SET professor_id=? WHERE professor_id=?`, professorID, srcID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE courses SET professor_id=? WHERE professor_id=?`, professorID, srcID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE professor_sources SET professor_id=? WHERE professor_id=?`, professorID, srcID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM professors WHERE id=?`, srcID); err != nil {
@@ -859,6 +975,98 @@ func (s *Store) CountCourses() (int, error) {
 	return n, err
 }
 
+func (s *Store) ListSubjects() ([]Subject, error) {
+	rows, err := s.DB.Query(`SELECT id, name, normalized_name FROM subjects ORDER BY name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Subject
+	for rows.Next() {
+		var sub Subject
+		if err := rows.Scan(&sub.ID, &sub.Name, &sub.NormalizedName); err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ResolveSubjectID(name string) (int64, error) {
+	norm := NormalizeSubject(name)
+	if norm == "" {
+		return 0, sql.ErrNoRows
+	}
+	var id int64
+	if err := s.DB.QueryRow(`SELECT id FROM subjects WHERE normalized_name=?`, norm).Scan(&id); err == nil {
+		return id, nil
+	}
+	if err := s.DB.QueryRow(`SELECT subject_id FROM subject_aliases WHERE alias_normalized=?`, norm).Scan(&id); err == nil {
+		return id, nil
+	}
+	return 0, sql.ErrNoRows
+}
+
+func (s *Store) AddProfessorSubjectReview(professorID, subjectID int64) error {
+	_, err := s.DB.Exec(`INSERT INTO professor_subjects (professor_id, subject_id, official_count, review_count) VALUES (?,?,0,1)
+		ON CONFLICT(professor_id, subject_id) DO UPDATE SET review_count=review_count+1`, professorID, subjectID)
+	return err
+}
+
+func (s *Store) SyncOfficialSubjects(professorID int64) error {
+	rows, err := s.DB.Query(`SELECT subject FROM courses WHERE professor_id=?`, professorID)
+	if err != nil {
+		return err
+	}
+	var raws []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
+			return err
+		}
+		raws = append(raws, raw)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	counts := map[int64]int{}
+	for _, raw := range raws {
+		sid, err := s.ResolveSubjectID(raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			norm := NormalizeSubject(raw)
+			if norm != "" {
+				if _, ierr := s.DB.Exec(`INSERT OR IGNORE INTO subjects (name, normalized_name) VALUES (?,?)`, raw, norm); ierr == nil {
+					_ = s.DB.QueryRow(`SELECT id FROM subjects WHERE normalized_name=?`, norm).Scan(&sid)
+				}
+			}
+		}
+		if sid > 0 {
+			counts[sid]++
+		}
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE professor_subjects SET official_count=0 WHERE professor_id=?`, professorID); err != nil {
+		return err
+	}
+	for sid, cnt := range counts {
+		if _, err := tx.Exec(`INSERT INTO professor_subjects (professor_id, subject_id, official_count, review_count) VALUES (?,?,?,0)
+			ON CONFLICT(professor_id, subject_id) DO UPDATE SET official_count=excluded.official_count`, professorID, sid, cnt); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM professor_subjects WHERE professor_id=? AND official_count=0 AND review_count=0`, professorID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) DebugCount(table string) (int, error) {
 	if table != "professors" && table != "reviews" && table != "courses" && table != "pending_links" {
 		return 0, fmt.Errorf("bad table")
@@ -878,8 +1086,20 @@ func (s *Store) MarkProfessorVerified(id int64, department string) error {
 }
 
 func (s *Store) SetMisProfesoresID(id int64, misID string) error {
-	_, err := s.DB.Exec(`UPDATE professors SET misprofesores_id=?, updated_at=? WHERE id=?`, misID, now(), id)
-	return err
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO professor_sources (misprofesores_id, professor_id, candidate_name, created_at)
+		SELECT ?, ?, name, ? FROM professors WHERE id=?
+		ON CONFLICT(misprofesores_id) DO UPDATE SET professor_id=excluded.professor_id`, misID, id, now(), id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE professors SET misprofesores_id=COALESCE(misprofesores_id, ?), updated_at=? WHERE id=?`, misID, now(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) UpdateDepartmentIfEmpty(id int64, department string) error {

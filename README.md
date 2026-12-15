@@ -72,3 +72,9 @@ Vite hace proxy de `/api` hacia `http://localhost:8080`.
 - La lista verificada se deriva del PDF de horarios publicado por la FCFM. Los profesores que solo existen en MisProfesores o fueron agregados por usuarios llevan la etiqueta "No verificado".
 - Los datos se guardan en un volumen Docker persistente. Respalda el archivo SQLite de forma periódica.
 - Contacto del sitio: contacto@cordovault.com
+
+## Volumen y respaldos
+
+El `docker-compose.yml` usa el volumen nombrado `bisontes_bisontontos_data` montado en `/data`. Ahí vive el archivo `bisontontos.db`. Antes de hacer cambios masivos de vinculación se guardó un respaldo en `/data/backups/bisontontos-before-links-20261214.db` dentro del mismo volumen.
+
+Los profesores pueden tener varias fuentes de MisProfesores vinculadas mediante la tabla `professor_sources`, así que al fusionar perfiles o reimportar MisProfesores no se vuelven a crear duplicados para los identificadores ya vinculados.
