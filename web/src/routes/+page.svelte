@@ -367,10 +367,10 @@
   });
 </script>
 
-<svelte:head><title>Bisontontos | Reseñas de profesores FCFM UANL</title></svelte:head>
+<svelte:head><title>Bisontontos | FCFM UANL</title></svelte:head>
 
 <PullToRefresh onRefresh={refreshFromPull}>
-  <h1 class="sr-only">Bisontontos — Reseñas anónimas de profesores de la FCFM UANL</h1>
+  <h1 class="sr-only">Bisontontos — Recursos útiles para la FCFM UANL</h1>
 
   <div class="search-area">
     <form class="search-toolbar" on:submit|preventDefault={submitSearch} role="search">
