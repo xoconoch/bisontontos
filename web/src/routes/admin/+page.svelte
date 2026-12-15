@@ -49,6 +49,14 @@
   let reports = [];
   let requests = [];
 
+  let adminSubjects = [];
+  let subjectQuery = '';
+  let newSubjectName = '';
+  let newSubjectAliases = '';
+  let subjectBusy = '';
+  let mergeSourceId = null;
+  let mergeTargetId = '';
+
   let aulaReports = [];
   let aulaHistory = [];
   let aulaOccupancies = [];
@@ -65,10 +73,15 @@
     ['pendientes', 'Vinculaciones'],
     ['profesores', 'Profesores'],
     ['reseñas', 'Reseñas'],
+    ['materias', 'Materias'],
     ['aulas', 'Aulas'],
     ['reportes', 'Reportes'],
     ['solicitudes', 'Solicitudes']
   ];
+
+  $: mergeSource = adminSubjects.find((s) => s.id === Number(mergeSourceId)) || null;
+  $: mergeTargets = adminSubjects.filter((s) => s.id !== Number(mergeSourceId));
+  $: filteredAdminSubjects = filterAdminSubjects(adminSubjects, subjectQuery);
 
   $: actionTitle =
     actionSheet && actionSheet.type === 'professor'
@@ -82,6 +95,15 @@
             : actionSheet && actionSheet.type === 'request'
               ? 'Solicitud'
               : 'Acciones';
+
+  function filterAdminSubjects(list, query) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((s) => {
+      if (s.name.toLowerCase().includes(q) || s.normalized_name.includes(q)) return true;
+      return (s.aliases || []).some((alias) => alias.includes(q));
+    });
+  }
 
   function showOk(msg) {
     error = '';
@@ -170,6 +192,9 @@
       } else if (tab === 'reseñas') {
         const data = await api('/admin/reviews' + (reviewStatus ? `?status=${reviewStatus}` : ''));
         reviews = data.items || [];
+      } else if (tab === 'materias') {
+        const data = await api('/admin/subjects');
+        adminSubjects = data.items || [];
       } else if (tab === 'aulas') {
         const [pendingRes, historyRes, occRes, metaRes, semRes] = await Promise.all([
           api('/admin/aula-reports?status=pending'),
@@ -251,7 +276,7 @@
     const confirmed = await confirmSheet({
       title: '¿Aplicar la importación?',
       message: horActivate
-        ? 'Se actualizarán profesores, materias y el horario de aulas del semestre, y se marcará como semestre activo para aulas libres.'
+        ? 'Se actualizarán profesores, materias y el horario de aulas del semestre, y se marcará como semestre activo.'
         : 'Se actualizarán profesores, materias y el horario de aulas del semestre sin cambiar el semestre activo.',
       confirmLabel: 'Aplicar',
       cancelLabel: 'Cancelar'
@@ -282,6 +307,72 @@
       showError(e.message);
     } finally {
       horBusy = false;
+    }
+  }
+
+  async function createSubject() {
+    const name = newSubjectName.trim();
+    if (!name) {
+      showError('Escribe el nombre de la materia');
+      return;
+    }
+    const aliases = newSubjectAliases
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    subjectBusy = 'create';
+    error = '';
+    try {
+      await api('/admin/subjects', { method: 'POST', body: { name, aliases } });
+      showOk('Materia agregada. Las variantes se aplicarán también en futuras importaciones.');
+      newSubjectName = '';
+      newSubjectAliases = '';
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      subjectBusy = '';
+    }
+  }
+
+  function beginMerge(subject) {
+    mergeSourceId = subject.id;
+    mergeTargetId = '';
+  }
+
+  function cancelMerge() {
+    mergeSourceId = null;
+    mergeTargetId = '';
+  }
+
+  async function confirmMergeSubjects() {
+    const source = adminSubjects.find((s) => s.id === Number(mergeSourceId));
+    const target = adminSubjects.find((s) => s.id === Number(mergeTargetId));
+    if (!source || !target || source.id === target.id) {
+      showError('Selecciona una materia destino distinta');
+      return;
+    }
+    const confirmed = await confirmSheet({
+      title: '¿Mezclar materias?',
+      message: `«${source.name}» se fusionará en «${target.name}». Sus profesores, cursos y reseñas se sumarán al destino, y «${source.name}» quedará como variante permanente para futuras importaciones del PDF.`,
+      confirmLabel: 'Mezclar',
+      cancelLabel: 'Cancelar'
+    });
+    if (!confirmed) return;
+    subjectBusy = 'merge';
+    error = '';
+    try {
+      await api('/admin/subjects/merge', {
+        method: 'POST',
+        body: { source_id: source.id, target_id: target.id }
+      });
+      showOk(`«${source.name}» se mezcló en «${target.name}».`);
+      cancelMerge();
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      subjectBusy = '';
     }
   }
 
@@ -513,7 +604,7 @@
     if (!name) return;
     const confirmed = await confirmSheet({
       title: '¿Activar este semestre?',
-      message: `Aulas libres mostrará el horario de ${name}. Los demás semestres se conservan fuera de la vista pública.`,
+      message: `Aulas libres y los horarios de los profesores usarán ${name}. Los demás semestres se conservan fuera de la vista pública.`,
       confirmLabel: 'Activar',
       cancelLabel: 'Cancelar'
     });
@@ -523,7 +614,7 @@
     try {
       const res = await api('/admin/semesters/active', { method: 'POST', body: { semester: name } });
       semesters = res.items || [];
-      showOk(`Semestre activo para aulas libres: ${name}`);
+      showOk(`Semestre activo: ${name}`);
     } catch (e) {
       showError(e.message);
     } finally {
@@ -739,7 +830,7 @@
     <input id="horfile" class="file-input" type="file" accept="application/pdf" on:change={(e) => (horFile = e.currentTarget.files[0] || null)} />
     <label class="admin-check">
       <input type="checkbox" bind:checked={horActivate} />
-      <span>Marcar como semestre activo al aplicar (visible en Aulas libres)</span>
+      <span>Marcar como semestre activo al aplicar</span>
     </label>
     <div class="admin-btn-row">
       <button class="btn aqua" type="button" disabled={horBusy} on:click={previewHorarios}>{horBusy ? 'Procesando...' : 'Previsualizar PDF'}</button>
@@ -778,8 +869,8 @@
       </div>
     {/if}
 
-    <h2>Semestre activo de Aulas libres</h2>
-    <p class="hint">Elige qué semestre importado se muestra en la sección pública de aulas libres. Puedes importar otro semestre sin publicarlo todavía.</p>
+    <h2>Semestre activo</h2>
+    <p class="hint">Elige qué semestre importado se muestra en Aulas libres y en los horarios de los profesores. Puedes importar otro semestre sin publicarlo todavía.</p>
     {#if semesters.length === 0}
       <p class="hint">Aún no hay semestres con horario de aulas importado.</p>
     {:else}
@@ -817,7 +908,7 @@
             <p class="admin-card-meta">Importado {fmtDateTime(sem.imported_at)} · {sem.rooms} aulas · {sem.sessions} sesiones</p>
             {#if !sem.is_active}
               <button class="btn small" type="button" disabled={activatingSemester === sem.name} on:click={() => activateSemester(sem.name)}>
-                {activatingSemester === sem.name ? 'Activando...' : 'Activar para Aulas libres'}
+                {activatingSemester === sem.name ? 'Activando...' : 'Activar semestre'}
               </button>
             {/if}
           </article>
@@ -871,6 +962,80 @@
               <span class="admin-card-date">{fmtDateTime(im.created_at)}</span>
             </div>
             <p class="admin-card-text">{im.summary}</p>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  {:else if tab === 'materias'}
+    <h2>Agregar materia manualmente</h2>
+    <p class="hint">Crea una materia canónica con el nombre correcto. Las variantes opcionales (una por línea) se resolverán a esta materia al importar horarios y en reseñas.</p>
+    <label class="field" for="subname">Nombre de la materia</label>
+    <input id="subname" type="text" maxlength="200" bind:value={newSubjectName} placeholder="Ej. Introducción a la Geometría Algebráica" autocomplete="off" />
+    <label class="field" for="subaliases">Variantes o alias (opcional, una por línea)</label>
+    <textarea id="subaliases" rows="3" bind:value={newSubjectAliases} placeholder="Ej. INTRODUCCIÓN A LA GEOMETRÍA ALGE&#10;Otra variante del PDF"></textarea>
+    <div class="admin-btn-row">
+      <button class="btn aqua small" type="button" disabled={subjectBusy === 'create'} on:click={createSubject}>
+        {subjectBusy === 'create' ? 'Agregando...' : 'Agregar materia'}
+      </button>
+    </div>
+
+    <h2>Mezclar materias</h2>
+    <p class="hint">Fusiona una materia o variante con su materia correcta. La materia origen se convierte en alias persistente: aunque se reimporte el PDF con el nombre original, seguirá apareciendo como la materia destino.</p>
+    {#if mergeSource}
+      <div class="lead-box subject-merge-box">
+        <strong>Mezclando «{mergeSource.name}»</strong>
+        <label class="field" for="mergetarget">Mezclar en (materia destino)</label>
+        <select id="mergetarget" bind:value={mergeTargetId} disabled={subjectBusy === 'merge'}>
+          <option value="">Selecciona una materia…</option>
+          {#each mergeTargets as subject}
+            <option value={String(subject.id)}>{subject.name}</option>
+          {/each}
+        </select>
+        <div class="admin-btn-row">
+          <button class="btn aqua small" type="button" disabled={!mergeTargetId || subjectBusy === 'merge'} on:click={confirmMergeSubjects}>
+            {subjectBusy === 'merge' ? 'Mezclando...' : 'Confirmar mezcla'}
+          </button>
+          <button class="btn small" type="button" disabled={subjectBusy === 'merge'} on:click={cancelMerge}>Cancelar</button>
+        </div>
+      </div>
+    {/if}
+
+    <div class="admin-filter-row">
+      <input type="search" bind:value={subjectQuery} placeholder="Buscar materia o variante…" aria-label="Buscar materia" autocomplete="off" />
+    </div>
+    {#if filteredAdminSubjects.length === 0}
+      <p class="hint">No hay materias que coincidan con la búsqueda.</p>
+    {:else}
+      <div class="table-scroll desktop-table">
+        <table class="admin-table">
+          <thead><tr><th>Materia</th><th>Profesores</th><th>Cursos</th><th>Variantes</th><th>Acción</th></tr></thead>
+          <tbody>
+            {#each filteredAdminSubjects as subject}
+              <tr>
+                <td><strong>{subject.name}</strong></td>
+                <td>{subject.professor_count}</td>
+                <td>{subject.course_count}</td>
+                <td>{subject.aliases && subject.aliases.length ? subject.aliases.join(', ') : '—'}</td>
+                <td>
+                  <button class="btn small" type="button" disabled={subjectBusy === 'merge'} on:click={() => beginMerge(subject)}>Mezclar…</button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile-cards">
+        {#each filteredAdminSubjects as subject}
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <strong>{subject.name}</strong>
+              <span class="badge">{subject.professor_count} prof.</span>
+            </div>
+            <p class="admin-card-meta">{subject.course_count} cursos · {subject.aliases && subject.aliases.length ? `${subject.aliases.length} variantes` : 'Sin variantes'}</p>
+            {#if subject.aliases && subject.aliases.length}
+              <p class="admin-card-meta">{subject.aliases.join(', ')}</p>
+            {/if}
+            <button class="btn small admin-card-action" type="button" disabled={subjectBusy === 'merge'} on:click={() => beginMerge(subject)}>Mezclar esta materia…</button>
           </article>
         {/each}
       </div>
@@ -1450,6 +1615,10 @@
   .admin-head h1 { margin-bottom: 0; }
 
   .admin-tabs { margin-top: 16px; }
+
+  .subject-merge-box { margin-top: 12px; }
+  .subject-merge-box select { width: 100%; min-height: 42px; }
+  .admin-filter-row input[type="search"] { flex: 1 1 220px; max-width: 360px; min-height: 42px; }
 
   .aula-admin-head {
     display: flex;

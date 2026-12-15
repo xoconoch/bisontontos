@@ -159,7 +159,7 @@ func (s *Server) handleAdminSetActiveSemester(w http.ResponseWriter, r *http.Req
 		writeErr(w, 500, "no se pudo activar el semestre")
 		return
 	}
-	s.Store.LogImport("semestre activo", "semestre activo para aulas libres: "+name)
+	s.Store.LogImport("semestre activo", "semestre activo: "+name)
 	items, err := s.Store.ListSemesters()
 	if err != nil {
 		writeErr(w, 500, "error al listar semestres")

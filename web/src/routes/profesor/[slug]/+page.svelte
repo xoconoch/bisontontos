@@ -256,7 +256,7 @@
             <tbody>
               {#each professor.courses.slice(0, 30) as c}
                 <tr>
-                  <td>{c.subject}</td>
+                  <td>{c.canonical_subject || c.subject}</td>
                   <td>{c.group_name}</td>
                   <td>{c.schedule}</td>
                   <td>{c.modality}</td>
@@ -270,7 +270,7 @@
           {#each professor.courses.slice(0, 30) as c}
             <article class="course-card">
               <div class="course-card-head">
-                <strong>{c.subject}</strong>
+                <strong>{c.canonical_subject || c.subject}</strong>
                 <span class="course-group">Grupo {c.group_name}</span>
               </div>
               <div class="course-schedule">

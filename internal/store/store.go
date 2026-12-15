@@ -48,12 +48,22 @@ type ProfessorSubject struct {
 }
 
 type Course struct {
-	ID        int64  `json:"id"`
-	Subject   string `json:"subject"`
-	GroupName string `json:"group_name"`
-	Semester  string `json:"semester"`
-	Schedule  string `json:"schedule"`
-	Modality  string `json:"modality"`
+	ID               int64  `json:"id"`
+	Subject          string `json:"subject"`
+	CanonicalSubject string `json:"canonical_subject,omitempty"`
+	GroupName        string `json:"group_name"`
+	Semester         string `json:"semester"`
+	Schedule         string `json:"schedule"`
+	Modality         string `json:"modality"`
+}
+
+type AdminSubject struct {
+	ID             int64    `json:"id"`
+	Name           string   `json:"name"`
+	NormalizedName string   `json:"normalized_name"`
+	ProfessorCount int      `json:"professor_count"`
+	CourseCount    int      `json:"course_count"`
+	Aliases        []string `json:"aliases"`
 }
 
 type Review struct {
@@ -550,20 +560,34 @@ func (s *Store) GetProfessorByID(id int64) (*Professor, error) {
 }
 
 func (s *Store) attachCourses(p *Professor) error {
-	rows, err := s.DB.Query(`SELECT id, subject, group_name, semester, schedule, modality FROM courses WHERE professor_id=? ORDER BY semester DESC, subject`, p.ID)
+	sem, err := s.ActiveSemester()
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	if sem == nil {
+		return s.attachSubjects(p)
+	}
+	rows, err := s.DB.Query(`SELECT id, subject, group_name, semester, schedule, modality FROM courses WHERE professor_id=? AND semester=? ORDER BY subject`, p.ID, sem.Name)
+	if err != nil {
+		return err
+	}
 	for rows.Next() {
 		var c Course
 		if err := rows.Scan(&c.ID, &c.Subject, &c.GroupName, &c.Semester, &c.Schedule, &c.Modality); err != nil {
+			rows.Close()
 			return err
 		}
 		p.Courses = append(p.Courses, c)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return err
+	}
+	rows.Close()
+	for i := range p.Courses {
+		if sid, err := s.ResolveSubjectID(p.Courses[i].Subject); err == nil {
+			_ = s.DB.QueryRow(`SELECT name FROM subjects WHERE id=?`, sid).Scan(&p.Courses[i].CanonicalSubject)
+		}
 	}
 	return s.attachSubjects(p)
 }
