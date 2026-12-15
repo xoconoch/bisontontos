@@ -12,12 +12,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/web/build ./web/build
-RUN CGO_ENABLED=0 go build -buildvcs=false -ldflags="-s -w" -o /out/bisontontos .
+RUN CGO_ENABLED=0 go build -buildvcs=false -ldflags="-s -w" -o /out/bisontontos . \
+    && mkdir -p /out/data && chown 10001:10001 /out/data
 
-FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 appuser && mkdir -p /data && chown appuser:appuser /data
+FROM scratch
+COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=backend /out/bisontontos /usr/local/bin/bisontontos
-USER appuser
+COPY --from=backend --chown=10001:10001 /out/data /data
+USER 10001:10001
 ENV DB_PATH=/data/bisontontos.db
 ENV PORT=8080
 VOLUME ["/data"]
