@@ -9,6 +9,7 @@
   let authed = false;
   let checking = true;
   let password = '';
+  let totpCode = '';
   let loginError = '';
   let tab = 'resumen';
 
@@ -137,13 +138,20 @@
 
   async function login() {
     loginError = '';
+    const code = totpCode.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) {
+      loginError = 'Ingresa los 6 dígitos del autenticador.';
+      return;
+    }
     try {
-      await api('/admin/login', { method: 'POST', body: { password } });
+      await api('/admin/login', { method: 'POST', body: { password, totp: code } });
       password = '';
+      totpCode = '';
       authed = true;
       await loadTab();
       startPolling();
     } catch (e) {
+      totpCode = '';
       loginError = e.message;
     }
   }
@@ -794,9 +802,11 @@
   <p>Verificando sesión...</p>
 {:else if !authed}
   <h1>Panel de administración</h1>
-  <form on:submit|preventDefault={login} class="admin-login">
+  <form on:submit|preventDefault={login} class="admin-login" novalidate>
     <label class="field" for="pw">Contraseña de administrador</label>
-    <input id="pw" type="password" bind:value={password} required autocomplete="current-password" enterkeyhint="go" />
+    <input id="pw" type="password" bind:value={password} required autocomplete="current-password" enterkeyhint="next" />
+    <label class="field" for="totp">Código del autenticador (6 dígitos)</label>
+    <input id="totp" type="text" bind:value={totpCode} required inputmode="numeric" maxlength="6" autocomplete="one-time-code" enterkeyhint="go" placeholder="000000" />
     {#if loginError}<div class="error-box" role="alert">{loginError}</div>{/if}
     <div style="margin-top:12px"><button class="btn admin-login-btn" type="submit">Entrar</button></div>
   </form>

@@ -69,12 +69,39 @@ Vite hace proxy de `/api` hacia `http://localhost:8080`.
 | `DB_PATH` | `./data/bisontontos.db` | Ruta del archivo SQLite |
 | `ADMIN_PASSWORD` | obligatoria | Contraseña del panel de admin. Mínimo 16 caracteres; el servidor no arranca con valores vacíos o de ejemplo |
 | `SESSION_SECRET` | obligatoria | Secreto para firmar hashes de IP y etiquetar sesiones. Mínimo 32 caracteres; el servidor no arranca con valores vacíos o de ejemplo |
+| `ADMIN_TOTP_SECRET` | obligatoria | Secreto TOTP base32 (mínimo 160 bits) para el autenticador. Genéralo con `go run . -totp-setup` |
+| `ADMIN_TOTP_ISSUER` | `Bisontontos` | Nombre del emisor en la URI `otpauth://` del autenticador |
+| `ADMIN_TOTP_ACCOUNT` | `admin` | Cuenta mostrada en el autenticador |
+| `DATA_RETENTION_DAYS` | `180` | Días de retención de solicitudes/reportes resueltos y hashes de IP |
 | `TURNSTILE_SITE_KEY` | vacío | Site key de Cloudflare Turnstile. Si está vacío no se muestra captcha |
 | `TURNSTILE_SECRET_KEY` | vacío | Secret key de Cloudflare Turnstile |
 | `CLIENT_IP_HEADER` | `x-real-ip` | Header del proxy con la IP real (`x-real-ip`, `cf-connecting-ip`, `x-forwarded-for` o `none`). Solo se confía si la conexión viene de `TRUSTED_PROXY_CIDRS` |
 | `TRUSTED_PROXY_CIDRS` | `127.0.0.0/8,::1/128,172.16.0.0/12` | CIDRs de proxies de confianza (nginx local y red Docker) |
 | `IMPORT_ALLOWED_HOSTS` | `www.fcfm.uanl.mx,fcfm.uanl.mx,www.uanl.mx,uanl.mx` | Dominios permitidos para importar el PDF de horarios por URL |
 | `WEB_DIR` | vacío | Carpeta con el build de Svelte para servir desde disco en desarrollo |
+
+## Autenticación en dos pasos (TOTP)
+
+El panel `/admin` requiere contraseña y un código TOTP de 6 dígitos de una app autenticadora (Google Authenticator, Aegis, 1Password, etc.). Para configurarlo:
+
+```bash
+# Genera un secreto nuevo y la URI otpauth:// para importarla en el autenticador
+go run . -totp-setup
+
+# Si ya tienes ADMIN_TOTP_SECRET en el entorno, muestra su URI otpauth://
+go run . -totp-uri
+```
+
+Copia el `ADMIN_TOTP_SECRET` a tu `.env` (y a producción) y escanea/importa la URI. Cada código solo puede usarse una vez.
+
+## Seguridad
+
+- CSRF con doble cookie (`csrf_token` + header `X-CSRF-Token`) y validación de `Origin` en peticiones mutantes.
+- Sesiones admin opacas guardadas hasheadas en SQLite, revocables en logout y al rotar `ADMIN_PASSWORD`.
+- Rate limiting por IP confiable y global, con límites acotados en memoria.
+- CSP con nonce por petición, HSTS en HTTPS, COOP/CORP y cabeceras de endurecimiento.
+- Eventos de seguridad (login fallido/exitoso, logout, bloqueos, acciones admin, CSRF rechazado) en la tabla `security_events`, consultables en `GET /api/admin/security-events`.
+- Retención configurable con `DATA_RETENTION_DAYS` para solicitudes/reportes resueltos y hashes de IP.
 
 ## Notas
 

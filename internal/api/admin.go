@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"bisontontos/internal/store"
+	"bisontontos/internal/totp"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -24,6 +25,7 @@ func chiURLParam(r *http.Request, key string) string {
 func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Password string `json:"password"`
+		Totp     string `json:"totp"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -35,10 +37,28 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 429, "demasiados intentos de inicio de sesión, espera un momento")
 		return
 	}
+	ipHash := s.hashIP(r)
 	gotPass := sha256.Sum256([]byte(body.Password))
 	wantPass := sha256.Sum256([]byte(s.AdminPassword))
 	if subtle.ConstantTimeCompare(gotPass[:], wantPass[:]) != 1 {
-		writeErr(w, 401, "contraseña incorrecta")
+		s.Store.LogSecurityEvent("admin_login_failed", "admin", ipHash, "contraseña incorrecta")
+		writeErr(w, 401, "contraseña o código incorrectos")
+		return
+	}
+	step, ok := totp.ValidateCode(s.TOTPSecret, body.Totp, s.now())
+	if !ok {
+		s.Store.LogSecurityEvent("admin_login_failed", "admin", ipHash, "código TOTP incorrecto")
+		writeErr(w, 401, "contraseña o código incorrectos")
+		return
+	}
+	used, err := s.Store.ConsumeTOTPStep(step)
+	if err != nil {
+		writeErr(w, 500, "no se pudo iniciar sesión")
+		return
+	}
+	if !used {
+		s.Store.LogSecurityEvent("admin_login_failed", "admin", ipHash, "código TOTP reutilizado")
+		writeErr(w, 401, "el código de verificación ya fue utilizado; espera al siguiente")
 		return
 	}
 	rawToken := make([]byte, 32)
@@ -52,6 +72,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudo iniciar sesión")
 		return
 	}
+	s.Store.LogSecurityEvent("admin_login", "admin", ipHash, "inicio de sesión exitoso")
 	http.SetCookie(w, &http.Cookie{
 		Name:     "admin_session",
 		Value:    token,
@@ -68,6 +89,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("admin_session"); err == nil && c.Value != "" {
 		_ = s.Store.DeleteAdminSession(hashSessionToken(c.Value))
+		s.Store.LogSecurityEvent("admin_logout", "admin", s.hashIP(r), "cierre de sesión")
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "admin_session",
@@ -83,6 +105,16 @@ func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdminMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) handleAdminSecurityEvents(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := s.Store.ListSecurityEvents(limit)
+	if err != nil {
+		writeErr(w, 500, "no se pudieron cargar los eventos de seguridad")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
 }
 
 func (s *Server) handleAdminStats(w http.ResponseWriter, r *http.Request) {

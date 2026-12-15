@@ -6,10 +6,27 @@ export class ApiError extends Error {
   }
 }
 
+function cookieValue(name) {
+  if (typeof document === 'undefined') return '';
+  const prefix = name + '=';
+  for (const part of document.cookie.split(';')) {
+    const item = part.trim();
+    if (item.startsWith(prefix)) {
+      try { return decodeURIComponent(item.slice(prefix.length)); } catch { return item.slice(prefix.length); }
+    }
+  }
+  return '';
+}
+
 export async function api(path, options = {}) {
   const opts = { credentials: 'include', ...options };
+  const method = String(opts.method || 'GET').toUpperCase();
+  opts.headers = { ...(opts.headers || {}) };
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    opts.headers['X-CSRF-Token'] = cookieValue('csrf_token');
+  }
   if (opts.body && !(opts.body instanceof FormData)) {
-    opts.headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    opts.headers = { 'Content-Type': 'application/json', ...opts.headers };
     if (typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
   }
   const res = await fetch('/api' + path, opts);

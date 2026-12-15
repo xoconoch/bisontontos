@@ -19,6 +19,7 @@ import (
 
 	"bisontontos/internal/importer"
 	"bisontontos/internal/store"
+	"bisontontos/internal/totp"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -51,11 +52,15 @@ type Server struct {
 	TurnstileSecret string
 	HTTPClient      *http.Client
 	ImportHosts     []string
+	TOTPSecret      string
+	TOTPIssuer      string
+	TOTPAccount     string
 
 	clientIPHeader string
 	trustedProxies []*net.IPNet
 	limiter        *rateLimiter
 	sessionTTL     time.Duration
+	now            func() time.Time
 
 	jobMu sync.Mutex
 	job   JobStatus
@@ -146,6 +151,10 @@ func NewServer(st *store.Store) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	totpSecret := totp.NormalizeSecret(os.Getenv("ADMIN_TOTP_SECRET"))
+	if err := totp.ValidateSecret(totpSecret); err != nil {
+		return nil, fmt.Errorf("ADMIN_TOTP_SECRET inválido: %w", err)
+	}
 	s := &Server{
 		Store:           st,
 		AdminPassword:   password,
@@ -154,10 +163,14 @@ func NewServer(st *store.Store) (*Server, error) {
 		TurnstileSecret: os.Getenv("TURNSTILE_SECRET_KEY"),
 		HTTPClient:      importer.NewSafeHTTPClient(45 * time.Second),
 		ImportHosts:     importer.ImportAllowedHostsFromEnv(),
+		TOTPSecret:      totpSecret,
+		TOTPIssuer:      envOr("ADMIN_TOTP_ISSUER", "Bisontontos"),
+		TOTPAccount:     envOr("ADMIN_TOTP_ACCOUNT", "admin"),
 		clientIPHeader:  header,
 		trustedProxies:  trusted,
 		limiter:         newRateLimiter(10000),
 		sessionTTL:      adminSessionTTL,
+		now:             time.Now,
 	}
 	return s, nil
 }
@@ -174,6 +187,8 @@ func (s *Server) Routes() http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(s.csrfMiddleware)
+	r.Use(s.auditMiddleware)
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/config", s.handleConfig)
@@ -224,6 +239,7 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/admin/import/horarios", s.adminOnly(s.handleImportHorarios))
 		r.Post("/admin/import/misprofesores", s.adminOnly(s.handleImportMisProfesores))
 		r.Get("/admin/import/status", s.adminOnly(s.handleImportStatus))
+		r.Get("/admin/security-events", s.adminOnly(s.handleAdminSecurityEvents))
 	})
 	return r
 }
@@ -361,7 +377,11 @@ func (s *Server) validSession(r *http.Request) bool {
 		return false
 	}
 	expectedTag := s.passwordTag()
-	return subtleEqual(passwordTag, expectedTag)
+	if !subtleEqual(passwordTag, expectedTag) {
+		_ = s.Store.DeleteAdminSession(tokenHash)
+		return false
+	}
+	return true
 }
 
 func subtleEqual(a, b string) bool {

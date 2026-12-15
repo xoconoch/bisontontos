@@ -65,7 +65,7 @@
         <img class="logo-mark" src="/favicon.svg" width="78" height="78" alt="" />
         <span class="logo-text">
           BISONTONTOS
-          <span class="logo-sub">reseñas fcfm uanl</span>
+          <span class="logo-sub">cachivaches pa' la fcfm uanl</span>
         </span>
       </a>
     </header>

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
+	"encoding/base64"
 	"flag"
 	"fmt"
 	"io"
@@ -13,12 +15,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"bisontontos/internal/api"
 	"bisontontos/internal/importer"
 	"bisontontos/internal/store"
+	"bisontontos/internal/totp"
 )
 
 //go:embed all:web/build
@@ -35,7 +40,27 @@ func main() {
 	horSemester := flag.String("semester", "", "etiqueta de semestre para la importacion de horarios")
 	horApply := flag.Bool("apply", false, "aplicar cambios de la importacion de horarios")
 	horActivate := flag.Bool("activate", false, "marcar el semestre importado como activo en aulas libres")
+	totpSetup := flag.Bool("totp-setup", false, "generar un secreto TOTP nuevo y mostrar la URI otpauth para el autenticador")
+	totpURI := flag.Bool("totp-uri", false, "mostrar la URI otpauth del ADMIN_TOTP_SECRET actual")
 	flag.Parse()
+
+	if *totpSetup {
+		secret, err := totp.GenerateSecret()
+		if err != nil {
+			log.Fatalf("no se pudo generar el secreto TOTP: %v", err)
+		}
+		fmt.Printf("ADMIN_TOTP_SECRET=%s\n", secret)
+		fmt.Printf("URI=%s\n", totp.URI(envOr("ADMIN_TOTP_ISSUER", "Bisontontos"), envOr("ADMIN_TOTP_ACCOUNT", "admin"), secret))
+		return
+	}
+	if *totpURI {
+		secret := totp.NormalizeSecret(os.Getenv("ADMIN_TOTP_SECRET"))
+		if err := totp.ValidateSecret(secret); err != nil {
+			log.Fatalf("ADMIN_TOTP_SECRET inválido: %v", err)
+		}
+		fmt.Printf("URI=%s\n", totp.URI(envOr("ADMIN_TOTP_ISSUER", "Bisontontos"), envOr("ADMIN_TOTP_ACCOUNT", "admin"), secret))
+		return
+	}
 
 	if dir := filepath.Dir(*dbPath); dir != "." && dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
@@ -115,6 +140,26 @@ func main() {
 	})))
 	mux.Handle("/", staticHandler)
 
+	retentionDays := 180
+	if raw := strings.TrimSpace(os.Getenv("DATA_RETENTION_DAYS")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			retentionDays = n
+		}
+	}
+	go func() {
+		run := func() {
+			if err := st.CleanupRetention(retentionDays); err != nil {
+				log.Printf("limpieza de retención falló: %v", err)
+			}
+		}
+		run()
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			run()
+		}
+	}()
+
 	addr := ":" + *port
 	log.Printf("Bisontontos escuchando en http://localhost%s", addr)
 	httpSrv := &http.Server{
@@ -136,20 +181,79 @@ func requestIsHTTPS(r *http.Request) bool {
 		strings.EqualFold(r.Header.Get("X-Forwarded-Protocol"), "https")
 }
 
+type nonceContextKey struct{}
+
+func nonceFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(nonceContextKey{}).(string)
+	return v
+}
+
 func securityHeaders(next http.Handler) http.Handler {
-	const csp = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self'; manifest-src 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nonceBytes := make([]byte, 16)
+		_, _ = rand.Read(nonceBytes)
+		nonce := base64.StdEncoding.EncodeToString(nonceBytes)
+		csp := "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; " +
+			"script-src 'self' 'nonce-" + nonce + "' https://challenges.cloudflare.com; " +
+			"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; " +
+			"connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; " +
+			"worker-src 'self'; manifest-src 'self'"
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", csp)
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("X-Permitted-Cross-Domain-Policies", "none")
 		if requestIsHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
-		next.ServeHTTP(w, r)
+		if _, err := r.Cookie("csrf_token"); err != nil {
+			tokenBytes := make([]byte, 32)
+			_, _ = rand.Read(tokenBytes)
+			http.SetCookie(w, &http.Cookie{
+				Name:     "csrf_token",
+				Value:    base64.RawURLEncoding.EncodeToString(tokenBytes),
+				Path:     "/",
+				SameSite: http.SameSiteLaxMode,
+				Secure:   requestIsHTTPS(r),
+				MaxAge:   12 * 60 * 60,
+			})
+		}
+		ctx := context.WithValue(r.Context(), nonceContextKey{}, nonce)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+var scriptTagRe = regexp.MustCompile(`(?i)<script(?:\s[^>]*)?>`)
+
+func injectNonce(html, nonce string) string {
+	if nonce == "" {
+		return html
+	}
+	locs := scriptTagRe.FindAllStringIndex(html, -1)
+	var b strings.Builder
+	last := 0
+	changed := false
+	for _, loc := range locs {
+		tag := html[loc[0]:loc[1]]
+		lower := strings.ToLower(tag)
+		if strings.Contains(lower, "src=") || strings.Contains(lower, "nonce=") {
+			continue
+		}
+		b.WriteString(html[last:loc[0]])
+		b.WriteString(tag[:len(tag)-1])
+		b.WriteString(` nonce="` + nonce + `">`)
+		last = loc[1]
+		changed = true
+	}
+	if !changed {
+		return html
+	}
+	b.WriteString(html[last:])
+	return b.String()
 }
 
 func spaHandler(embedded fs.FS, liveDir string) http.Handler {
@@ -170,16 +274,18 @@ func spaHandler(embedded fs.FS, liveDir string) http.Handler {
 		if rel == "" {
 			rel = "index.html"
 		}
-		if info, err := fs.Stat(content, rel); err == nil && !info.IsDir() {
-			f, err := content.Open(rel)
-			if err == nil {
-				defer f.Close()
-				if rel == "sw.js" || rel == "index.html" || rel == "manifest.webmanifest" {
-					w.Header().Set("Cache-Control", "no-cache")
-				}
-				if rs, ok := f.(io.ReadSeeker); ok {
-					http.ServeContent(w, r, rel, info.ModTime(), rs)
-					return
+		if rel != "index.html" {
+			if info, err := fs.Stat(content, rel); err == nil && !info.IsDir() {
+				f, err := content.Open(rel)
+				if err == nil {
+					defer f.Close()
+					if rel == "sw.js" || rel == "manifest.webmanifest" {
+						w.Header().Set("Cache-Control", "no-cache")
+					}
+					if rs, ok := f.(io.ReadSeeker); ok {
+						http.ServeContent(w, r, rel, info.ModTime(), rs)
+						return
+					}
 				}
 			}
 		}
@@ -189,9 +295,10 @@ func spaHandler(embedded fs.FS, liveDir string) http.Handler {
 			http.Error(w, "frontend no compilado", 500)
 			return
 		}
+		html := injectNonce(string(index), nonceFromContext(r.Context()))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(index)
+		_, _ = io.WriteString(w, html)
 	})
 }
 
