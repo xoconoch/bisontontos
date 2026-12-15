@@ -47,7 +47,7 @@ func main() {
 	defer st.DB.Close()
 
 	if *importMP {
-		client := &http.Client{Timeout: 45 * time.Second}
+		client := importer.NewSafeHTTPClient(45 * time.Second)
 		sum, err := importer.ImportMisProfesores(context.Background(), client, st, *importMPLimit, *importMPOnlyVerified, func(done, total int, msg string) {
 			if done%10 == 0 || done == total {
 				fmt.Printf("[%d/%d] %s\n", done, total, msg)
@@ -64,8 +64,8 @@ func main() {
 	if *importHor != "" {
 		var data []byte
 		if strings.HasPrefix(*importHor, "http://") || strings.HasPrefix(*importHor, "https://") {
-			client := &http.Client{Timeout: 45 * time.Second}
-			data, err = importer.FetchHorariosPDF(context.Background(), client, *importHor)
+			client := importer.NewSafeHTTPClient(45 * time.Second)
+			data, err = importer.FetchHorariosPDF(context.Background(), client, *importHor, importer.ImportAllowedHostsFromEnv())
 			if err != nil {
 				log.Fatalf("no se pudo descargar el PDF: %v", err)
 			}
@@ -99,7 +99,10 @@ func main() {
 		return
 	}
 
-	srv := api.NewServer(st)
+	srv, err := api.NewServer(st)
+	if err != nil {
+		log.Fatalf("configuración inválida: %v", err)
+	}
 	apiHandler := srv.Routes()
 
 	webFS, _ := fs.Sub(embeddedWeb, "web/build")
@@ -114,16 +117,37 @@ func main() {
 
 	addr := ":" + *port
 	log.Printf("Bisontontos escuchando en http://localhost%s", addr)
-	if err := http.ListenAndServe(addr, securityHeaders(mux)); err != nil {
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           securityHeaders(mux),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		WriteTimeout:      300 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := httpSrv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }
 
+func requestIsHTTPS(r *http.Request) bool {
+	return r.TLS != nil ||
+		strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
+		strings.EqualFold(r.Header.Get("X-Forwarded-Protocol"), "https")
+}
+
 func securityHeaders(next http.Handler) http.Handler {
+	const csp = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; worker-src 'self'; manifest-src 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		w.Header().Set("X-Frame-Options", "DENY")
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", csp)
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if requestIsHTTPS(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

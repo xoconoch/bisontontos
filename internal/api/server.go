@@ -5,21 +5,42 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"bisontontos/internal/importer"
 	"bisontontos/internal/store"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+)
+
+var (
+	insecureAdminPasswords = map[string]bool{
+		"admin":                   true,
+		"cambia-esta-contrasena":  true,
+		"change-me-in-production": true,
+	}
+	insecureSessionSecrets = map[string]bool{
+		"change-me-in-production":                     true,
+		"cambia-esta-cadena-en-produccion":            true,
+		"cadena-larga-aleatoria-para-firmar-sesiones": true,
+	}
+)
+
+const (
+	defaultClientIPHeader   = "x-real-ip"
+	defaultTrustedProxyCIDR = "127.0.0.0/8,::1/128,172.16.0.0/12"
+	adminSessionTTL         = 24 * time.Hour
 )
 
 type Server struct {
@@ -29,11 +50,15 @@ type Server struct {
 	TurnstileKey    string
 	TurnstileSecret string
 	HTTPClient      *http.Client
+	ImportHosts     []string
 
-	rateMu sync.Mutex
-	rates  map[string][]time.Time
-	jobMu  sync.Mutex
-	job    JobStatus
+	clientIPHeader string
+	trustedProxies []*net.IPNet
+	limiter        *rateLimiter
+	sessionTTL     time.Duration
+
+	jobMu sync.Mutex
+	job   JobStatus
 }
 
 type JobStatus struct {
@@ -45,17 +70,96 @@ type JobStatus struct {
 	Updated string `json:"updated"`
 }
 
-func NewServer(st *store.Store) *Server {
+func validateAdminConfig(password, secret string) error {
+	if strings.TrimSpace(password) == "" {
+		return errors.New("ADMIN_PASSWORD es obligatoria")
+	}
+	if strings.TrimSpace(secret) == "" {
+		return errors.New("SESSION_SECRET es obligatoria")
+	}
+	if insecureAdminPasswords[password] {
+		return errors.New("ADMIN_PASSWORD usa un valor de ejemplo inseguro; cámbiala")
+	}
+	if insecureSessionSecrets[secret] {
+		return errors.New("SESSION_SECRET usa un valor de ejemplo inseguro; cámbialo")
+	}
+	if len(password) < 16 {
+		return errors.New("ADMIN_PASSWORD debe tener al menos 16 caracteres")
+	}
+	if len(secret) < 32 {
+		return errors.New("SESSION_SECRET debe tener al menos 32 caracteres")
+	}
+	return nil
+}
+
+func parseTrustedProxies(raw string) ([]*net.IPNet, error) {
+	var out []*net.IPNet
+	for _, part := range strings.Split(raw, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		if !strings.Contains(item, "/") {
+			ip := net.ParseIP(item)
+			if ip == nil {
+				return nil, fmt.Errorf("TRUSTED_PROXY_CIDRS: IP inválida %q", item)
+			}
+			if ip.To4() != nil {
+				item += "/32"
+			} else {
+				item += "/128"
+			}
+		}
+		_, network, err := net.ParseCIDR(item)
+		if err != nil {
+			return nil, fmt.Errorf("TRUSTED_PROXY_CIDRS: CIDR inválido %q", part)
+		}
+		out = append(out, network)
+	}
+	return out, nil
+}
+
+func normalizeClientIPHeader(raw string) (string, error) {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if h == "" || h == "none" {
+		return "none", nil
+	}
+	switch h {
+	case "x-real-ip", "cf-connecting-ip", "x-forwarded-for":
+		return h, nil
+	default:
+		return "", fmt.Errorf("CLIENT_IP_HEADER inválido: %q", raw)
+	}
+}
+
+func NewServer(st *store.Store) (*Server, error) {
+	password := os.Getenv("ADMIN_PASSWORD")
+	secret := os.Getenv("SESSION_SECRET")
+	if err := validateAdminConfig(password, secret); err != nil {
+		return nil, err
+	}
+	header, err := normalizeClientIPHeader(envOr("CLIENT_IP_HEADER", defaultClientIPHeader))
+	if err != nil {
+		return nil, err
+	}
+	trusted, err := parseTrustedProxies(envOr("TRUSTED_PROXY_CIDRS", defaultTrustedProxyCIDR))
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		Store:           st,
-		AdminPassword:   envOr("ADMIN_PASSWORD", "admin"),
-		SessionSecret:   envOr("SESSION_SECRET", "change-me-in-production"),
+		AdminPassword:   password,
+		SessionSecret:   secret,
 		TurnstileKey:    os.Getenv("TURNSTILE_SITE_KEY"),
 		TurnstileSecret: os.Getenv("TURNSTILE_SECRET_KEY"),
-		HTTPClient:      &http.Client{Timeout: 45 * time.Second},
-		rates:           map[string][]time.Time{},
+		HTTPClient:      importer.NewSafeHTTPClient(45 * time.Second),
+		ImportHosts:     importer.ImportAllowedHostsFromEnv(),
+		clientIPHeader:  header,
+		trustedProxies:  trusted,
+		limiter:         newRateLimiter(10000),
+		sessionTTL:      adminSessionTTL,
 	}
-	return s
+	return s, nil
 }
 
 func envOr(k, def string) string {
@@ -68,7 +172,6 @@ func envOr(k, def string) string {
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
@@ -141,11 +244,53 @@ func decodeJSON(r *http.Request, v any) error {
 	return dec.Decode(v)
 }
 
-func (s *Server) clientIP(r *http.Request) string {
-	if ip := r.Header.Get("CF-Connecting-IP"); ip != "" {
-		return ip
+func remoteHost(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
 	}
-	return r.RemoteAddr
+	return strings.Trim(r.RemoteAddr, "[]")
+}
+
+func (s *Server) isTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	for _, network := range s.trustedProxies {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	host := remoteHost(r)
+	remoteIP := net.ParseIP(host)
+	if remoteIP == nil {
+		return host
+	}
+	if s.clientIPHeader != "none" && s.isTrustedProxy(remoteIP) {
+		var candidate string
+		switch s.clientIPHeader {
+		case "x-real-ip":
+			candidate = strings.TrimSpace(r.Header.Get("X-Real-IP"))
+		case "cf-connecting-ip":
+			candidate = strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))
+		case "x-forwarded-for":
+			parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				if v := strings.TrimSpace(parts[i]); v != "" {
+					candidate = v
+					break
+				}
+			}
+		}
+		if ip := net.ParseIP(candidate); ip != nil {
+			return ip.String()
+		}
+	}
+	return remoteIP.String()
 }
 
 func (s *Server) hashIP(r *http.Request) string {
@@ -155,23 +300,7 @@ func (s *Server) hashIP(r *http.Request) string {
 }
 
 func (s *Server) allow(ip, bucket string, limit int, window time.Duration) bool {
-	key := bucket + ":" + ip
-	s.rateMu.Lock()
-	defer s.rateMu.Unlock()
-	cutoff := time.Now().Add(-window)
-	items := s.rates[key]
-	kept := items[:0]
-	for _, t := range items {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= limit {
-		s.rates[key] = kept
-		return false
-	}
-	s.rates[key] = append(kept, time.Now())
-	return true
+	return s.limiter.allow(bucket+":"+ip, limit, window)
 }
 
 func (s *Server) verifyTurnstile(token string) bool {
@@ -199,27 +328,44 @@ func (s *Server) verifyTurnstile(token string) bool {
 	return out.Success
 }
 
-func (s *Server) signSession(exp int64) string {
+func (s *Server) passwordTag() string {
 	mac := hmac.New(sha256.New, []byte(s.SessionSecret))
-	fmt.Fprintf(mac, "admin:%d", exp)
-	return fmt.Sprintf("%d.%s", exp, hex.EncodeToString(mac.Sum(nil)))
+	mac.Write([]byte("admin-password:" + s.AdminPassword))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func sessionCookieSecure(r *http.Request) bool {
+	return r.TLS != nil ||
+		strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
+		strings.EqualFold(r.Header.Get("X-Forwarded-Protocol"), "https")
+}
+
+func hashSessionToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *Server) validSession(r *http.Request) bool {
 	c, err := r.Cookie("admin_session")
-	if err != nil {
+	if err != nil || c.Value == "" {
 		return false
 	}
-	parts := strings.SplitN(c.Value, ".", 2)
-	if len(parts) != 2 {
+	tokenHash := hashSessionToken(c.Value)
+	passwordTag, expiresAt, ok, err := s.Store.GetAdminSession(tokenHash)
+	if err != nil || !ok {
 		return false
 	}
-	exp, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || time.Now().Unix() > exp {
+	exp, err := time.Parse(time.RFC3339, expiresAt)
+	if err != nil || time.Now().After(exp) {
+		_ = s.Store.DeleteAdminSession(tokenHash)
 		return false
 	}
-	expected := s.signSession(exp)
-	return hmac.Equal([]byte(c.Value), []byte(expected))
+	expectedTag := s.passwordTag()
+	return subtleEqual(passwordTag, expectedTag)
+}
+
+func subtleEqual(a, b string) bool {
+	return hmac.Equal([]byte(a), []byte(b))
 }
 
 func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {

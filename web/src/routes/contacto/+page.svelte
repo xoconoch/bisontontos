@@ -1,11 +1,14 @@
 <script>
   import { api } from '$lib/api.js';
+  import Turnstile from '$lib/Turnstile.svelte';
   import { haptic, toast } from '$lib/ui.js';
 
   let name = '';
   let email = '';
   let message = '';
   let website = '';
+  let token = '';
+  let turnstileKey = 0;
   let error = '';
   let sent = false;
   let submitting = false;
@@ -17,18 +20,22 @@
     try {
       await api('/requests', {
         method: 'POST',
-        body: { name, email, message, website }
+        body: { name, email, message, website, turnstile_token: token }
       });
       sent = true;
       name = '';
       email = '';
       message = '';
+      token = '';
+      turnstileKey += 1;
       haptic(10);
       toast('Solicitud enviada', { type: 'success', duration: 2800 });
     } catch (e) {
       error = e.message;
     } finally {
       submitting = false;
+      token = '';
+      turnstileKey += 1;
     }
   }
 </script>
@@ -49,6 +56,10 @@
   <textarea id="message" bind:value={message} maxlength="1500" required placeholder="Incluye el nombre del profesor o la liga del perfil si aplica." enterkeyhint="enter"></textarea>
 
   <input type="text" bind:value={website} tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
+
+  {#key turnstileKey}
+    <Turnstile onToken={(t) => (token = t)} />
+  {/key}
 
   {#if error}<div class="error-box" role="alert">{error}</div>{/if}
   {#if sent}<div class="ok-box" role="status">Solicitud recibida. Te contactaremos al correo que proporcionaste si hace falta.</div>{/if}

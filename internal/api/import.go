@@ -55,6 +55,14 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 		apply = r.FormValue("apply") == "1" || r.FormValue("apply") == "true"
 		activate = r.FormValue("activate") == "1" || r.FormValue("activate") == "true"
 		sourceURL = strings.TrimSpace(r.FormValue("source_url"))
+		if sourceURL != "" {
+			clean := sanitizeSourceURL(sourceURL)
+			if clean == "" {
+				writeErr(w, 400, "url fuente inválida")
+				return
+			}
+			sourceURL = clean
+		}
 	} else {
 		var body struct {
 			URL      string `json:"url"`
@@ -70,7 +78,7 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "indica la URL del PDF de horarios")
 			return
 		}
-		data, err := importer.FetchHorariosPDF(r.Context(), s.HTTPClient, body.URL)
+		data, err := importer.FetchHorariosPDF(r.Context(), s.HTTPClient, body.URL, s.ImportHosts)
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
@@ -82,7 +90,7 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 		}
 		apply = body.Apply
 		activate = body.Activate
-		sourceURL = strings.TrimSpace(body.URL)
+		sourceURL = sanitizeSourceURL(body.URL)
 	}
 	if !bytes.HasPrefix(pdfData, []byte("%PDF")) {
 		writeErr(w, 400, "el archivo no parece ser un PDF")
@@ -124,7 +132,17 @@ func (s *Server) handleImportMisProfesores(w http.ResponseWriter, r *http.Reques
 		Limit        int  `json:"limit"`
 		OnlyVerified bool `json:"only_verified"`
 	}
-	_ = decodeJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, 400, "solicitud inválida")
+		return
+	}
+	if body.Limit < 0 {
+		writeErr(w, 400, "límite inválido")
+		return
+	}
+	if body.Limit > 5000 {
+		body.Limit = 5000
+	}
 	s.setJob(JobStatus{Running: true, Message: "iniciando importacion"})
 	go func() {
 		ctx := context.Background()

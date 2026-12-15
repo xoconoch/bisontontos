@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -516,28 +515,11 @@ func ReadAllLimited(r io.Reader, max int64) ([]byte, error) {
 
 var hrefPDFRe = regexp.MustCompile(`(?i)href=["']([^"']+\.pdf[^"']*)["']`)
 
-func FetchHorariosPDF(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
-	fetch := func(u string) ([]byte, string, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return nil, "", err
-		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 Bisontontos/1.0")
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, "", err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return nil, "", fmt.Errorf("no se pudo descargar (HTTP %d)", resp.StatusCode)
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 25<<20))
-		if err != nil {
-			return nil, "", err
-		}
-		return data, resp.Header.Get("Content-Type"), nil
+func FetchHorariosPDF(ctx context.Context, client *http.Client, rawURL string, allowedHosts []string) ([]byte, error) {
+	if len(allowedHosts) == 0 {
+		allowedHosts = ImportAllowedHostsFromEnv()
 	}
-	data, _, err := fetch(rawURL)
+	data, err := fetchWithRedirectPolicy(client, ctx, allowedHosts, rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -545,9 +527,9 @@ func FetchHorariosPDF(ctx context.Context, client *http.Client, rawURL string) (
 		return data, nil
 	}
 	// The URL may be an aviso page that links to the PDF.
-	base, err := url.Parse(rawURL)
+	base, err := ValidateFetchURL(rawURL, allowedHosts)
 	if err != nil {
-		return nil, fmt.Errorf("url inválida")
+		return nil, err
 	}
 	matches := hrefPDFRe.FindAllSubmatch(data, -1)
 	if len(matches) == 0 {
@@ -570,7 +552,7 @@ func FetchHorariosPDF(ctx context.Context, client *http.Client, rawURL string) (
 			lastErr = err
 			continue
 		}
-		pdfData, _, err := fetch(next.String())
+		pdfData, err := fetchWithRedirectPolicy(client, ctx, allowedHosts, next.String())
 		if err != nil {
 			lastErr = err
 			continue

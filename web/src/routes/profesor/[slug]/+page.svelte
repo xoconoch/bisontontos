@@ -6,6 +6,7 @@
   import Sheet from '$lib/Sheet.svelte';
   import PullToRefresh from '$lib/PullToRefresh.svelte';
   import ReviewSheet from '$lib/ReviewSheet.svelte';
+  import Turnstile from '$lib/Turnstile.svelte';
   import { haptic, toast } from '$lib/ui.js';
 
   let slug = '';
@@ -19,6 +20,8 @@
   let reportReason = 'Ofensivo o insultante';
   let reportDetails = '';
   let reportError = '';
+  let reportToken = '';
+  let reportKey = 0;
   let reporting = false;
   let expanded = {};
   let shareFallbackOpen = false;
@@ -137,6 +140,8 @@
     reportReason = 'Ofensivo o insultante';
     reportDetails = '';
     reportError = '';
+    reportToken = '';
+    reportKey += 1;
   }
 
   function closeReport() {
@@ -151,7 +156,7 @@
     try {
       await api(`/reviews/${reportTarget.id}/report`, {
         method: 'POST',
-        body: { reason: reportReason, details: reportDetails }
+        body: { reason: reportReason, details: reportDetails, turnstile_token: reportToken }
       });
       reportTarget = null;
       haptic(8);
@@ -160,6 +165,8 @@
       reportError = e.message || 'No se pudo enviar el reporte';
     } finally {
       reporting = false;
+      reportToken = '';
+      reportKey += 1;
     }
   }
 
@@ -380,6 +387,9 @@
         </select>
         <label class="field" for="report-details">Detalles (opcional)</label>
         <textarea id="report-details" bind:value={reportDetails} maxlength="500" rows="3" placeholder="Cuéntanos qué problema tiene esta reseña."></textarea>
+        {#key reportKey}
+          <Turnstile onToken={(t) => (reportToken = t)} />
+        {/key}
         {#if reportError}<div class="error-box" role="alert">{reportError}</div>{/if}
         <div class="report-actions">
           <button class="btn dark" type="button" disabled={reporting} on:click={closeReport}>Cancelar</button>

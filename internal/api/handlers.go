@@ -254,8 +254,9 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Reason  string `json:"reason"`
-		Details string `json:"details"`
+		Reason         string `json:"reason"`
+		Details        string `json:"details"`
+		TurnstileToken string `json:"turnstile_token"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -272,6 +273,19 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 429, "demasiados reportes, espera un poco")
 		return
 	}
+	if !s.verifyTurnstile(body.TurnstileToken) {
+		writeErr(w, 400, "verificación captcha fallida")
+		return
+	}
+	exists, err := s.Store.ReviewExistsByID(id)
+	if err != nil {
+		writeErr(w, 500, "no se pudo enviar el reporte")
+		return
+	}
+	if !exists {
+		writeErr(w, 404, "reseña no encontrada")
+		return
+	}
 	if err := s.Store.CreateReport(id, reason, details); err != nil {
 		writeErr(w, 500, "no se pudo enviar el reporte")
 		return
@@ -281,11 +295,12 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ProfessorID *int64 `json:"professor_id"`
-		Name        string `json:"name"`
-		Email       string `json:"email"`
-		Message     string `json:"message"`
-		Website     string `json:"website"`
+		ProfessorID    *int64 `json:"professor_id"`
+		Name           string `json:"name"`
+		Email          string `json:"email"`
+		Message        string `json:"message"`
+		Website        string `json:"website"`
+		TurnstileToken string `json:"turnstile_token"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -302,7 +317,7 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "nombre inválido")
 		return
 	}
-	if !emailRe.MatchString(email) || len([]rune(email)) > 120 {
+	if !validEmail(email) {
 		writeErr(w, 400, "correo inválido")
 		return
 	}
@@ -313,6 +328,10 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 	ip := s.hashIP(r)
 	if !s.allow(ip, "request", 5, time.Hour) {
 		writeErr(w, 429, "demasiadas solicitudes, intenta más tarde")
+		return
+	}
+	if !s.verifyTurnstile(body.TurnstileToken) {
+		writeErr(w, 400, "verificación captcha fallida")
 		return
 	}
 	if err := s.Store.CreateRequest(body.ProfessorID, name, email, message); err != nil {

@@ -19,7 +19,7 @@ Sitio de reseñas anónimas de profesores de la FCFM de la UANL. Usa una interfa
 
 ## Levantar con Docker
 
-1. Copia `.env.example` a `.env` y cambia `ADMIN_PASSWORD` y `SESSION_SECRET`.
+1. Copia `.env.example` a `.env` y define `ADMIN_PASSWORD` (mínimo 16 caracteres) y `SESSION_SECRET` (mínimo 32 caracteres); puedes generarlos con `openssl rand -base64 24` y `openssl rand -hex 32`.
 2. Ejecuta `docker compose up -d --build`.
 3. Abre `http://localhost:8080`. El panel de admin está en `/admin`.
 
@@ -67,10 +67,13 @@ Vite hace proxy de `/api` hacia `http://localhost:8080`.
 | --- | --- | --- |
 | `PORT` | `8080` | Puerto HTTP |
 | `DB_PATH` | `./data/bisontontos.db` | Ruta del archivo SQLite |
-| `ADMIN_PASSWORD` | `admin` | Contraseña del panel de admin. Cámbiala siempre en producción |
-| `SESSION_SECRET` | `change-me-in-production` | Secreto para firmar la cookie de sesión y hashear IPs |
+| `ADMIN_PASSWORD` | obligatoria | Contraseña del panel de admin. Mínimo 16 caracteres; el servidor no arranca con valores vacíos o de ejemplo |
+| `SESSION_SECRET` | obligatoria | Secreto para firmar hashes de IP y etiquetar sesiones. Mínimo 32 caracteres; el servidor no arranca con valores vacíos o de ejemplo |
 | `TURNSTILE_SITE_KEY` | vacío | Site key de Cloudflare Turnstile. Si está vacío no se muestra captcha |
 | `TURNSTILE_SECRET_KEY` | vacío | Secret key de Cloudflare Turnstile |
+| `CLIENT_IP_HEADER` | `x-real-ip` | Header del proxy con la IP real (`x-real-ip`, `cf-connecting-ip`, `x-forwarded-for` o `none`). Solo se confía si la conexión viene de `TRUSTED_PROXY_CIDRS` |
+| `TRUSTED_PROXY_CIDRS` | `127.0.0.0/8,::1/128,172.16.0.0/12` | CIDRs de proxies de confianza (nginx local y red Docker) |
+| `IMPORT_ALLOWED_HOSTS` | `www.fcfm.uanl.mx,fcfm.uanl.mx,www.uanl.mx,uanl.mx` | Dominios permitidos para importar el PDF de horarios por URL |
 | `WEB_DIR` | vacío | Carpeta con el build de Svelte para servir desde disco en desarrollo |
 
 ## Notas

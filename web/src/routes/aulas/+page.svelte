@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Icon from '$lib/Icon.svelte';
   import Sheet from '$lib/Sheet.svelte';
+  import Turnstile from '$lib/Turnstile.svelte';
   import { api } from '$lib/api.js';
   import { isOnline } from '$lib/pwa.js';
   import { haptic, toast } from '$lib/ui.js';
@@ -41,6 +42,8 @@
   let reporting = false;
   let reportBusy = false;
   let reportError = '';
+  let reportToken = '';
+  let reportKey = 0;
   let reportForm = { room: '', day: 1, start_min: 420, end_min: 480, note: '', website: '' };
 
   let clockTimer = null;
@@ -243,6 +246,8 @@
       website: ''
     };
     reportError = '';
+    reportToken = '';
+    reportKey += 1;
     reporting = true;
     haptic(6);
   }
@@ -274,7 +279,8 @@
           start_min: Number(reportForm.start_min),
           end_min: Number(reportForm.end_min),
           note: reportForm.note,
-          website: reportForm.website
+          website: reportForm.website,
+          turnstile_token: reportToken
         }
       });
       toast(res.message || 'Reporte enviado. Quedará pendiente de revisión.', { type: 'success', duration: 3800 });
@@ -285,6 +291,8 @@
       reportError = e && e.message ? e.message : 'No se pudo enviar el reporte';
     } finally {
       reportBusy = false;
+      reportToken = '';
+      reportKey += 1;
     }
   }
 
@@ -329,7 +337,7 @@
     <div class="source-meta">
       <span class="semester-pill">{data.semester}</span>
       <span>Actualizado {formatImportDate(data.imported_at)}</span>
-      {#if data.source_url}
+      {#if data.source_url && /^https?:\/\//i.test(data.source_url)}
         <a href={data.source_url} target="_blank" rel="noopener noreferrer">
           Ver PDF oficial <Icon name="external" size={13} />
         </a>
@@ -562,6 +570,10 @@
           on:input={(e) => updateReport({ website: e.currentTarget.value })}
         />
       </label>
+
+      {#key reportKey}
+        <Turnstile onToken={(t) => (reportToken = t)} />
+      {/key}
 
       {#if reportError}
         <div class="report-error" role="alert">{reportError}</div>

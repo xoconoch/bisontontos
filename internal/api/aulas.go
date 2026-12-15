@@ -17,6 +17,7 @@ func (s *Server) handleAulas(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudo consultar el horario de aulas")
 		return
 	}
+	data.SourceURL = sanitizeSourceURL(data.SourceURL)
 	w.Header().Set("Cache-Control", "no-cache")
 	writeJSON(w, 200, data)
 }
@@ -77,12 +78,13 @@ func validateAulaSlot(meta *store.AulaScheduleMeta, room string, day, startMin, 
 
 func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Room     string `json:"room"`
-		Day      int    `json:"day"`
-		StartMin int    `json:"start_min"`
-		EndMin   int    `json:"end_min"`
-		Note     string `json:"note"`
-		Website  string `json:"website"`
+		Room           string `json:"room"`
+		Day            int    `json:"day"`
+		StartMin       int    `json:"start_min"`
+		EndMin         int    `json:"end_min"`
+		Note           string `json:"note"`
+		Website        string `json:"website"`
+		TurnstileToken string `json:"turnstile_token"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -95,6 +97,10 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 	ip := s.hashIP(r)
 	if !s.allow(ip, "aula-report", 10, time.Hour) {
 		writeErr(w, 429, "demasiados reportes de aula, espera un poco")
+		return
+	}
+	if !s.verifyTurnstile(body.TurnstileToken) {
+		writeErr(w, 400, "verificación captcha fallida")
 		return
 	}
 	sem, err := s.Store.ActiveSemester()

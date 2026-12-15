@@ -1,8 +1,11 @@
 package api
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strconv"
@@ -26,26 +29,55 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "solicitud inválida")
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(body.Password), []byte(s.AdminPassword)) != 1 {
+	ip := s.clientIP(r)
+	if !s.allow(ip, "admin-login", 5, 15*time.Minute) ||
+		!s.allow("global", "admin-login-global", 20, 15*time.Minute) {
+		writeErr(w, 429, "demasiados intentos de inicio de sesión, espera un momento")
+		return
+	}
+	gotPass := sha256.Sum256([]byte(body.Password))
+	wantPass := sha256.Sum256([]byte(s.AdminPassword))
+	if subtle.ConstantTimeCompare(gotPass[:], wantPass[:]) != 1 {
 		writeErr(w, 401, "contraseña incorrecta")
 		return
 	}
-	exp := time.Now().Add(7 * 24 * time.Hour).Unix()
+	rawToken := make([]byte, 32)
+	if _, err := rand.Read(rawToken); err != nil {
+		writeErr(w, 500, "no se pudo iniciar sesión")
+		return
+	}
+	token := base64.RawURLEncoding.EncodeToString(rawToken)
+	exp := time.Now().Add(s.sessionTTL).UTC()
+	if err := s.Store.CreateAdminSession(hashSessionToken(token), s.passwordTag(), exp.Format(time.RFC3339)); err != nil {
+		writeErr(w, 500, "no se pudo iniciar sesión")
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "admin_session",
-		Value:    s.signSession(exp),
+		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-		Expires:  time.Unix(exp, 0),
-		MaxAge:   7 * 24 * 3600,
+		Secure:   sessionCookieSecure(r),
+		Expires:  exp,
+		MaxAge:   int(s.sessionTTL.Seconds()),
 	})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: "admin_session", Value: "", Path: "/", MaxAge: -1})
+	if c, err := r.Cookie("admin_session"); err == nil && c.Value != "" {
+		_ = s.Store.DeleteAdminSession(hashSessionToken(c.Value))
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "admin_session",
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   sessionCookieSecure(r),
+	})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
