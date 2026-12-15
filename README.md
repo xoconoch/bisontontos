@@ -12,6 +12,7 @@ Sitio de reseñas anónimas de profesores de la FCFM de la UANL. Usa una interfa
 - Importación de las reseñas existentes de MisProfesores.com (escuela UANL FCFM), marcadas como importadas y con enlace a la fuente.
 - Cola de vinculaciones pendientes para nombres ambiguos o parecidos, fusión y edición de profesores, moderación de reseñas, reportes y solicitudes de contacto.
 - Anti abuso: Cloudflare Turnstile opcional, honeypot y límite de intentos por IP hasheada.
+- Experiencia móvil tipo app: PWA instalable, navegación inferior, hojas táctiles, gestos de actualización, fuentes autoalojadas y lectura offline del contenido público ya visitado.
 
 ## Levantar con Docker
 

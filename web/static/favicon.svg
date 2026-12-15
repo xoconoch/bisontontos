@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Bisontontos</title>
+  <rect width="512" height="512" fill="#ffffff"/>
+
+  <!-- orejas -->
+  <g fill="#000000" stroke="#000000" stroke-width="18" stroke-linejoin="round">
+    <path d="M118 244 C82 230 46 246 42 280 C38 314 68 332 118 318 Z"/>
+    <path d="M394 244 C430 230 466 246 470 280 C474 314 444 332 394 318 Z"/>
+  </g>
+
+  <!-- cuernos -->
+  <g fill="#ffffff" stroke="#000000" stroke-width="27" stroke-linejoin="miter" stroke-miterlimit="10" stroke-linecap="round">
+    <path d="M174 168 C130 170 88 158 62 132 C40 110 32 86 52 58 C64 76 68 94 92 108 C116 120 146 126 180 130 Z"/>
+    <path d="M338 168 C382 170 424 158 450 132 C472 110 480 86 460 58 C448 76 444 94 420 108 C396 120 366 126 332 130 Z"/>
+  </g>
+
+  <!-- cabeza y barba -->
+  <path d="M256 52
+    C204 52 162 66 134 102
+    C108 138 98 184 96 230
+    C94 272 100 314 116 348
+    C131 380 150 412 174 436
+    C188 451 204 458 218 456
+    C224 470 240 480 256 480
+    C272 480 288 470 294 456
+    C308 458 324 451 338 436
+    C362 412 381 380 396 348
+    C412 314 418 272 416 230
+    C414 184 404 138 378 102
+    C350 66 308 52 256 52 Z"
+    fill="#ffffff" stroke="#000000" stroke-width="28" stroke-linejoin="round"/>
+
+  <!-- flequillo -->
+  <path d="M117 200 C127 168 151 149 183 146 C185 168 199 180 218 173 C225 193 244 199 256 180 C268 199 287 193 294 173 C313 180 327 168 329 146 C361 149 385 168 395 200"
+    fill="none" stroke="#000000" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- ojos -->
+  <g fill="#8e2a8f" stroke="#000000" stroke-width="25" stroke-linejoin="round">
+    <path d="M216 318 C192 325 160 321 142 309 C129 300 128 284 138 270 C153 250 181 249 203 266 C212 273 216 285 218 297 Z"/>
+    <path d="M296 318 C320 325 352 321 370 309 C383 300 384 284 374 270 C359 250 331 249 309 266 C300 273 296 285 294 297 Z"/>
+  </g>
+
+  <!-- hocico -->
+  <path d="M176 350 H336 C358 350 370 368 365 390 C357 422 311 450 256 450 C201 450 155 422 147 390 C142 368 154 350 176 350 Z"
+    fill="#ffffff" stroke="#000000" stroke-width="26" stroke-linejoin="round"/>
+  <g fill="#000000">
+    <ellipse cx="207" cy="386" rx="11" ry="15" transform="rotate(24 207 386)"/>
+    <ellipse cx="305" cy="386" rx="11" ry="15" transform="rotate(-24 305 386)"/>
+  </g>
+  <path d="M221 399 C242 419 270 419 291 399 C279 431 233 431 221 399 Z" fill="#000000" stroke="#000000" stroke-width="4" stroke-linejoin="round"/>
+</svg>

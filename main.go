@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -24,6 +25,7 @@ import (
 var embeddedWeb embed.FS
 
 func main() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	dbPath := flag.String("db", envOr("DB_PATH", "./data/bisontontos.db"), "ruta de la base sqlite")
 	port := flag.String("port", envOr("PORT", "8080"), "puerto http")
 	importMP := flag.Bool("import-misprofesores", false, "importar resenas de MisProfesores y salir")
@@ -136,6 +138,9 @@ func spaHandler(embedded fs.FS, liveDir string) http.Handler {
 			f, err := content.Open(rel)
 			if err == nil {
 				defer f.Close()
+				if rel == "sw.js" || rel == "index.html" || rel == "manifest.webmanifest" {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				if rs, ok := f.(io.ReadSeeker); ok {
 					http.ServeContent(w, r, rel, info.ModTime(), rs)
 					return
@@ -149,6 +154,7 @@ func spaHandler(embedded fs.FS, liveDir string) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(index)
 	})
 }

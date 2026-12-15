@@ -1,46 +1,66 @@
 <script>
   import '../app.css';
   import { onMount } from 'svelte';
+  import { fade } from 'svelte/transition';
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/stores';
   import { loadConfig } from '$lib/stores.js';
+  import { initPwa, isStandalone, promptInstall } from '$lib/pwa.js';
+  import { hasInternalHistory, goBack } from '$lib/navigation.js';
+  import Icon from '$lib/Icon.svelte';
+  import BottomNav from '$lib/BottomNav.svelte';
+  import OfflineBanner from '$lib/OfflineBanner.svelte';
+  import InstallPrompt from '$lib/InstallPrompt.svelte';
+  import Toasts from '$lib/Toasts.svelte';
+  import ConfirmHost from '$lib/ConfirmHost.svelte';
 
-  onMount(() => { loadConfig(); });
+  let reduceMotion = false;
+
+  onMount(() => {
+    reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    loadConfig();
+    initPwa();
+  });
+
+  afterNavigate(({ from }) => {
+    if (from) hasInternalHistory.set(true);
+  });
 
   $: path = $page.url.pathname;
+  $: isRoot = path === '/';
+  $: showTabs = !path.startsWith('/admin');
+  $: barTitle =
+    path.startsWith('/profesor/')
+      ? 'Profesor'
+      : path.startsWith('/agregar')
+        ? 'Agregar profesor'
+        : path.startsWith('/contacto')
+          ? 'Contacto'
+          : path.startsWith('/admin')
+            ? 'Administración'
+            : path === '/terminos'
+              ? 'Términos'
+              : path === '/privacidad'
+                ? 'Privacidad'
+                : 'Bisontontos';
+
   function active(prefix) {
     if (prefix === '/') return path === '/';
     return path.startsWith(prefix);
   }
 </script>
 
-<div class="shell">
+<div class="shell" class:no-tabs={!showTabs}>
   <div class="gloss-panel">
-    <header class="logo-wrap">
+    <header class="logo-wrap" class:subpage={!isRoot}>
+      {#if !isRoot}
+        <button class="appbar-back" type="button" aria-label="Volver" on:click={() => goBack('/')}>
+          <Icon name="back" size={25} strokeWidth={2.5} />
+        </button>
+        <span class="appbar-title">{barTitle}</span>
+      {/if}
       <a class="logo" href="/" aria-label="Bisontontos inicio">
-        <svg class="logo-mark" viewBox="0 0 180 104" role="img" aria-label="Logo de Bisontontos">
-          <defs>
-            <linearGradient id="ovalPink" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#ff9bd0" />
-              <stop offset="0.5" stop-color="#ff3f9a" />
-              <stop offset="1" stop-color="#b81763" />
-            </linearGradient>
-            <linearGradient id="ovalShine" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#ffffff" stop-opacity="0.85" />
-              <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
-            </linearGradient>
-            <linearGradient id="textFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#ffffff" />
-              <stop offset="0.55" stop-color="#f4f4f4" />
-              <stop offset="1" stop-color="#bdbdbd" />
-            </linearGradient>
-          </defs>
-          <ellipse cx="90" cy="54" rx="82" ry="44" fill="#161616" stroke="#ffffff" stroke-width="7" />
-          <ellipse cx="90" cy="54" rx="72" ry="35" fill="url(#ovalPink)" stroke="#ffd1e8" stroke-width="3" />
-          <ellipse cx="90" cy="39" rx="61" ry="17" fill="url(#ovalShine)" opacity="0.55" />
-          <path d="M48 70 L64 26 L86 48 L108 24 L122 68 L108 70 L101 46 L87 62 L66 46 L60 70 Z" fill="url(#textFill)" stroke="#141414" stroke-width="4" stroke-linejoin="round" />
-          <path d="M88 12 l5 12 13 1 -10 8 3 13 -11 -7 -11 7 3 -13 -10 -8 13 -1 z" fill="#fff7cc" stroke="#141414" stroke-width="3" />
-          <path d="M145 78 l4 9 10 1 -8 6 3 10 -9 -5 -9 5 3 -10 -8 -6 10 -1 z" fill="#fff7cc" stroke="#141414" stroke-width="2.5" />
-        </svg>
+        <img class="logo-mark" src="/favicon.svg" width="78" height="78" alt="" />
         <span class="logo-text">
           BISONTONTOS
           <span class="logo-sub">reseñas fcfm uanl</span>
@@ -54,8 +74,14 @@
       <a class="nav-link" class:active={active('/contacto')} href="/contacto">Contacto</a>
     </nav>
 
+    <OfflineBanner />
+
     <main class="content">
-      <slot />
+      {#key $page.url.pathname}
+        <div class="page-view" in:fade={{ duration: reduceMotion ? 0 : 180 }}>
+          <slot />
+        </div>
+      {/key}
     </main>
 
     <footer class="footer-area">
@@ -66,8 +92,18 @@
         <a href="/terminos">Términos</a>
         <a href="/privacidad">Privacidad</a>
         <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>
+        {#if !$isStandalone}
+          <button class="footer-install" type="button" on:click={promptInstall}>
+            <Icon name="install" size={15} /> Instalar app
+          </button>
+        {/if}
       </div>
       <p class="disclaimer">Bisontontos es un sitio independiente. No está afiliado a la UANL, a la FCFM ni a MisProfesores.com. Las reseñas son opiniones de estudiantes y se publican de forma anónima.</p>
     </footer>
   </div>
 </div>
+
+<BottomNav hidden={!showTabs} />
+<InstallPrompt />
+<Toasts />
+<ConfirmHost />

@@ -1,5 +1,6 @@
 <script>
   import { api } from '$lib/api.js';
+  import { haptic, toast } from '$lib/ui.js';
 
   let name = '';
   let email = '';
@@ -22,6 +23,8 @@
       name = '';
       email = '';
       message = '';
+      haptic(10);
+      toast('Solicitud enviada', { type: 'success', duration: 2800 });
     } catch (e) {
       error = e.message;
     } finally {
@@ -37,18 +40,18 @@
 
 <form on:submit|preventDefault={submit} style="max-width:640px">
   <label class="field" for="name">Tu nombre</label>
-  <input id="name" type="text" bind:value={name} maxlength="100" required />
+  <input id="name" type="text" bind:value={name} maxlength="100" required autocomplete="name" autocapitalize="words" enterkeyhint="next" />
 
   <label class="field" for="email">Tu correo</label>
-  <input id="email" type="email" bind:value={email} maxlength="120" required />
+  <input id="email" type="email" bind:value={email} maxlength="120" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="next" />
 
   <label class="field" for="message">Mensaje</label>
-  <textarea id="message" bind:value={message} maxlength="1500" required placeholder="Incluye el nombre del profesor o la liga del perfil si aplica."></textarea>
+  <textarea id="message" bind:value={message} maxlength="1500" required placeholder="Incluye el nombre del profesor o la liga del perfil si aplica." enterkeyhint="enter"></textarea>
 
   <input type="text" bind:value={website} tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
 
-  {#if error}<div class="error-box">{error}</div>{/if}
-  {#if sent}<div class="ok-box">Solicitud recibida. Te contactaremos al correo que proporcionaste si hace falta.</div>{/if}
+  {#if error}<div class="error-box" role="alert">{error}</div>{/if}
+  {#if sent}<div class="ok-box" role="status">Solicitud recibida. Te contactaremos al correo que proporcionaste si hace falta.</div>{/if}
 
   <button class="btn" type="submit" disabled={submitting}>{submitting ? 'Enviando...' : 'Enviar solicitud'}</button>
 </form>

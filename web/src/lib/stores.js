@@ -1,7 +1,8 @@
 import { writable } from 'svelte/store';
 import { api } from './api.js';
 
-export const siteConfig = writable({ turnstile_site_key: '', subjects: [] });
+const defaultConfig = { turnstile_site_key: '', subjects: [], departments: [] };
+export const siteConfig = writable(defaultConfig);
 export const stats = writable(null);
 
 export async function loadConfig(force = false) {
@@ -11,11 +12,12 @@ export async function loadConfig(force = false) {
   }
   try {
     const cfg = await api('/config');
-    if (typeof window !== 'undefined') window.__btConfig = cfg;
-    siteConfig.set(cfg);
-    return cfg;
+    const normalized = { ...defaultConfig, ...cfg, departments: Array.isArray(cfg.departments) ? cfg.departments : [] };
+    if (typeof window !== 'undefined') window.__btConfig = normalized;
+    siteConfig.set(normalized);
+    return normalized;
   } catch {
-    return { turnstile_site_key: '', subjects: [] };
+    return defaultConfig;
   }
 }
 
