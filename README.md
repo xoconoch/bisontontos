@@ -40,7 +40,7 @@ La opción `-only-verified` (o la casilla equivalente en el panel de admin) impo
 
 ## Desarrollo local
 
-Requisitos: Go 1.24 o superior, Node 24 o superior.
+Requisitos: Go 1.27 o superior, Node 24 o superior.
 
 ```bash
 cd web
