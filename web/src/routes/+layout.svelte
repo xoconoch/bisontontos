@@ -36,6 +36,8 @@
         ? 'Contacto'
         : path.startsWith('/aulas')
           ? 'Aulas libres'
+        : path.startsWith('/ejercicios')
+          ? 'Ejercicios'
         : path.startsWith('/admin')
           ? 'Administración'
           : path === '/terminos'
@@ -71,6 +73,7 @@
     <nav class="nav-row" aria-label="Navegación principal">
       <a class="nav-link" class:active={active('/')} href="/">Inicio</a>
       <a class="nav-link" class:active={active('/aulas')} href="/aulas">Aulas libres</a>
+      <a class="nav-link" class:active={active('/ejercicios')} href="/ejercicios">Ejercicios</a>
       <a class="nav-link" class:active={active('/contacto')} href="/contacto">Contacto</a>
     </nav>
 

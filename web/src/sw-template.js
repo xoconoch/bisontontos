@@ -3,7 +3,9 @@ const VERSION = '__BT_SW_VERSION__';
 const PRECACHE = __BT_SW_PRECACHE__;
 const SHELL_CACHE = `bt-shell-${VERSION}`;
 const API_CACHE = `bt-api-${VERSION}`;
+const CONTENT_CACHE = `bt-content-${VERSION}`;
 const MAX_API_ENTRIES = 80;
+const MAX_CONTENT_ENTRIES = 80;
 
 const PUBLIC_API_PREFIXES = [
   '/api/config',
@@ -32,7 +34,7 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key.startsWith('bt-') && key !== SHELL_CACHE && key !== API_CACHE)
+          .filter((key) => key.startsWith('bt-') && key !== SHELL_CACHE && key !== API_CACHE && key !== CONTENT_CACHE)
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -48,19 +50,24 @@ function isCacheableApi(pathname) {
   return PUBLIC_API_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + '/') || pathname.startsWith(prefix + '?'));
 }
 
-async function trimCache(cache) {
+async function trimCache(cache, maxEntries) {
   const keys = await cache.keys();
-  if (keys.length <= MAX_API_ENTRIES) return;
-  const excess = keys.length - MAX_API_ENTRIES;
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
   for (let i = 0; i < excess; i++) await cache.delete(keys[i]);
 }
 
-async function networkFirst(request) {
-  const cache = await caches.open(API_CACHE);
+async function networkFirstWithCache(request, cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
   try {
-    const response = await fetch(request);
+    // Los datos de ejercicios no llevan hash en la URL: revalidamos con el servidor
+    // para no quedarnos con una versión vieja en la caché HTTP del navegador.
+    const response =
+      cacheName === CONTENT_CACHE
+        ? await fetch(request, { cache: 'no-cache' })
+        : await fetch(request);
     if (response && response.ok) {
-      cache.put(request, response.clone()).then(() => trimCache(cache)).catch(() => {});
+      cache.put(request, response.clone()).then(() => trimCache(cache, maxEntries)).catch(() => {});
     }
     return response;
   } catch {
@@ -79,6 +86,14 @@ async function networkFirst(request) {
       headers: { 'Content-Type': 'application/json; charset=utf-8' }
     });
   }
+}
+
+function networkFirst(request) {
+  return networkFirstWithCache(request, API_CACHE, MAX_API_ENTRIES);
+}
+
+function networkFirstContent(request) {
+  return networkFirstWithCache(request, CONTENT_CACHE, MAX_CONTENT_ENTRIES);
 }
 
 async function cacheFirst(request) {
@@ -118,12 +133,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (url.pathname.startsWith('/ejercicios/data/')) {
+    event.respondWith(networkFirstContent(request));
+    return;
+  }
+
   if (request.mode === 'navigate') {
     event.respondWith(navigationHandler(request));
     return;
   }
 
-  if (url.pathname.startsWith('/_app/') || url.pathname.startsWith('/fonts/') || PRECACHE.includes(url.pathname)) {
+  if (
+    url.pathname.startsWith('/_app/') ||
+    url.pathname.startsWith('/fonts/') ||
+    url.pathname.startsWith('/katex/') ||
+    PRECACHE.includes(url.pathname)
+  ) {
     event.respondWith(cacheFirst(request));
   }
 });

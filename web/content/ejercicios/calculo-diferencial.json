@@ -1,0 +1,316 @@
+{
+  "exercises": [
+    {
+      "number": 1,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Límites: definición épsilon-delta",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar que\n\\[\n\\lim_{x \\to 2} \\left(x^2 + 2x\\right) = 8.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar que\n\n$ lim_(x -> 2) (x^2 + 2x) = 8. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 192",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 2,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Derivada de coseno por definición",
+      "statement": {
+        "latex": "Usa la definición de derivada y la identidad\n\\[\n\\cos(x+h) = \\cos x\\cos h - \\sin x\\sin h\n\\]\npara demostrar que\n\\[\n\\frac{d(\\cos x)}{dx} = -\\sin x.\n\\]",
+        "typst": "Usa la definición de derivada y la identidad\n\n$ cos(x + h) = cos x cos h - sin x sin h $\n\npara demostrar que\n\n$ (dif)/(dif x) cos x = -sin x. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.5, ejercicio 208",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-5-derivatives-of-trigonometric-functions"
+    },
+    {
+      "number": 3,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite por definición épsilon-delta",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar que\n\\[\n\\lim_{x \\to 3} \\frac{x^2 - 9}{x - 3} = 6.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar que\n\n$ lim_(x -> 3) (x^2 - 9)/(x - 3) = 6. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 189",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 4,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite por definición épsilon-delta",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar que\n\\[\n\\lim_{x \\to 2} \\frac{2x^2 - 3x - 2}{x - 2} = 5.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar que\n\n$ lim_(x -> 2) (2x^2 - 3x - 2)/(x - 2) = 5. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 190",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 5,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite por definición épsilon-delta",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar que\n\\[\n\\lim_{x \\to 0} x^4 = 0.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar que\n\n$ lim_(x -> 0) x^4 = 0. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 191",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 6,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite lateral por definición",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar el siguiente límite lateral:\n\\[\n\\lim_{x \\to 5^-} \\sqrt{5-x} = 0.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar el siguiente límite lateral:\n\n$ lim_(x -> 5^-) sqrt(5 - x) = 0. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 193",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 7,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite lateral por definición",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar que\n\\[\n\\lim_{x \\to 1^-} f(x) = 3,\n\\]\ndonde\n\\[\nf(x) = \\begin{cases}\n5x - 2, & \\text{si } x < 1,\\\\\n7x - 1, & \\text{si } x \\ge 1.\n\\end{cases}\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar que\n\n$ lim_(x -> 1^-) f(x) = 3, $\n\ndonde\n\n$ f(x) = cases(\n  5x - 2 & \"si\" x < 1,\n  7x - 1 & \"si\" x >= 1.\n) $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 195",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 8,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite infinito por definición",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar el siguiente límite infinito:\n\\[\n\\lim_{x \\to 0} \\frac{1}{x^2} = \\infty.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar el siguiente límite infinito:\n\n$ lim_(x -> 0) 1/(x^2) = infinity. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 196",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 9,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Límite inexistente por definición",
+      "statement": {
+        "latex": "Usa la definición precisa de límite para demostrar que el siguiente límite no existe:\n\\[\n\\lim_{x \\to 1} \\frac{|x-1|}{x-1}.\n\\]",
+        "typst": "Usa la definición precisa de límite para demostrar que el siguiente límite no existe:\n\n$ lim_(x -> 1) abs(x - 1)/(x - 1). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 200",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 10,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Ley de la suma de límites por definición",
+      "statement": {
+        "latex": "Supón que \\(\\lim_{x\\to a} f(x)=L\\) y \\(\\lim_{x\\to a} g(x)=M\\) existen. Usa la definición precisa de límites para demostrar la siguiente ley de límites:\n\\[\n\\lim_{x \\to a} (f(x)+g(x)) = L+M.\n\\]",
+        "typst": "Supón que $lim_(x -> a) f(x) = L$ y $lim_(x -> a) g(x) = M$ existen. Usa la definición precisa de límites para demostrar la siguiente ley de límites:\n\n$ lim_(x -> a) (f(x) + g(x)) = L + M. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.5, ejercicio 205",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-5-the-precise-definition-of-a-limit"
+    },
+    {
+      "number": 11,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Derivada de cotangente con regla del cociente",
+      "statement": {
+        "latex": "Usa la regla del cociente para deducir la ecuación:\n\\[\n\\frac{d}{dx}(\\cot x) = -\\csc^2 x.\n\\]",
+        "typst": "Usa la regla del cociente para deducir la ecuación:\n\n$ (dif)/(dif x) (cot x) = -csc^2 x. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.5, ejercicio 205",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-5-derivatives-of-trigonometric-functions"
+    },
+    {
+      "number": 12,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Derivada de secante con regla del cociente",
+      "statement": {
+        "latex": "Usa la regla del cociente para deducir la ecuación:\n\\[\n\\frac{d}{dx}(\\sec x) = \\sec x\\tan x.\n\\]",
+        "typst": "Usa la regla del cociente para deducir la ecuación:\n\n$ (dif)/(dif x) (sec x) = sec x tan x. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.5, ejercicio 206",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-5-derivatives-of-trigonometric-functions"
+    },
+    {
+      "number": 13,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Límites por factorización",
+      "statement": {
+        "latex": "Usa sustitución directa para mostrar que el límite conduce a la forma indeterminada \\(0/0\\). Después, evalúa el límite:\n\\[\n\\lim_{x \\to 4} \\frac{x^2 - 16}{x - 4}.\n\\]",
+        "typst": "Usa sustitución directa para mostrar que el límite conduce a la forma indeterminada $0/0$. Después, evalúa el límite:\n\n$ lim_(x -> 4) (x^2 - 16)/(x - 4). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.3, ejercicio 93",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-3-the-limit-laws"
+    },
+    {
+      "number": 14,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Optimización: cilindro cerrado",
+      "statement": {
+        "latex": "Dibuja el problema de optimización y resuélvelo: encuentra las dimensiones del cilindro cerrado de volumen \\(V = 16\\pi\\) que tiene la menor área superficial.",
+        "typst": "Dibuja el problema de optimización y resuélvelo: encuentra las dimensiones del cilindro cerrado de volumen $V = 16 pi$ que tiene la menor área superficial."
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§4.7, ejercicio 345",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/4-7-applied-optimization-problems"
+    },
+    {
+      "number": 15,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Límites por conjugado",
+      "statement": {
+        "latex": "Usa sustitución directa para mostrar que el límite conduce a la forma indeterminada \\(0/0\\). Después, evalúa el límite:\n\\[\n\\lim_{t \\to 9} \\frac{t-9}{\\sqrt{t}-3}.\n\\]",
+        "typst": "Usa sustitución directa para mostrar que el límite conduce a la forma indeterminada $0/0$. Después, evalúa el límite:\n\n$ lim_(t -> 9) (t - 9)/(sqrt(t) - 3). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.3, ejercicio 97",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-3-the-limit-laws"
+    },
+    {
+      "number": 16,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Límites por factorización",
+      "statement": {
+        "latex": "Usa sustitución directa para mostrar que el límite conduce a la forma indeterminada \\(0/0\\). Después, evalúa el límite:\n\\[\n\\lim_{x \\to 1/2} \\frac{2x^2 + 3x - 2}{2x - 1}.\n\\]",
+        "typst": "Usa sustitución directa para mostrar que el límite conduce a la forma indeterminada $0/0$. Después, evalúa el límite:\n\n$ lim_(x -> 1/2) (2x^2 + 3x - 2)/(2x - 1). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§2.3, ejercicio 101",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/2-3-the-limit-laws"
+    },
+    {
+      "number": 17,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Derivada con regla del cociente",
+      "statement": {
+        "latex": "Encuentra \\(f\\'(x)\\) para la función:\n\\[\nf(x) = \\frac{x+9}{x^2 - 7x + 1}.\n\\]",
+        "typst": "Encuentra $f'(x)$ para la función:\n\n$ f(x) = (x + 9)/(x^2 - 7x + 1). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.3, ejercicio 117",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-3-differentiation-rules"
+    },
+    {
+      "number": 18,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Derivada de función trigonométrica",
+      "statement": {
+        "latex": "Encuentra \\(\\frac{dy}{dx}\\) para la función:\n\\[\ny = \\frac{\\sec x}{x}.\n\\]",
+        "typst": "Encuentra $(dif y)/(dif x)$ para la función:\n\n$ y = sec(x)/x. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.5, ejercicio 179",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-5-derivatives-of-trigonometric-functions"
+    },
+    {
+      "number": 19,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Regla de la cadena",
+      "statement": {
+        "latex": "Encuentra \\(\\frac{dy}{dx}\\) para la función:\n\\[\ny = \\sqrt{6 + \\sec(\\pi x^2)}.\n\\]",
+        "typst": "Encuentra $(dif y)/(dif x)$ para la función:\n\n$ y = sqrt(6 + sec(pi x^2)). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.6, ejercicio 236",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-6-the-chain-rule"
+    },
+    {
+      "number": 20,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Diferenciación implícita",
+      "statement": {
+        "latex": "Usa diferenciación implícita para encontrar \\(\\frac{dy}{dx}\\):\n\\[\ny\\sin(xy) = y^2 - 2.\n\\]",
+        "typst": "Usa diferenciación implícita para encontrar $(dif y)/(dif x)$:\n\n$ y sin(x y) = y^2 - 2. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.8, ejercicio 307",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-8-implicit-differentiation"
+    },
+    {
+      "number": 21,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Derivada de logaritmo",
+      "statement": {
+        "latex": "Encuentra \\(f\\'(x)\\) para la función:\n\\[\nf(x) = x^2\\ln(9x).\n\\]",
+        "typst": "Encuentra $f'(x)$ para la función:\n\n$ f(x) = x^2 ln(9x). $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§3.9, ejercicio 342",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/3-9-derivatives-of-exponential-and-logarithmic-functions"
+    },
+    {
+      "number": 22,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Razones relacionadas: cono de grava",
+      "statement": {
+        "latex": "Se descarga grava de un camión y cae formando un montículo con forma de cono a razón de \\(10\\) pies cúbicos por minuto. El radio de la base del cono es tres veces su altura. Encuentra la razón a la que cambia la altura de la grava cuando el montículo tiene \\(5\\) pies de altura.",
+        "typst": "Se descarga grava de un camión y cae formando un montículo con forma de cono a razón de $10$ pies cúbicos por minuto. El radio de la base del cono es tres veces su altura. Encuentra la razón a la que cambia la altura de la grava cuando el montículo tiene $5$ pies de altura."
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§4.1, ejercicio 35",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/4-1-related-rates"
+    },
+    {
+      "number": 23,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Máximos y mínimos locales y absolutos",
+      "statement": {
+        "latex": "Encuentra los mínimos y máximos locales y absolutos de la función:\n\\[\ny = x^2 + 4x + 5.\n\\]",
+        "typst": "Encuentra los mínimos y máximos locales y absolutos de la función:\n\n$ y = x^2 + 4x + 5. $"
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§4.3, ejercicio 129",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/4-3-maxima-and-minima"
+    },
+    {
+      "number": 24,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Optimización: caja con base cuadrada",
+      "statement": {
+        "latex": "Estás construyendo una caja para que duerma tu gato. El material afelpado para la base cuadrada de la caja cuesta \\(5\\) dólares por pie cuadrado y el material para los lados cuesta \\(2\\) dólares por pie cuadrado. Necesitas una caja con volumen de \\(4\\) pies cúbicos. Encuentra las dimensiones de la caja que minimizan el costo. Usa \\(x\\) para representar la longitud del lado de la base.",
+        "typst": "Estás construyendo una caja para que duerma tu gato. El material afelpado para la base cuadrada de la caja cuesta $5$ dólares por pie cuadrado y el material para los lados cuesta $2$ dólares por pie cuadrado. Necesitas una caja con volumen de $4$ pies cúbicos. Encuentra las dimensiones de la caja que minimizan el costo. Usa $x$ para representar la longitud del lado de la base."
+      },
+      "sourceId": "calculus-volume-1",
+      "locator": "§4.7, ejercicio 353",
+      "url": "https://openstax.org/books/calculus-volume-1/pages/4-7-applied-optimization-problems"
+    }
+  ]
+}

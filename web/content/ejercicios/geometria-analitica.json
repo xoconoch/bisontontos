@@ -1,0 +1,316 @@
+{
+  "exercises": [
+    {
+      "number": 1,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Diagonales de un cuadrado",
+      "statement": {
+        "latex": "Demuestra analíticamente que las diagonales de un cuadrado son iguales.",
+        "typst": "Demuestra analíticamente que las diagonales de un cuadrado son iguales."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 16, ejercicio 14(a)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 2,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Puntos medios de un cuadrilátero",
+      "statement": {
+        "latex": "Demuestra analíticamente que los segmentos que unen los puntos medios de los lados de cualquier cuadrilátero forman un paralelogramo.",
+        "typst": "Demuestra analíticamente que los segmentos que unen los puntos medios de los lados de cualquier cuadrilátero forman un paralelogramo."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 20, ejercicio 13(c)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 3,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Segmento medio de un triángulo",
+      "statement": {
+        "latex": "Demuestra analíticamente que el segmento que une los puntos medios de dos lados de un triángulo mide la mitad del tercer lado.",
+        "typst": "Demuestra analíticamente que el segmento que une los puntos medios de dos lados de un triángulo mide la mitad del tercer lado."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 16, ejercicio 14(c)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 4,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Mediana de un trapecio",
+      "statement": {
+        "latex": "Demuestra analíticamente que la mediana de un trapecio (el segmento que une los puntos medios de sus lados no paralelos) es igual a la mitad de la suma de las longitudes de sus bases.",
+        "typst": "Demuestra analíticamente que la mediana de un trapecio (el segmento que une los puntos medios de sus lados no paralelos) es igual a la mitad de la suma de las longitudes de sus bases."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 16, ejercicio 14(d)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 5,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Teorema de Apolonio",
+      "statement": {
+        "latex": "Demuestra analíticamente que, en todo triángulo, la suma de los cuadrados de dos lados es igual al doble del cuadrado de la mitad del tercer lado, más el doble del cuadrado de la mediana trazada sobre ese lado.",
+        "typst": "Demuestra analíticamente que, en todo triángulo, la suma de los cuadrados de dos lados es igual al doble del cuadrado de la mitad del tercer lado, más el doble del cuadrado de la mediana trazada sobre ese lado."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 16, ejercicio 15(b)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 6,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Ley del paralelogramo",
+      "statement": {
+        "latex": "Demuestra analíticamente que la suma de los cuadrados de los cuatro lados de un paralelogramo es igual a la suma de los cuadrados de sus diagonales.",
+        "typst": "Demuestra analíticamente que la suma de los cuadrados de los cuatro lados de un paralelogramo es igual a la suma de los cuadrados de sus diagonales."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 16, ejercicio 16(a)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 7,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Identidad del cuadrilátero",
+      "statement": {
+        "latex": "Demuestra analíticamente que la suma de los cuadrados de los cuatro lados de cualquier cuadrilátero es igual a la suma de los cuadrados de sus diagonales, más cuatro veces el cuadrado del segmento que une los puntos medios de las diagonales.",
+        "typst": "Demuestra analíticamente que la suma de los cuadrados de los cuatro lados de cualquier cuadrilátero es igual a la suma de los cuadrados de sus diagonales, más cuatro veces el cuadrado del segmento que une los puntos medios de las diagonales."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 16, ejercicio 16(b)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 8,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Triángulo rectángulo por pendientes",
+      "statement": {
+        "latex": "Demuestra mediante pendientes que los puntos \\((5,0)\\), \\((8,4)\\) y \\((1,3)\\) son los vértices de un triángulo rectángulo y calcula sus ángulos.",
+        "typst": "Demuestra mediante pendientes que los puntos $(5, 0)$, $(8, 4)$ y $(1, 3)$ son los vértices de un triángulo rectángulo y calcula sus ángulos."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 20, ejercicio 9(a)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 9,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Paralelogramo por pendientes",
+      "statement": {
+        "latex": "Demuestra mediante pendientes que los puntos \\((-1,-2)\\), \\((0,1)\\), \\((3,4)\\) y \\((2,1)\\) son los vértices de un paralelogramo y calcula sus ángulos.",
+        "typst": "Demuestra mediante pendientes que los puntos $(-1, -2)$, $(0, 1)$, $(3, 4)$ y $(2, 1)$ son los vértices de un paralelogramo y calcula sus ángulos."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 20, ejercicio 10(a)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 10,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Cuadrado a partir de sus vértices",
+      "statement": {
+        "latex": "Demuestra que los puntos \\((0,-2)\\), \\((4,2)\\), \\((0,6)\\) y \\((-4,2)\\) son los vértices de un cuadrado.",
+        "typst": "Demuestra que los puntos $(0, -2)$, $(4, 2)$, $(0, 6)$ y $(-4, 2)$ son los vértices de un cuadrado."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 20, ejercicio 11",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 11,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Diagonales perpendiculares de un cuadrado",
+      "statement": {
+        "latex": "Demuestra analíticamente que las diagonales de cualquier cuadrado son perpendiculares.",
+        "typst": "Demuestra analíticamente que las diagonales de cualquier cuadrado son perpendiculares."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 20, ejercicio 13(a)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 12,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Rombo de puntos medios de un rectángulo",
+      "statement": {
+        "latex": "Demuestra analíticamente que los segmentos que unen los puntos medios de los lados de un rectángulo forman un rombo.",
+        "typst": "Demuestra analíticamente que los segmentos que unen los puntos medios de los lados de un rectángulo forman un rombo."
+      },
+      "sourceId": "wilson-tracey-analytic-geometry",
+      "locator": "p. 20, ejercicio 13(d)",
+      "url": "https://archive.org/details/analyticgeometry00wilsrich"
+    },
+    {
+      "number": 13,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Distancia entre dos puntos",
+      "statement": {
+        "latex": "Calcula la distancia entre los puntos \\((-4,1)\\) y \\((3,-4)\\). Simplifica tu respuesta y, si es irracional, escríbela en la forma radical más simple.",
+        "typst": "Calcula la distancia entre los puntos $(-4, 1)$ y $(3, -4)$. Simplifica tu respuesta y, si es irracional, escríbela en la forma radical más simple."
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§2.1, ejercicio 17",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/2-1-the-rectangular-coordinate-systems-and-graphs"
+    },
+    {
+      "number": 14,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Elipse: forma estándar y elementos",
+      "statement": {
+        "latex": "Escribe la ecuación de la elipse en forma estándar e identifica los extremos de sus ejes mayor y menor, así como sus focos:\n\\[\n4x^2 - 8x + 9y^2 - 72y + 112 = 0.\n\\]",
+        "typst": "Escribe la ecuación de la elipse en forma estándar e identifica los extremos de sus ejes mayor y menor, así como sus focos:\n\n$ 4x^2 - 8x + 9y^2 - 72y + 112 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.1, ejercicio 19",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-1-the-ellipse"
+    },
+    {
+      "number": 15,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Elipse: elementos",
+      "statement": {
+        "latex": "Escribe la ecuación de la elipse en forma estándar e identifica los extremos de sus ejes mayor y menor, así como sus focos:\n\\[\n\\frac{(x-2)^2}{49} + \\frac{(y-4)^2}{25} = 1.\n\\]",
+        "typst": "Escribe la ecuación de la elipse en forma estándar e identifica los extremos de sus ejes mayor y menor, así como sus focos:\n\n$ ((x - 2)^2)/49 + ((y - 4)^2)/25 = 1. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.1, ejercicio 15",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-1-the-ellipse"
+    },
+    {
+      "number": 16,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Elipse: completar cuadrados",
+      "statement": {
+        "latex": "Escribe la ecuación de la elipse en forma estándar e identifica los extremos de sus ejes mayor y menor, así como sus focos:\n\\[\n4x^2 + 40x + 25y^2 - 100y + 100 = 0.\n\\]",
+        "typst": "Escribe la ecuación de la elipse en forma estándar e identifica los extremos de sus ejes mayor y menor, así como sus focos:\n\n$ 4x^2 + 40x + 25y^2 - 100y + 100 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.1, ejercicio 23",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-1-the-ellipse"
+    },
+    {
+      "number": 17,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Hipérbola: forma estándar y asíntotas",
+      "statement": {
+        "latex": "Escribe la ecuación de la hipérbola en forma estándar si aún no lo está, identifica sus vértices y focos, y escribe las ecuaciones de sus asíntotas:\n\\[\n4x^2 - 8x - 9y^2 - 72y + 112 = 0.\n\\]",
+        "typst": "Escribe la ecuación de la hipérbola en forma estándar si aún no lo está, identifica sus vértices y focos, y escribe las ecuaciones de sus asíntotas:\n\n$ 4x^2 - 8x - 9y^2 - 72y + 112 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.2, ejercicio 18",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-2-the-hyperbola"
+    },
+    {
+      "number": 18,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Hipérbola: asíntotas",
+      "statement": {
+        "latex": "Encuentra las ecuaciones de las asíntotas de la hipérbola:\n\\[\n9x^2 - 18x - 16y^2 + 32y - 151 = 0.\n\\]",
+        "typst": "Encuentra las ecuaciones de las asíntotas de la hipérbola:\n\n$ 9x^2 - 18x - 16y^2 + 32y - 151 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.2, ejercicio 29",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-2-the-hyperbola"
+    },
+    {
+      "number": 19,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Parábola: vértice, foco y directriz",
+      "statement": {
+        "latex": "Reescribe la ecuación en forma estándar y determina el vértice \\(V\\), el foco \\(F\\) y la directriz \\(d\\) de la parábola:\n\\[\ny^2 - 6y + 12x - 3 = 0.\n\\]",
+        "typst": "Reescribe la ecuación en forma estándar y determina el vértice $V$, el foco $F$ y la directriz $d$ de la parábola:\n\n$ y^2 - 6y + 12x - 3 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.3, ejercicio 28",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-3-the-parabola"
+    },
+    {
+      "number": 20,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Parábola: plato satelital",
+      "statement": {
+        "latex": "Un plato satelital tiene forma de paraboloide de revolución; es decir, puede formarse al girar una parábola alrededor de su eje de simetría. El receptor debe colocarse en el foco. Si el plato mide 12 pies de ancho en su abertura y 4 pies de profundidad en el centro, ¿dónde debe colocarse el receptor?",
+        "typst": "Un plato satelital tiene forma de paraboloide de revolución; es decir, puede formarse al girar una parábola alrededor de su eje de simetría. El receptor debe colocarse en el foco. Si el plato mide 12 pies de ancho en su abertura y 4 pies de profundidad en el centro, ¿dónde debe colocarse el receptor?"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.3, ejercicio 63",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-3-the-parabola"
+    },
+    {
+      "number": 21,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Clasificación de cónicas",
+      "statement": {
+        "latex": "Determina qué sección cónica representa la ecuación:\n\\[\n4x^2 + 9xy + 4y^2 - 36y - 125 = 0.\n\\]",
+        "typst": "Determina qué sección cónica representa la ecuación:\n\n$ 4x^2 + 9x y + 4y^2 - 36y - 125 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.4, ejercicio 12",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-4-rotation-of-axes"
+    },
+    {
+      "number": 22,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Rotación de ejes",
+      "statement": {
+        "latex": "Encuentra una nueva representación de la ecuación después de girar los ejes un ángulo \\(\\theta = 45^\\circ\\):\n\\[\n3x^2 + xy + 3y^2 - 5 = 0.\n\\]",
+        "typst": "Encuentra una nueva representación de la ecuación después de girar los ejes un ángulo $theta = 45 degree$:\n\n$ 3x^2 + x y + 3y^2 - 5 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.4, ejercicio 18",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-4-rotation-of-axes"
+    },
+    {
+      "number": 23,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Ángulo de rotación",
+      "statement": {
+        "latex": "Determina el ángulo de rotación necesario para eliminar el término \\(xy\\). Después, grafica el nuevo conjunto de ejes:\n\\[\n6x^2 - 5xy + 6y^2 + 20x - y = 0.\n\\]",
+        "typst": "Determina el ángulo de rotación necesario para eliminar el término $x y$. Después, grafica el nuevo conjunto de ejes:\n\n$ 6x^2 - 5x y + 6y^2 + 20x - y = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.4, ejercicio 51",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-4-rotation-of-axes"
+    },
+    {
+      "number": 24,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Clasificación con parámetro",
+      "statement": {
+        "latex": "Determina el valor de \\(k\\) para que la gráfica de la ecuación sea una elipse:\n\\[\n2x^2 + kxy + 12y^2 + 10x - 16y + 28 = 0.\n\\]",
+        "typst": "Determina el valor de $k$ para que la gráfica de la ecuación sea una elipse:\n\n$ 2x^2 + k x y + 12y^2 + 10x - 16y + 28 = 0. $"
+      },
+      "sourceId": "precalculus-2e",
+      "locator": "§10.4, ejercicio 57",
+      "url": "https://openstax.org/books/precalculus-2e/pages/10-4-rotation-of-axes"
+    }
+  ]
+}

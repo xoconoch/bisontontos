@@ -8,6 +8,7 @@
   const tabs = [
     { href: '/', label: 'Inicio', icon: 'home', match: (path) => path === '/' },
     { href: '/aulas', label: 'Aulas', icon: 'aulas', match: (path) => path.startsWith('/aulas') },
+    { href: '/ejercicios', label: 'Ejercicios', icon: 'ejercicios', match: (path) => path.startsWith('/ejercicios') },
     { href: '/contacto', label: 'Contacto', icon: 'mail', match: (path) => path.startsWith('/contacto') }
   ];
 
@@ -56,7 +57,7 @@
       bottom: 0;
       z-index: 50;
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       align-items: stretch;
       height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
       padding: 4px 8px env(safe-area-inset-bottom, 0px);

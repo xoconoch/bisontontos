@@ -90,6 +90,12 @@
   {:else if name === 'link'}
     <path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.2 1.2" />
     <path d="M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.2-1.2" />
+  {:else if name === 'ejercicios'}
+    <rect x="5" y="3.5" width="14" height="17" rx="2" />
+    <path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4" />
+  {:else if name === 'copy'}
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
   {:else}
     <circle cx="12" cy="12" r="9" />
   {/if}

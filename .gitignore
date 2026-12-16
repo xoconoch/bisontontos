@@ -8,3 +8,5 @@ web/node_modules/
 web/.svelte-kit/
 web/build/*
 !web/build/.keep
+web/static/ejercicios/data/
+web/static/katex/

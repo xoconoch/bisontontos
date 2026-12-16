@@ -1,0 +1,316 @@
+{
+  "exercises": [
+    {
+      "number": 1,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Inducción: suma de cuadrados",
+      "statement": {
+        "latex": "Demuestra que\n\\[\n\\sum_{j=1}^{n} j^2 = \\frac{n(n+1)(2n+1)}{6}.\n\\]",
+        "typst": "Demuestra que\n\n$ sum_(j=1)^n j^2 = (n(n+1)(2n+1)) / 6. $"
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 2, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 2,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Identidades trigonométricas",
+      "statement": {
+        "latex": "Demuestra o refuta la identidad:\n\\[\n\\frac{1}{1+\\cos x} - \\frac{1}{1-\\cos(-x)} = -2\\cot x\\csc x.\n\\]",
+        "typst": "Demuestra o refuta la identidad:\n\n$ 1 / (1 + cos x) - 1 / (1 - cos(-x)) = -2 cot x csc x. $"
+      },
+      "sourceId": "algebra-and-trigonometry-2e",
+      "locator": "§9.1, ejercicio 34",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/9-1-verifying-trigonometric-identities-and-using-trigonometric-identities-to-simplify-trigonometric-expressions"
+    },
+    {
+      "number": 3,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Inducción: desigualdad con 3^n",
+      "statement": {
+        "latex": "Demuestra, usando inducción matemática, que \\(n < 3^n\\) para todo entero positivo \\(n\\).",
+        "typst": "Demuestra, usando inducción matemática, que $n < 3^n$ para todo entero positivo $n$."
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 1, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 4,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Inducción: suma alternada de cuadrados",
+      "statement": {
+        "latex": "Usa inducción matemática para demostrar que\n\\[\n\\sum_{j=1}^{n} (-1)^{j-1} j^2 = (-1)^{n-1}\\frac{n(n+1)}{2}.\n\\]",
+        "typst": "Usa inducción matemática para demostrar que\n\n$ sum_(j=1)^n (-1)^(j-1) j^2 = (-1)^(n-1) (n(n+1))/2. $"
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 3, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 5,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Inducción: suma de cubos",
+      "statement": {
+        "latex": "Usa inducción matemática para demostrar que\n\\[\n\\sum_{j=1}^{n} j^3 = \\left[\\frac{n(n+1)}{2}\\right]^2\n\\]\npara todo entero positivo \\(n\\).",
+        "typst": "Usa inducción matemática para demostrar que\n\n$ sum_(j=1)^n j^3 = ((n(n+1))/2)^2 $\n\npara todo entero positivo $n$."
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 4, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 6,
+      "type": "demostraciones",
+      "level": 1,
+      "topic": "Inducción: suma de impares",
+      "statement": {
+        "latex": "Usa inducción matemática para demostrar que\n\\[\n\\sum_{j=1}^{n} (2j-1) = n^2.\n\\]",
+        "typst": "Usa inducción matemática para demostrar que\n\n$ sum_(j=1)^n (2j - 1) = n^2. $"
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 5, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 7,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Inducción: factorial y potencia",
+      "statement": {
+        "latex": "Usa inducción matemática para demostrar que \\(2^n < n!\\) para \\(n \\ge 4\\).",
+        "typst": "Usa inducción matemática para demostrar que $2^n < n!$ para $n >= 4$."
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 6, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 8,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Inducción: cuadrado y factorial",
+      "statement": {
+        "latex": "Usa inducción matemática para demostrar que \\(n^2 < n!\\) para \\(n \\ge 4\\).",
+        "typst": "Usa inducción matemática para demostrar que $n^2 < n!$ para $n >= 4$."
+      },
+      "sourceId": "raji-number-theory",
+      "locator": "§1.2, ejercicio 7, p. 14",
+      "url": "https://resources.saylor.org/wwwresources/archived/site/wp-content/uploads/2014/05/An-Introductory-Course-in-Elementary-Number-Theory.pdf"
+    },
+    {
+      "number": 9,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Identidad trigonométrica con seno y coseno",
+      "statement": {
+        "latex": "Demuestra o refuta la identidad:\n\\[\n\\frac{1+\\sin x}{\\cos x} = \\frac{\\cos x}{1+\\sin(-x)}.\n\\]",
+        "typst": "Demuestra o refuta la identidad:\n\n$ (1 + sin x)/(cos x) = (cos x)/(1 + sin(-x)). $"
+      },
+      "sourceId": "algebra-and-trigonometry-2e",
+      "locator": "§9.1, ejercicio 39",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/9-1-verifying-trigonometric-identities-and-using-trigonometric-identities-to-simplify-trigonometric-expressions"
+    },
+    {
+      "number": 10,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Identidad de la tangente de una suma",
+      "statement": {
+        "latex": "Demuestra la identidad:\n\\[\n\\tan\\left(x+\\frac{\\pi}{4}\\right) = \\frac{\\tan x + 1}{1 - \\tan x}.\n\\]",
+        "typst": "Demuestra la identidad:\n\n$ tan(x + pi/4) = (tan x + 1)/(1 - tan x). $"
+      },
+      "sourceId": "algebra-and-trigonometry-2e",
+      "locator": "§9.2, ejercicio 47",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/9-2-sum-and-difference-identities"
+    },
+    {
+      "number": 11,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Identidad del coseno de una suma",
+      "statement": {
+        "latex": "Demuestra la identidad:\n\\[\n\\frac{\\cos(a+b)}{\\cos a\\cos b} = 1 - \\tan a\\tan b.\n\\]",
+        "typst": "Demuestra la identidad:\n\n$ (cos(a + b))/((cos a)(cos b)) = 1 - (tan a)(tan b). $"
+      },
+      "sourceId": "algebra-and-trigonometry-2e",
+      "locator": "§9.2, ejercicio 49",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/9-2-sum-and-difference-identities"
+    },
+    {
+      "number": 12,
+      "type": "demostraciones",
+      "level": 2,
+      "topic": "Producto de cosenos de suma y diferencia",
+      "statement": {
+        "latex": "Demuestra la identidad:\n\\[\n\\cos(x+y)\\cos(x-y) = \\cos^2 x - \\sin^2 y.\n\\]",
+        "typst": "Demuestra la identidad:\n\n$ cos(x + y) cos(x - y) = (cos x)^2 - (sin y)^2. $"
+      },
+      "sourceId": "algebra-and-trigonometry-2e",
+      "locator": "§9.2, ejercicio 50",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/9-2-sum-and-difference-identities"
+    },
+    {
+      "number": 13,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Ecuaciones cuadráticas: factorización",
+      "statement": {
+        "latex": "Resuelve la ecuación cuadrática por factorización:\n\\[\n2x^2 + 9x - 5 = 0.\n\\]",
+        "typst": "Resuelve la ecuación cuadrática por factorización:\n\n$ 2x^2 + 9x - 5 = 0. $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§2.5, ejercicio 8",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/2-5-quadratic-equations"
+    },
+    {
+      "number": 14,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Sistemas de ecuaciones no lineales",
+      "statement": {
+        "latex": "Encuentra las soluciones del sistema de ecuaciones no lineales:\n\\[\n\\begin{cases}\nx^2 - xy + y^2 - 2 = 0,\\\\\nx + 3y = 4.\n\\end{cases}\n\\]",
+        "typst": "Encuentra las soluciones del sistema de ecuaciones no lineales:\n\n$ cases(\n  x^2 - x y + y^2 - 2 = 0,\n  x + 3y = 4.\n) $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§7.3, ejercicio 50",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/7-3-systems-of-nonlinear-equations-and-inequalities-two-variables"
+    },
+    {
+      "number": 15,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Números complejos: división",
+      "statement": {
+        "latex": "Realiza la operación indicada y expresa el resultado como un número complejo simplificado:\n\\[\n\\frac{2-3i}{4+3i}.\n\\]",
+        "typst": "Realiza la operación indicada y expresa el resultado como un número complejo simplificado:\n\n$ (2 - 3i)/(4 + 3i). $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§2.4, ejercicio 32",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/2-4-complex-numbers"
+    },
+    {
+      "number": 16,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Números complejos: potencias de i",
+      "statement": {
+        "latex": "Evalúa la expresión y escribe el resultado como un número complejo simplificado:\n\\[\n\\frac{1}{i^{11}} - \\frac{1}{i^{21}}.\n\\]",
+        "typst": "Evalúa la expresión y escribe el resultado como un número complejo simplificado:\n\n$ 1/(i^11) - 1/(i^21). $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§2.4, ejercicio 48",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/2-4-complex-numbers"
+    },
+    {
+      "number": 17,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Ecuaciones radicales",
+      "statement": {
+        "latex": "Resuelve la ecuación radical. Asegúrate de comprobar todas las soluciones para eliminar las soluciones extrañas:\n\\[\n\\sqrt{2x+3} - \\sqrt{x+2} = 2.\n\\]",
+        "typst": "Resuelve la ecuación radical. Asegúrate de comprobar todas las soluciones para eliminar las soluciones extrañas:\n\n$ sqrt(2x + 3) - sqrt(x + 2) = 2. $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§2.6, ejercicio 26",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/2-6-other-types-of-equations"
+    },
+    {
+      "number": 18,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Ecuaciones con exponentes negativos",
+      "statement": {
+        "latex": "Resuelve para la variable desconocida:\n\\[\nx^{-2} - x^{-1} - 12 = 0.\n\\]",
+        "typst": "Resuelve para la variable desconocida:\n\n$ x^(-2) - x^(-1) - 12 = 0. $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§2.6, ejercicio 42",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/2-6-other-types-of-equations"
+    },
+    {
+      "number": 19,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Sucesión aritmética: término dado",
+      "statement": {
+        "latex": "Para una sucesión aritmética se tiene que \\(a_3 = -17.1\\) y \\(a_{10} = -15.7\\). Encuentra \\(a_{21}\\).",
+        "typst": "Para una sucesión aritmética se tiene que $a_3 = -17.1$ y $a_(10) = -15.7$. Encuentra $a_(21)$."
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§9.2, ejercicio 25",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/9-2-arithmetic-sequences"
+    },
+    {
+      "number": 20,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Serie geométrica infinita",
+      "statement": {
+        "latex": "Encuentra la suma de la serie geométrica infinita:\n\\[\n\\sum_{k=1}^{\\infty} 3\\left(\\frac{1}{4}\\right)^{k-1}.\n\\]",
+        "typst": "Encuentra la suma de la serie geométrica infinita:\n\n$ sum_(k=1)^infinity 3 (1/4)^(k-1). $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§9.4, ejercicio 44",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/9-4-series-and-their-notations"
+    },
+    {
+      "number": 21,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Sistema lineal de 3 × 3",
+      "statement": {
+        "latex": "Resuelve el sistema de ecuaciones por eliminación:\n\\[\n\\begin{cases}\n4x - 3y + 5z = 31,\\\\\n-x + 2y + 4z = 20,\\\\\nx + 5y - 2z = -29.\n\\end{cases}\n\\]",
+        "typst": "Resuelve el sistema de ecuaciones por eliminación:\n\n$ cases(\n  4x - 3y + 5z = 31,\n  -x + 2y + 4z = 20,\n  x + 5y - 2z = -29.\n) $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§7.2, ejercicio 14",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/7-2-systems-of-linear-equations-three-variables"
+    },
+    {
+      "number": 22,
+      "type": "macheteo",
+      "level": 1,
+      "topic": "Teorema del binomio: expansión",
+      "statement": {
+        "latex": "Usa el teorema del binomio para expandir el binomio:\n\\[\n(4x+2y)^5.\n\\]",
+        "typst": "Usa el teorema del binomio para expandir el binomio:\n\n$ (4x + 2y)^5. $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§9.6, ejercicio 17",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/9-6-binomial-theorem"
+    },
+    {
+      "number": 23,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Teorema del binomio: término indicado",
+      "statement": {
+        "latex": "Encuentra el noveno término de la expansión binomial sin desarrollar completamente el binomio:\n\\[\n(a - 3b^2)^{11}.\n\\]",
+        "typst": "Encuentra el noveno término de la expansión binomial sin desarrollar completamente el binomio:\n\n$ (a - 3b^2)^11. $"
+      },
+      "sourceId": "college-algebra-2e",
+      "locator": "§9.6, ejercicio 37",
+      "url": "https://openstax.org/books/college-algebra-2e/pages/9-6-binomial-theorem"
+    },
+    {
+      "number": 24,
+      "type": "macheteo",
+      "level": 2,
+      "topic": "Ecuaciones trigonométricas",
+      "statement": {
+        "latex": "Encuentra las soluciones exactas en el intervalo \\([0, 2\\pi)\\). Busca oportunidades para usar identidades trigonométricas:\n\\[\n\\sin(2x) - \\sin x = 0.\n\\]",
+        "typst": "Encuentra las soluciones exactas en el intervalo $[0, 2pi)$. Busca oportunidades para usar identidades trigonométricas:\n\n$ sin(2x) - sin x = 0. $"
+      },
+      "sourceId": "algebra-and-trigonometry-2e",
+      "locator": "§9.5, ejercicio 52",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/9-5-solving-trigonometric-equations"
+    }
+  ]
+}
