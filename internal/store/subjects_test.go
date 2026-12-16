@@ -141,6 +141,104 @@ func TestProfessorCoursesFollowActiveSemester(t *testing.T) {
 	}
 }
 
+func TestListProfessorsSubjectSearchUsesActiveSemester(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.DB.Close()
+
+	current, err := st.CreateProfessor("Ana Actual", "", "official", "", "ana-actual", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := st.CreateProfessor("Luis Anterior", "", "official", "", "luis-anterior", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewOnly, err := st.CreateProfessor("Marta Reseña", "", "official", "", "marta-resena", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Semestre anterior: solo Luis impartió la materia.
+	seedSemester(t, st, "ene-jun-2026", "101", 1, 420, 480)
+	if err := st.AddCourse(previous.ID, Course{Subject: "Cálculo Diferencial", GroupName: "A", Semester: "ene-jun-2026"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Semestre activo: solo Ana imparte la materia.
+	seedSemester(t, st, "ago-dic-2026", "202", 2, 540, 600)
+	if err := st.AddCourse(current.ID, Course{Subject: "CALCULO DIFERENCIAL", GroupName: "B", Semester: "ago-dic-2026"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SyncOfficialSubjects(current.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Marta solo tiene una reseña asociada a la materia, sin curso vigente.
+	subjectID, err := st.ResolveSubjectID("CALCULO DIFERENCIAL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddProfessorSubjectReview(reviewOnly.ID, subjectID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, total, err := st.ListProfessors(ProfessorFilter{Query: "calculo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(got) != 1 || got[0].ID != current.ID {
+		t.Fatalf("expected only current-semester professor, total=%d got=%+v", total, got)
+	}
+
+	// Al cambiar el semestre activo, el resultado debe seguir al semestre actual.
+	if err := st.SetActiveSemester("ene-jun-2026"); err != nil {
+		t.Fatal(err)
+	}
+	got, total, err = st.ListProfessors(ProfessorFilter{Query: "calculo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(got) != 1 || got[0].ID != previous.ID {
+		t.Fatalf("expected only newly active semester professor, total=%d got=%+v", total, got)
+	}
+}
+
+func TestListProfessorsSubjectSearchMatchesCanonicalAndAlias(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.DB.Close()
+
+	cleanName := "Introducción a la Geometría Algebráica"
+	badName := "INTRODUCCIÓN A LA GEOMETRÍA ALGE"
+	target, err := st.CreateSubject(cleanName, []string{badName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof, err := st.CreateProfessor("Ana Lopez", "", "official", "", "ana-lopez", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedSemester(t, st, "ago-dic-2026", "202", 2, 540, 600)
+	if err := st.AddCourse(prof.ID, Course{Subject: badName, GroupName: "A", Semester: "ago-dic-2026"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, query := range []string{"geometria algebraica", "GEOMETRÍA ALGE", "alge"} {
+		got, total, err := st.ListProfessors(ProfessorFilter{Query: query})
+		if err != nil {
+			t.Fatalf("query %q: %v", query, err)
+		}
+		if total != 1 || len(got) != 1 || got[0].ID != prof.ID {
+			t.Fatalf("query %q: expected professor for subject %d, total=%d got=%+v", query, target.ID, total, got)
+		}
+	}
+}
+
 func TestCreateSubjectWithAliasesBackfillsFutureImports(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

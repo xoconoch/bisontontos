@@ -577,13 +577,136 @@ func foldSQL(expr string) string {
 	return "LOWER(" + expr + ")"
 }
 
+// activeSubjectProfessorIDs devuelve los IDs de profesores que imparten en el
+// semestre activo alguna materia cuya nombre canónico, alias o texto oficial
+// coincide con la búsqueda.
+func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
+	q := stripAccents(strings.ToLower(query))
+	sem, err := s.ActiveSemester()
+	if err != nil {
+		return nil, err
+	}
+	if sem == nil {
+		return nil, nil
+	}
+
+	subjectNames := map[int64]string{}
+	subjectByName := map[string]int64{}
+	rows, err := s.DB.Query(`SELECT id, name, normalized_name FROM subjects`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var name, norm string
+		if err := rows.Scan(&id, &name, &norm); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		subjectNames[id] = name
+		subjectByName[norm] = id
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	subjectByAlias := map[string]int64{}
+	aliasesBySubject := map[int64][]string{}
+	rows, err = s.DB.Query(`SELECT alias_normalized, subject_id FROM subject_aliases`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var alias string
+		var id int64
+		if err := rows.Scan(&alias, &id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		subjectByAlias[alias] = id
+		aliasesBySubject[id] = append(aliasesBySubject[id], alias)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	courseMatches := map[string]bool{}
+	matched := map[int64]bool{}
+	rows, err = s.DB.Query(`SELECT DISTINCT professor_id, subject FROM courses WHERE semester=?`, sem.Name)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var professorID int64
+		var raw string
+		if err := rows.Scan(&professorID, &raw); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		match, seen := courseMatches[raw]
+		if !seen {
+			match = strings.Contains(stripAccents(strings.ToLower(raw)), q)
+			if !match {
+				norm := NormalizeSubject(raw)
+				sid, ok := subjectByName[norm]
+				if !ok {
+					sid, ok = subjectByAlias[norm]
+				}
+				if ok {
+					match = strings.Contains(stripAccents(strings.ToLower(subjectNames[sid])), q)
+					if !match {
+						for _, alias := range aliasesBySubject[sid] {
+							if strings.Contains(stripAccents(strings.ToLower(alias)), q) {
+								match = true
+								break
+							}
+						}
+					}
+				}
+			}
+			courseMatches[raw] = match
+		}
+		if match {
+			matched[professorID] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	ids := make([]int64, 0, len(matched))
+	for id := range matched {
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	where := []string{"1=1"}
 	args := []any{}
 	if f.Query != "" {
 		like := "%" + stripAccents(strings.ToLower(f.Query)) + "%"
-		where = append(where, `(`+foldSQL("p.name")+` LIKE ? OR EXISTS (SELECT 1 FROM professor_subjects ps JOIN subjects s ON s.id=ps.subject_id WHERE ps.professor_id=p.id AND `+foldSQL("s.name")+` LIKE ?) OR EXISTS (SELECT 1 FROM courses c WHERE c.professor_id=p.id AND `+foldSQL("c.subject")+` LIKE ?) OR EXISTS (SELECT 1 FROM reviews rr WHERE rr.professor_id=p.id AND rr.status='visible' AND `+foldSQL("rr.subject")+` LIKE ?))`)
-		args = append(args, like, like, like, like)
+		conditions := []string{foldSQL("p.name") + ` LIKE ?`}
+		args = append(args, like)
+		subjectProfessorIDs, err := s.activeSubjectProfessorIDs(f.Query)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(subjectProfessorIDs) > 0 {
+			placeholders := make([]string, len(subjectProfessorIDs))
+			for i, id := range subjectProfessorIDs {
+				placeholders[i] = "?"
+				args = append(args, id)
+			}
+			conditions = append(conditions, "p.id IN ("+strings.Join(placeholders, ",")+")")
+		}
+		where = append(where, `(`+strings.Join(conditions, " OR ")+`)`)
 	}
 	if f.Verified == "verified" {
 		where = append(where, "p.verified=1")
