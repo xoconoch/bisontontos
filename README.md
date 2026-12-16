@@ -1,14 +1,17 @@
 # Bisontontos
 
-Sitio de reseñas anónimas de profesores de la FCFM de la UANL. Backend en Go con SQLite y frontend en SvelteKit (SPA estática incrustada en el binario).
+Bisontontos es un proyecto hecho por estudiantes de la FCFM de la UANL. Busca reunir en un solo lugar herramientas, recursos y espacios de apoyo para la comunidad estudiantil: por ejemplo, el directorio y las reseñas de profesores, la consulta de aulas libres, el registro de profesores que aún no están en el directorio y un formulario de contacto para correcciones o reportes. No es un sitio oficial ni intenta cubrir todo lo que necesita la facultad; es un agregado de utilidades que se mantiene con datos públicos y aportes de la comunidad.
 
-## Funciones
+Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como SPA estática incrustada en el binario.
+
+## Qué incluye
 
 - **Directorio y reseñas:** búsqueda y filtros de profesores, perfiles con materias y horarios oficiales, reseñas anónimas con calificación, dificultad, recomendación, etiquetas y comentarios.
 - **Aulas libres (`/aulas`):** consulta de aulas presenciales disponibles por día y horario según el PDF oficial de horarios, con reportes de ocupación y lectura offline de la última consulta.
+- **Agregar profesores:** formulario para registrar profesores que no aparecen en el directorio, con búsqueda previa para detectar duplicados.
 - **Importaciones:** PDF oficial de horarios desde el panel de admin (con previsualización y semestre activo) y reseñas de MisProfesores.com marcadas como importadas y con enlace a la fuente.
 - **Administración:** edición y fusión de profesores, vínculos pendientes, administración de materias, moderación de reseñas, reportes y solicitudes.
-- **Experiencia y seguridad:** PWA instalable con lectura offline, antiabuso con Turnstile opcional, límites por IP y panel `/admin` con contraseña y TOTP.
+- **Uso desde el celular:** PWA instalable con lectura offline, antiabuso con Turnstile opcional, límites por IP y panel `/admin` con contraseña y TOTP.
 
 ## Levantar con Docker
 

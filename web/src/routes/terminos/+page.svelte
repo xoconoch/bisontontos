@@ -1,7 +1,7 @@
 <svelte:head><title>Términos de uso | Bisontontos</title></svelte:head>
 
 <h1>Términos de uso</h1>
-<p>Bisontontos es un sitio independiente hecho por estudiantes para compartir experiencias sobre profesores de la FCFM de la UANL. Al usar el sitio aceptas estas reglas.</p>
+<p>Bisontontos es un sitio independiente hecho por estudiantes de la FCFM de la UANL. Reúne herramientas y espacios comunitarios, como el directorio y las reseñas de profesores y los horarios de aulas libres. Al usar el sitio aceptas estas reglas.</p>
 
 <h2>Reseñas</h2>
 <p>Las reseñas son opiniones personales de quienes las escriben. No representan la posición de Bisontontos ni de la UANL. Escribe sobre tu experiencia académica con el profesor y evita insultos, acusaciones sin fundamento, datos personales, correos, teléfonos o enlaces.</p>

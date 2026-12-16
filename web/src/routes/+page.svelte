@@ -372,7 +372,7 @@
 <svelte:head><title>Bisontontos | FCFM UANL</title></svelte:head>
 
 <PullToRefresh onRefresh={refreshFromPull}>
-  <h1 class="sr-only">Bisontontos — Recursos útiles para la FCFM UANL</h1>
+  <h1 class="sr-only">Bisontontos — Herramientas y recursos para la comunidad estudiantil de la FCFM UANL</h1>
 
   <div class="search-area">
     <form class="search-toolbar" on:submit|preventDefault={submitSearch} role="search">

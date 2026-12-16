@@ -43,7 +43,7 @@
 <svelte:head><title>Contacto y correcciónes | Bisontontos</title></svelte:head>
 
 <h1>Contacto</h1>
-<p>¿Eres profesor y quieres corregir o eliminar una reseña? ¿Encontraste un error en el directorio o quieres reportar un problema general? Escríbenos por este formulario o al correo <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>.</p>
+<p>¿Eres profesor y quieres corregir o eliminar una reseña? ¿Encontraste un error en el directorio o en las aulas libres, o quieres reportar un problema general del sitio? Escríbenos por este formulario o al correo <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>.</p>
 
 <form on:submit|preventDefault={submit} style="max-width:640px">
   <label class="field" for="name">Tu nombre</label>
