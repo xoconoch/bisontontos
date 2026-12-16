@@ -73,7 +73,6 @@
     <nav class="nav-row" aria-label="Navegación principal">
       <a class="nav-link" class:active={active('/')} href="/">Inicio</a>
       <a class="nav-link" class:active={active('/aulas')} href="/aulas">Aulas libres</a>
-      <a class="nav-link" class:active={active('/agregar')} href="/agregar">Agregar profesor</a>
       <a class="nav-link" class:active={active('/contacto')} href="/contacto">Contacto</a>
     </nav>
 

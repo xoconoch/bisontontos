@@ -3,6 +3,7 @@
   import { api, fmtAvg } from '$lib/api.js';
   import Icon from '$lib/Icon.svelte';
   import Sheet from '$lib/Sheet.svelte';
+  import AddProfessorSheet from '$lib/AddProfessorSheet.svelte';
   import PullToRefresh from '$lib/PullToRefresh.svelte';
   import { haptic, toast } from '$lib/ui.js';
   import {
@@ -50,6 +51,7 @@
   let filterOpen = false;
   let draftSort = 'reviews';
   let draftVerified = '';
+  let addOpen = false;
 
   let sentinel = null;
   let observer = null;
@@ -420,8 +422,6 @@
           <span>Filtros</span>
           {#if filterCount > 0}<span class="filter-count">{filterCount}</span>{/if}
         </button>
-
-        <a class="btn aqua add-desktop" href="/agregar">+ Agregar profesor</a>
       </div>
 
       <div class="search-meta">
@@ -520,7 +520,17 @@
       <p class="list-end">Has visto los {total} profesores.</p>
     {/if}
   {/if}
+  <div class="cta-spacer" aria-hidden="true"></div>
 </PullToRefresh>
+
+<div class="add-cta">
+  <button class="btn cta-add" type="button" on:click={() => (addOpen = true)}>
+    <Icon name="plus" size={19} strokeWidth={2.4} />
+    Agregar profesor
+  </button>
+</div>
+
+<AddProfessorSheet open={addOpen} on:close={() => (addOpen = false)} on:created={() => search(true)} />
 
 <Sheet open={filterOpen} title="Ordenar y filtrar" on:close={() => (filterOpen = false)}>
   <div class="filter-sheet">
@@ -567,7 +577,7 @@
 
   .search-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px;
     align-items: center;
   }
@@ -650,7 +660,34 @@
     line-height: 1;
   }
 
-  .add-desktop { min-height: 48px; white-space: nowrap; }
+  .add-cta {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    padding: 9px 14px;
+    background: linear-gradient(180deg, rgba(226, 169, 180, 0) 0%, rgba(216, 148, 163, 0.92) 35%, #d48d9b 100%);
+    pointer-events: none;
+  }
+
+  .cta-add {
+    pointer-events: auto;
+    width: 100%;
+    min-height: 50px;
+    gap: 8px;
+    font-size: 0.96rem;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #d8fbf7 0%, #91d4cf 55%, #559b96 100%);
+    color: #0f2e2b;
+    text-shadow: none;
+    border-color: #173d39;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.8), 0 3px 0 #173d39;
+  }
+
+  .cta-spacer { height: 66px; }
 
   .search-meta {
     display: flex;
@@ -902,9 +939,24 @@
     100% { background-position: -200% 0; }
   }
 
+  @media (min-width: 861px) {
+    .add-cta {
+      left: auto;
+      right: max(20px, calc((100vw - 940px) / 2 + 24px));
+      bottom: 22px;
+      padding: 0;
+      background: none;
+    }
+    .cta-add {
+      width: auto;
+      min-height: 46px;
+      padding: 0 18px;
+      border-radius: 12px;
+    }
+    .cta-spacer { height: 0; }
+  }
+
   @media (max-width: 860px) {
-    .search-row { grid-template-columns: minmax(0, 1fr) auto; }
-    .add-desktop { display: none; }
     .filter-btn { padding: 0 12px; }
   }
 
