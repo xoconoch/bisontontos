@@ -193,6 +193,176 @@
   function toggleExpanded(id) {
     expanded = { ...expanded, [id]: !expanded[id] };
   }
+
+  const DAY_SHORT = { 1: 'Lun', 2: 'Mar', 3: 'Mié', 4: 'Jue', 5: 'Vie', 6: 'Sáb', 7: 'Dom' };
+  const DAY_TOKENS = {
+    L: 1, LU: 1, LUN: 1, LUNES: 1,
+    M: 2, MA: 2, MAR: 2, MARTES: 2,
+    MI: 3, MIE: 3, MIERCOLES: 3,
+    J: 4, JU: 4, JUE: 4, JUEVES: 4,
+    V: 5, VI: 5, VIE: 5, VIERNES: 5,
+    S: 6, SA: 6, SAB: 6, SABADO: 6,
+    D: 7, DO: 7, DOM: 7, DOMINGO: 7
+  };
+  const SORT_COLLATOR = new Intl.Collator('es-MX', { numeric: true, sensitivity: 'base' });
+
+  function normalizeDayToken(token) {
+    return String(token || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z]/g, '');
+  }
+
+  function parseDayToken(token) {
+    const t = normalizeDayToken(token);
+    if (!t) return null;
+    if (/^[1-7]$/.test(t)) return Number(t);
+    return DAY_TOKENS[t] || null;
+  }
+
+  function parseDays(freq) {
+    const raw = String(freq || '').trim();
+    if (!raw) return null;
+    const range = raw.match(/^([A-Za-zÁÉÍÓÚáéíóú]+)\s*[-–]\s*([A-Za-zÁÉÍÓÚáéíóú]+)$/);
+    if (range) {
+      const start = parseDayToken(range[1]);
+      const end = parseDayToken(range[2]);
+      if (!start || !end) return null;
+      const days = [];
+      if (start <= end) {
+        for (let d = start; d <= end; d++) days.push(d);
+      } else {
+        for (let d = start; d <= 7; d++) days.push(d);
+        for (let d = 1; d <= end; d++) days.push(d);
+      }
+      return [...new Set(days)].sort((a, b) => a - b);
+    }
+    const tokens = raw.split(/[,\s/]+/).filter(Boolean);
+    if (!tokens.length) return null;
+    const days = [];
+    for (const token of tokens) {
+      const day = parseDayToken(token);
+      if (!day) return null;
+      days.push(day);
+    }
+    return [...new Set(days)].sort((a, b) => a - b);
+  }
+
+  function parseClock(text) {
+    const m = String(text || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h > 23 || min > 59) return null;
+    return h * 60 + min;
+  }
+
+  function parseSchedule(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return null;
+    const m = text.match(/^(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})\s*(.*)$/);
+    if (!m) return null;
+    const start = parseClock(m[1]);
+    const end = parseClock(m[2]);
+    const days = parseDays(m[3]);
+    if (start === null || end === null || end <= start || !days || !days.length) return null;
+    return { start, end, days };
+  }
+
+  function formatClock(minutes) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  function formatDays(days) {
+    const sorted = [...days].sort((a, b) => a - b);
+    const runs = [];
+    for (const d of sorted) {
+      const last = runs[runs.length - 1];
+      if (last && d === last[last.length - 1] + 1) last.push(d);
+      else runs.push([d]);
+    }
+    return runs
+      .map((run) =>
+        run.length >= 3
+          ? `${DAY_SHORT[run[0]]}–${DAY_SHORT[run[run.length - 1]]}`
+          : run.map((d) => DAY_SHORT[d]).join(', ')
+      )
+      .join(', ');
+  }
+
+  function buildCourseBlocks(courses, subjects) {
+    const bySubject = new Map();
+    for (const c of courses || []) {
+      const name = c.canonical_subject || c.subject || 'Sin materia';
+      if (!bySubject.has(name)) bySubject.set(name, []);
+      bySubject.get(name).push(c);
+    }
+    const names = [];
+    for (const s of subjects || []) {
+      if (bySubject.has(s.name) && !names.includes(s.name)) names.push(s.name);
+    }
+    for (const name of bySubject.keys()) {
+      if (!names.includes(name)) names.push(name);
+    }
+    return names.map((name) => {
+      const rows = bySubject.get(name);
+      const slotMap = new Map();
+      for (const c of rows) {
+        const parsed = parseSchedule(c.schedule);
+        const label = parsed
+          ? `${formatDays(parsed.days)} ${formatClock(parsed.start)}–${formatClock(parsed.end)}`
+          : c.schedule || 'Horario no disponible';
+        const key = parsed ? `${parsed.days.join(',')}|${parsed.start}|${parsed.end}` : `raw|${label}`;
+        if (!slotMap.has(key)) {
+          slotMap.set(key, { key, label, parsed, groups: new Set(), modalities: new Set() });
+        }
+        const slot = slotMap.get(key);
+        if (c.group_name) slot.groups.add(String(c.group_name));
+        if (c.modality) slot.modalities.add(String(c.modality));
+      }
+      const modalities = [...new Set(rows.map((r) => r.modality).filter(Boolean))];
+      const semesters = [...new Set(rows.map((r) => r.semester).filter(Boolean))];
+      const slots = [...slotMap.values()]
+        .map((slot) => ({
+          key: slot.key,
+          label: slot.label,
+          parsed: slot.parsed,
+          groups: [...slot.groups].sort((a, b) => SORT_COLLATOR.compare(a, b)),
+          modalities: [...slot.modalities].sort((a, b) => SORT_COLLATOR.compare(a, b))
+        }))
+        .sort((a, b) => {
+          const aDay = a.parsed ? a.parsed.days[0] : 99;
+          const bDay = b.parsed ? b.parsed.days[0] : 99;
+          if (aDay !== bDay) return aDay - bDay;
+          const aStart = a.parsed ? a.parsed.start : 9999;
+          const bStart = b.parsed ? b.parsed.start : 9999;
+          if (aStart !== bStart) return aStart - bStart;
+          const aEnd = a.parsed ? a.parsed.end : 9999;
+          const bEnd = b.parsed ? b.parsed.end : 9999;
+          if (aEnd !== bEnd) return aEnd - bEnd;
+          return SORT_COLLATOR.compare(a.label, b.label);
+        });
+      return {
+        name,
+        slots,
+        modality: modalities.length === 1 ? modalities[0] : '',
+        semester: semesters.length === 1 ? semesters[0] : semesters.join(', ')
+      };
+    });
+  }
+
+  $: courseBlocks = professor ? buildCourseBlocks(professor.courses || [], professor.subjects || []) : [];
+  $: blockNames = new Set(courseBlocks.map((b) => b.name));
+  $: courseSemesters = [
+    ...new Set((professor?.courses || []).map((c) => c.semester).filter(Boolean))
+  ];
+  $: sectionSemester = courseSemesters.length === 1 ? courseSemesters[0] : '';
+  $: reviewOnlySubjects = professor
+    ? (professor.subjects || []).filter((s) => !blockNames.has(s.name))
+    : [];
 </script>
 
 <svelte:head><title>{professor ? professor.name + ' | Bisontontos' : 'Profesor | Bisontontos'}</title></svelte:head>
@@ -235,65 +405,68 @@
         </div>
       </div>
 
-      <h2>Materias</h2>
-      {#if professor.subjects && professor.subjects.length}
-        <div class="subject-tags">
-          {#each professor.subjects as s}
-            <span class="tag" title={s.inferred ? 'Inferida a partir de las reseñas' : `Horario oficial (${s.official_count} grupo(s))`}>
-              {s.name}
-              {#if s.inferred}<small style="opacity:0.75"> (inferida)</small>{/if}
-            </span>
-          {/each}
-        </div>
-      {:else}
-        <p class="hint">Todavía no hay materias asociadas a este profesor.</p>
-      {/if}
-
       {#if !professor.verified}
         <div class="lead-box">
           Este profesor todavía no aparece en el PDF oficial de horarios. Puedes reseñarlo igual, pero su información puede estar incompleta o duplicada.
         </div>
       {/if}
 
-      {#if professor.courses && professor.courses.length}
-        <h2>Grupos en horarios oficiales</h2>
-        <div class="table-scroll desktop-courses">
-          <table class="admin-table">
-            <thead><tr><th>Materia</th><th>Grupo</th><th>Horario</th><th>Modalidad</th><th>Semestre</th></tr></thead>
-            <tbody>
-              {#each professor.courses.slice(0, 30) as c}
-                <tr>
-                  <td>{c.canonical_subject || c.subject}</td>
-                  <td>{c.group_name}</td>
-                  <td>{c.schedule}</td>
-                  <td>{c.modality}</td>
-                  <td>{c.semester}</td>
-                </tr>
+      {#if (professor.subjects && professor.subjects.length) || courseBlocks.length}
+        <section class="subjects-section">
+          <div class="subjects-head">
+            <h2>Materias y horarios</h2>
+            {#if sectionSemester}<span class="section-semester">{sectionSemester}</span>{/if}
+          </div>
+
+          {#if courseBlocks.length}
+            <div class="subject-blocks">
+              {#each courseBlocks as block (block.name)}
+                <article class="subject-block">
+                  <header class="subject-block-head">
+                    <h3>{block.name}</h3>
+                    {#if block.modality}<span class="modality-badge">{block.modality}</span>{/if}
+                    {#if block.semester && block.semester !== sectionSemester}
+                      <span class="modality-badge">{block.semester}</span>
+                    {/if}
+                  </header>
+                  <ul class="slot-list">
+                    {#each block.slots as slot (slot.key)}
+                      <li class="slot-row">
+                        <span class="slot-time">{slot.label}</span>
+                        <span class="slot-groups">
+                          {#each slot.groups as group (group)}
+                            <span class="group-pill">{group}</span>
+                          {/each}
+                          {#if !block.modality}
+                            {#each slot.modalities as modality (modality)}
+                              <span class="modality-badge">{modality}</span>
+                            {/each}
+                          {/if}
+                        </span>
+                      </li>
+                    {/each}
+                  </ul>
+                </article>
               {/each}
-            </tbody>
-          </table>
-        </div>
-        <div class="mobile-courses">
-          {#each professor.courses.slice(0, 30) as c}
-            <article class="course-card">
-              <div class="course-card-head">
-                <strong>{c.canonical_subject || c.subject}</strong>
-                <span class="course-group">Grupo {c.group_name}</span>
+            </div>
+          {:else}
+            <p class="hint">No hay grupos oficiales registrados en el semestre activo.</p>
+          {/if}
+
+          {#if reviewOnlySubjects.length}
+            <div class="review-only">
+              <span class="review-only-label">También en reseñas</span>
+              <div class="review-only-chips">
+                {#each reviewOnlySubjects as s (s.subject_id || s.name)}
+                  <span class="tag">{s.name}</span>
+                {/each}
               </div>
-              <div class="course-schedule">
-                <Icon name="clock" size={16} />
-                <span>{c.schedule}</span>
-              </div>
-              <div class="course-meta">
-                <span>{c.modality}</span>
-                <span>{c.semester}</span>
-              </div>
-            </article>
-          {/each}
-        </div>
-        {#if professor.courses.length > 30}
-          <p class="hint">Mostrando 30 de {professor.courses.length} grupos.</p>
-        {/if}
+            </div>
+          {/if}
+        </section>
+      {:else}
+        <h2>Materias</h2>
+        <p class="hint">Todavía no hay materias asociadas a este profesor.</p>
       {/if}
 
       <div class="profile-cta">
@@ -462,37 +635,110 @@
   }
   .share-btn:active { transform: scale(0.97); background: rgba(255, 255, 255, 0.75); }
 
-  .subject-tags {
+  .subjects-section {
+    margin-bottom: 6px;
+  }
+
+  .subjects-head {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin: 8px 0 4px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
   }
-  .subject-tags .tag { margin: 0; }
 
-  .mobile-courses { display: none; }
+  .section-semester {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #5a3c46;
+  }
 
-  .course-card {
+  .subject-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .subject-block {
     background: rgba(255, 255, 255, 0.42);
-    border: 1px solid rgba(90, 40, 55, 0.3);
-    border-radius: 13px;
+    border: 1px solid rgba(90, 40, 55, 0.28);
+    border-radius: 14px;
     padding: 12px 13px;
-    margin-bottom: 9px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
   }
 
-  .course-card-head {
+  .subject-block-head {
     display: flex;
     align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 7px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-bottom: 8px;
   }
-  .course-card-head strong { font-size: 0.94rem; line-height: 1.3; }
 
-  .course-group {
+  .subject-block-head h3 {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.3;
+  }
+
+  .modality-badge {
     flex: 0 0 auto;
-    padding: 3px 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(59, 36, 44, 0.35);
+    background: rgba(255, 255, 255, 0.65);
+    color: #4b323b;
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .slot-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .slot-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(90, 40, 55, 0.14);
+  }
+
+  .slot-row:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .slot-time {
+    font-family: var(--font-display);
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #35242a;
+  }
+
+  .slot-groups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .group-pill {
+    display: inline-block;
+    padding: 2px 8px;
     border-radius: 999px;
     background: #2f2f2f;
     color: #fff;
@@ -501,25 +747,27 @@
     white-space: nowrap;
   }
 
-  .course-schedule {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    font-size: 0.86rem;
-    font-weight: 600;
-    color: #35242a;
-    line-height: 1.4;
+  .review-only {
+    margin-top: 12px;
   }
-  .course-schedule :global(.icon) { margin-top: 2px; color: #7a1046; }
 
-  .course-meta {
+  .review-only-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #6a3a4b;
+  }
+
+  .review-only-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 12px;
-    margin-top: 6px;
-    font-size: 0.78rem;
-    color: #5a3c46;
+    gap: 6px;
   }
+
+  .review-only-chips .tag { margin: 0; }
 
   .profile-cta {
     position: fixed;
@@ -638,8 +886,6 @@
   @media (max-width: 860px) {
     .profile-page { padding-bottom: 66px; }
     .desktop-back { display: none; }
-    .desktop-courses { display: none; }
-    .mobile-courses { display: block; margin-top: 4px; }
     .share-btn {
       width: 44px;
       height: 44px;

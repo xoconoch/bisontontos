@@ -468,7 +468,7 @@
       {#if !loading && items.length === 0 && !error}
         <div class="lead-box empty-state">
           <strong>No hay resultados con esa búsqueda.</strong>
-          <p>Prueba con otro nombre, limpia los filtros o <a href="/agregar">agrega al profesor</a> si no existe todavía.</p>
+          <p>Prueba con otro nombre, limpia los filtros o <button class="inline-add" type="button" on:click={() => (addOpen = true)}>agrega al profesor</button> si no existe todavía.</p>
           {#if filterCount > 0}
             <button class="btn dark small" type="button" on:click={clearAllFilters}>Limpiar filtros</button>
           {/if}
@@ -787,6 +787,17 @@
   }
 
   .empty-state p { margin-bottom: 10px; }
+
+  .inline-add {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+  }
 
   .prof-name .badge { margin-left: 5px; vertical-align: 1px; }
 

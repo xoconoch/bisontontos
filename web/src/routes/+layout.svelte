@@ -32,19 +32,17 @@
   $: barTitle =
     path.startsWith('/profesor/')
       ? 'Profesor'
-      : path.startsWith('/agregar')
-        ? 'Agregar profesor'
-        : path.startsWith('/contacto')
-          ? 'Contacto'
-          : path.startsWith('/aulas')
-            ? 'Aulas libres'
-          : path.startsWith('/admin')
-            ? 'Administración'
-            : path === '/terminos'
-              ? 'Términos'
-              : path === '/privacidad'
-                ? 'Privacidad'
-                : 'Bisontontos';
+      : path.startsWith('/contacto')
+        ? 'Contacto'
+        : path.startsWith('/aulas')
+          ? 'Aulas libres'
+        : path.startsWith('/admin')
+          ? 'Administración'
+          : path === '/terminos'
+            ? 'Términos'
+            : path === '/privacidad'
+              ? 'Privacidad'
+              : 'Bisontontos';
 
   function active(prefix) {
     if (prefix === '/') return path === '/';
