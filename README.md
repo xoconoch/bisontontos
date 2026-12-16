@@ -61,3 +61,7 @@ La seguridad incluye CSRF con doble cookie y validación de `Origin`, sesiones a
 - Los profesores que solo existen en MisProfesores o fueron agregados por usuarios llevan la etiqueta "No verificado"; la lista verificada se deriva del PDF de horarios de la FCFM.
 - Los datos viven en `./bisontontos_data/bisontontos.db`; haz respaldos periódicos del archivo SQLite.
 - Contacto: contacto@cordovault.com
+
+## Licencia
+
+Este proyecto se distribuye bajo la licencia GNU General Public License v3.0 (GPL-3.0). Consulta el archivo [LICENSE](LICENSE) para más detalles.
