@@ -62,6 +62,32 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
 - Ambos formatos deben compilar/renderizar sin errores. No uses comandos exóticos si una notación sencilla comunica lo mismo.
 - Los campos `typst` y `katex` son obligatorios y no vacíos; cada uno puede tener hasta 200 000 caracteres.
 
+### 1.1 Enunciados autocontenidos (sin referencias a otros ejercicios)
+
+- En Bisontontos cada ejercicio es una **cápsula autocontenida**: en la página no se muestran todos los ejercicios de la fuente y no existe una secuencia visible ni un contexto compartido entre ejercicios. El enunciado debe entenderse por sí solo.
+- No dejes referencias como «el ejercicio anterior», «la expresión anterior», «el resultado del inciso anterior», «como se vio arriba», «la figura anterior», «el mismo procedimiento» u otras que dependan de material externo al ejercicio.
+- **Instrucciones generales de sección o conjunto:** frases como «Para los siguientes ejercicios…», «En los ejercicios 1–10…», «Resuelva los ejercicios siguientes…», «Use la fórmula dada…», «Simplifique las expresiones siguientes…» o similares no son contexto visible para el estudiante y no deben omitirse. Si el material de entrada incluye esas indicaciones generales (encabezado de sección, instrucciones del lote, notación o convenciones compartidas), incorpora la parte que aplique a cada ejercicio directamente en su enunciado, tanto en `typst` como en `katex`, eliminando la referencia al conjunto («los siguientes ejercicios», numeración de la sección, etc.). Hazlo sin duplicar literalmente instrucciones ajenas al ejercicio ni resolverlo.
+- Si una sección comparte datos, tablas, funciones, figuras o definiciones entre varios ejercicios y están disponibles en la entrada, inclúyelos o tradúcelos explícitamente en cada ejercicio afectado para que cada cápsula sea autónoma.
+- **Ejemplo de instrucción de sección:** si la entrada es:
+
+  ```text
+  21. Para los siguientes ejercicios use la regla de la cadena:
+    A. [enunciado A]
+    B. [enunciado B]
+    C. [enunciado C]
+  ```
+
+  se debe convertir en tres ejercicios independientes, cada uno con su propia referencia al ejercicio original:
+
+  - `Use la regla de la cadena para [enunciado A].` → referencia de origen: ejercicio 21(A)
+  - `Use la regla de la cadena para [enunciado B].` → referencia de origen: ejercicio 21(B)
+  - `Use la regla de la cadena para [enunciado C].` → referencia de origen: ejercicio 21(C)
+
+  La instrucción común se integra en cada `typst` y `katex`; la referencia «21(A)», «21(B)», «21(C)» se conserva para la procedencia (`metadatos.ubicacion` y, si aplica, `id_externo`), no como una instrucción que dependa de la sección.
+- Si el enunciado de origen contiene una referencia a una expresión, ejercicio, inciso, figura, tabla o resultado previo **y ese antecedente sí está incluido en el material de entrada**, intégralo explícitamente en el enunciado (tanto en `typst` como en `katex`) para hacerlo autocontenido, sin resolver el ejercicio ni agregar información que no esté en la fuente. Por ejemplo, «Tome la derivada de la expresión anterior para hallar una expresión para $\operatorname{senh}(2x)$» debe sustituir «la expresión anterior» por la expresión concreta si esta aparece en la entrada; si no aparece, no inventes cuál era.
+- Si el antecedente **no** está en el material de entrada, no lo reconstruyas por suposición ni inventes una expresión: detente y reporta el ejercicio afectado y el contexto faltante. No incluyas en el JSON un enunciado que siga dependiendo de información ausente.
+- Limpia artefactos de extracción como expresiones o frases duplicadas (por ejemplo `senoh(2x).senoh(2x)` o «senoh» por «senh» cuando el contexto lo haga evidente) sin cambiar el significado matemático. Si la intención no es clara o el símbolo es ambiguo, repórtalo como contexto faltante en lugar de adivinar.
+
 ### 2. `resumen`: texto para búsqueda semántica
 
 Escribe 1–2 frases en español, de 120 a 350 caracteres, que describan **qué pide el problema y qué conceptos involucra**, como lo buscaría un estudiante. Debe:
@@ -158,7 +184,8 @@ Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
 1. La salida completa es un arreglo JSON parseable, sin bloques de código ni texto extra.
 2. Cada elemento tiene `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios.
 3. `typst` y `katex` dicen exactamente lo mismo y son matemáticamente válidos; en Typst todos los diferenciales usan `dif` (`dif x`, `dif y`, `dif theta`), no `d x`.
-4. `resumen` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
-5. `pedagogico` corresponde al ejercicio y usa valores consistentes de `nivel` y `tipo`.
-6. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `year` es un entero.
-7. No inventaste procedencia ni datos faltantes.
+4. Cada enunciado es autocontenido: no contiene referencias a «la expresión anterior», «los siguientes ejercicios», otros ejercicios, incisos, figuras, secciones o resultados externos; si se integraron antecedentes o instrucciones generales de sección, aparecen explícitamente en ambos formatos; si faltaba contexto, el ejercicio se reportó y no se incluyó.
+5. `resumen` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
+6. `pedagogico` corresponde al ejercicio y usa valores consistentes de `nivel` y `tipo`.
+7. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `year` es un entero.
+8. No inventaste procedencia ni datos faltantes.
