@@ -176,14 +176,14 @@ func TestAPITokenLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.DB.Close()
-	plain, tok, err := st.CreateAPIToken("pusher", "exercises:write")
+	plain, tok, err := st.CreateAPIToken("pusher", "ejercicios:escribir")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plain == "" || tok.ID == 0 {
 		t.Fatal("token vacío")
 	}
-	if _, ok, err := st.ValidateAPIToken(plain, "exercises:write"); err != nil || !ok {
+	if _, ok, err := st.ValidateAPIToken(plain, "ejercicios:escribir"); err != nil || !ok {
 		t.Fatalf("token válido rechazado: %v", err)
 	}
 	if _, ok, _ := st.ValidateAPIToken(plain, "otro:scope"); ok {
@@ -192,7 +192,7 @@ func TestAPITokenLifecycle(t *testing.T) {
 	if err := st.RevokeAPIToken(tok.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := st.ValidateAPIToken(plain, "exercises:write"); ok {
+	if _, ok, _ := st.ValidateAPIToken(plain, "ejercicios:escribir"); ok {
 		t.Fatal("token revocado aceptado")
 	}
 }

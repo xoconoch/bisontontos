@@ -1,5 +1,5 @@
 <script>
-  import { confirmRequest, settleConfirm } from './ui.js';
+  import { uiState, settleConfirm } from './ui.svelte.js';
   import Sheet from './Sheet.svelte';
 
   function onClose() {
@@ -7,21 +7,21 @@
   }
 </script>
 
-<Sheet open={Boolean($confirmRequest)} title={$confirmRequest?.title || '¿Continuar?'} variant="confirm" on:close={onClose}>
-  {#if $confirmRequest}
-    <p class="confirm-message">{$confirmRequest.message}</p>
+<Sheet open={Boolean(uiState.confirmRequest)} title={uiState.confirmRequest?.title || '¿Continuar?'} variant="confirm" on:close={onClose}>
+  {#if uiState.confirmRequest}
+    <p class="confirm-message">{uiState.confirmRequest.message}</p>
     <div class="confirm-actions">
-      <button class="btn dark sheet-btn" type="button" on:click={() => settleConfirm(false)}>
-        {$confirmRequest.cancelLabel || 'Cancelar'}
+      <button class="btn dark sheet-btn" type="button" onclick={() => settleConfirm(false)}>
+        {uiState.confirmRequest.cancelLabel || 'Cancelar'}
       </button>
       <button
         class="btn sheet-btn"
-        class:danger={$confirmRequest.danger}
+        class:danger={uiState.confirmRequest.danger}
         type="button"
         data-autofocus
-        on:click={() => settleConfirm(true)}
+        onclick={() => settleConfirm(true)}
       >
-        {$confirmRequest.confirmLabel || 'Confirmar'}
+        {uiState.confirmRequest.confirmLabel || 'Confirmar'}
       </button>
     </div>
   {/if}

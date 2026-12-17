@@ -1,4 +1,4 @@
-<script context="module">
+<script module>
   let seq = 0;
   let pendingHistoryBacks = 0;
   const stack = [];
@@ -26,42 +26,54 @@
 </script>
 
 <script>
+  import { run } from 'svelte/legacy';
+
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import Icon from './Icon.svelte';
 
-  export let open = false;
-  export let title = '';
-  export let fullscreen = false;
-  export let variant = 'default';
-  export let closeOnBackdrop = true;
-  export let closeLabel = 'Cerrar';
-  // Si se define, debe devolver true para permitir cerrar o false para mantener la hoja abierta.
-  export let beforeClose = null;
+
+  /**
+   * @typedef {Object} Props
+   * @property {boolean} [open]
+   * @property {string} [title]
+   * @property {boolean} [fullscreen]
+   * @property {string} [variant]
+   * @property {boolean} [closeOnBackdrop]
+   * @property {string} [closeLabel]
+   * @property {any} [beforeClose] - Si se define, debe devolver true para permitir cerrar o false para mantener la hoja abierta.
+   * @property {import('svelte').Snippet} [children]
+   */
+
+  /** @type {Props} */
+  let {
+    open = false,
+    title = '',
+    fullscreen = false,
+    variant = 'default',
+    closeOnBackdrop = true,
+    closeLabel = 'Cerrar',
+    beforeClose = null,
+    children
+  } = $props();
 
   const dispatch = createEventDispatcher();
   const id = `sheet-${++seq}`;
   const titleId = `${id}-title`;
 
-  let active = false;
+  let active = $state(false);
   let pushed = false;
   let closing = false;
   let currentEntry = null;
   let previousFocus = null;
-  let panelEl = null;
-  let reduceMotion = false;
+  let panelEl = $state(null);
+  let reduceMotion = $state(false);
 
-  let dragging = false;
+  let dragging = $state(false);
   let dragStartY = 0;
   let dragStartTime = 0;
-  let dragY = 0;
+  let dragY = $state(0);
 
-  $: duration = reduceMotion ? 0 : 220;
-  $: if (typeof window !== 'undefined') {
-    reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (open && !active) activate();
-    else if (!open && active) deactivateFromParent();
-  }
 
   function getFocusable() {
     if (!panelEl) return [];
@@ -283,11 +295,19 @@
       }
     }
   });
+  run(() => {
+    if (typeof window !== 'undefined') {
+      reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (open && !active) activate();
+      else if (!open && active) deactivateFromParent();
+    }
+  });
+  let duration = $derived(reduceMotion ? 0 : 220);
 </script>
 
 {#if open}
   <div class="sheet-layer" class:fullscreen class:confirm={variant === 'confirm'} transition:fade={{ duration }}>
-    <div class="sheet-backdrop" aria-hidden="true" on:click={requestBackdropClose}></div>
+    <div class="sheet-backdrop" aria-hidden="true" onclick={requestBackdropClose}></div>
     <div
       class="sheet-anim"
       in:fly={{ y: fullscreen ? 36 : 320, duration }}
@@ -309,21 +329,21 @@
           <div
             class="sheet-grab-zone"
             role="presentation"
-            on:touchstart={onDragStart}
-            on:touchmove={onDragMove}
-            on:touchend={onDragEnd}
-            on:touchcancel={onDragEnd}
+            ontouchstart={onDragStart}
+            ontouchmove={onDragMove}
+            ontouchend={onDragEnd}
+            ontouchcancel={onDragEnd}
           >
             <span class="sheet-grabber" aria-hidden="true"></span>
             {#if title}
               <header class="sheet-head">
                 <h2 id={titleId}>{title}</h2>
-                <button class="icon-btn sheet-close" type="button" aria-label={closeLabel} on:click={() => requestClose('button')}>
+                <button class="icon-btn sheet-close" type="button" aria-label={closeLabel} onclick={() => requestClose('button')}>
                   <Icon name="close" size={22} />
                 </button>
               </header>
             {:else}
-              <button class="icon-btn sheet-close alone" type="button" aria-label={closeLabel} on:click={() => requestClose('button')}>
+              <button class="icon-btn sheet-close alone" type="button" aria-label={closeLabel} onclick={() => requestClose('button')}>
                 <Icon name="close" size={22} />
               </button>
             {/if}
@@ -331,14 +351,14 @@
         {:else}
           <header class="sheet-head fullscreen-head">
             <h2 id={titleId}>{title}</h2>
-            <button class="icon-btn sheet-close" type="button" aria-label={closeLabel} on:click={() => requestClose('button')}>
+            <button class="icon-btn sheet-close" type="button" aria-label={closeLabel} onclick={() => requestClose('button')}>
               <Icon name="close" size={22} />
             </button>
           </header>
         {/if}
 
         <div class="sheet-body">
-          <slot />
+          {@render children?.()}
         </div>
       </section>
     </div>
@@ -513,7 +533,7 @@
       padding-bottom: 0;
     }
 
-    .sheet-anim:has(.sheet-panel.confirm) {
+    .sheet-anim:has(:global(.sheet-panel.confirm)) {
       max-width: 430px;
     }
 

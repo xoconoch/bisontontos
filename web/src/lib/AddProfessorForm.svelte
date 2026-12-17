@@ -1,46 +1,45 @@
 <script>
+  import { run, preventDefault, createBubbler } from 'svelte/legacy';
+
+  const bubble = createBubbler();
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { api, fmtAvg } from '$lib/api.js';
   import Turnstile from '$lib/Turnstile.svelte';
   import Icon from '$lib/Icon.svelte';
-  import { haptic, toast } from '$lib/ui.js';
+  import { haptic, toast } from '$lib/ui.svelte.js';
 
-  export let showIntro = true;
-  export let inSheet = false;
+  /**
+   * @typedef {Object} Props
+   * @property {boolean} [showIntro]
+   * @property {boolean} [inSheet]
+   */
+
+  /** @type {Props} */
+  let { showIntro = true, inSheet = false } = $props();
 
   const dispatch = createEventDispatcher();
 
-  let name = '';
-  let website = '';
-  let token = '';
-  let error = '';
-  let created = null;
-  let existing = null;
-  let submitting = false;
+  let name = $state('');
+  let website = $state('');
+  let token = $state('');
+  let error = $state('');
+  let created = $state(null);
+  let existing = $state(null);
+  let submitting = $state(false);
 
-  let suggestions = [];
-  let searching = false;
-  let suggested = false;
-  let focused = false;
-  let activeIndex = -1;
+  let suggestions = $state([]);
+  let searching = $state(false);
+  let suggested = $state(false);
+  let focused = $state(false);
+  let activeIndex = $state(-1);
   let suggestSeq = 0;
   let debounceTimer = null;
   let abortCtrl = null;
-  let panelEl = null;
-  let inputEl = null;
-  let panelMaxHeight = 380;
+  let panelEl = $state(null);
+  let inputEl = $state(null);
+  let panelMaxHeight = $state(380);
 
-  $: query = name.trim();
-  $: normalizedQuery = normalizeName(query);
-  $: exactIndex = suggestions.findIndex((p) => normalizeName(p.nombre) === normalizedQuery);
-  $: exactMatch = normalizedQuery.length >= 2 && exactIndex >= 0;
-  $: panelVisible = focused && query.length >= 2 && (searching || suggestions.length > 0 || suggested);
-  $: if (panelVisible && typeof window !== 'undefined') {
-    name;
-    suggestions.length;
-    updatePanelMaxHeight();
-  }
 
   function normalizeName(value) {
     return String(value || '')
@@ -104,7 +103,7 @@
   async function fetchSuggestions(q, seq) {
     abortCtrl = new AbortController();
     try {
-      const params = new URLSearchParams({ texto: q, limite: '10', orden: 'nombre' });
+      const params = new URLSearchParams({ buscar: q, limite: '10', orden: 'nombre' });
       const data = await api('/profesores?' + params.toString(), { signal: abortCtrl.signal });
       if (seq !== suggestSeq) return;
       const nq = normalizeName(q);
@@ -222,9 +221,6 @@
       dispatch('created', created);
     } catch (e) {
       error = e.message;
-      if (e.status === 409 && e.data && e.data.existente) {
-        existing = e.data.existente;
-      }
     } finally {
       submitting = false;
     }
@@ -245,13 +241,25 @@
     window.visualViewport?.removeEventListener('resize', onViewportChange);
     window.visualViewport?.removeEventListener('scroll', onViewportChange);
   });
+  let query = $derived(name.trim());
+  let normalizedQuery = $derived(normalizeName(query));
+  let exactIndex = $derived(suggestions.findIndex((p) => normalizeName(p.nombre) === normalizedQuery));
+  let exactMatch = $derived(normalizedQuery.length >= 2 && exactIndex >= 0);
+  let panelVisible = $derived(focused && query.length >= 2 && (searching || suggestions.length > 0 || suggested));
+  run(() => {
+    if (panelVisible && typeof window !== 'undefined') {
+      name;
+      suggestions.length;
+      updatePanelMaxHeight();
+    }
+  });
 </script>
 
 {#if showIntro}
   <p class="add-intro">¿No encuentras a tu profesor en la lista? Agrégalo aquí. Se creará con la etiqueta <span class="badge unverified">No verificado</span> y se vinculará automáticamente cuando aparezca en el PDF oficial de horarios.</p>
 {/if}
 
-<form on:submit|preventDefault={submit} class="add-form" class:in-sheet={inSheet}>
+<form onsubmit={preventDefault(submit)} class="add-form" class:in-sheet={inSheet}>
   <label class="field" for="name">Nombre completo</label>
   <div class="suggest-wrap">
     <div class="suggest-input">
@@ -261,11 +269,11 @@
         bind:this={inputEl}
         type="text"
         bind:value={name}
-        on:input={(e) => onNameInput(e.currentTarget.value)}
-        on:focus={onFocus}
-        on:click={() => (focused = true)}
-        on:blur={onBlur}
-        on:keydown={onNameKeydown}
+        oninput={(e) => onNameInput(e.currentTarget.value)}
+        onfocus={onFocus}
+        onclick={() => (focused = true)}
+        onblur={onBlur}
+        onkeydown={onNameKeydown}
         placeholder="Ej. Juan Carlos Pérez López"
         maxlength="120"
         required
@@ -312,9 +320,9 @@
               role="option"
               aria-selected={activeIndex === i}
               tabindex="-1"
-              on:mousedown|preventDefault
-              on:mouseenter={() => (activeIndex = i)}
-              on:click={(e) => onSuggestionClick(e, p)}
+              onmousedown={preventDefault(bubble('mousedown'))}
+              onmouseenter={() => (activeIndex = i)}
+              onclick={(e) => onSuggestionClick(e, p)}
             >
               <span class="suggest-avatar" aria-hidden="true"><Icon name={p.verificado ? 'check' : 'user'} size={17} /></span>
               <span class="suggest-copy">

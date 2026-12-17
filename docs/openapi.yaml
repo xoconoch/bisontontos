@@ -1,0 +1,1513 @@
+openapi: 3.1.0
+info:
+  title: API de Bisontontos
+  version: 1.0.0
+  description: |
+    API HTTP de Bisontontos. Todas las rutas viven bajo `/api`; las lecturas
+    públicas y escrituras ciudadanas no requieren sesión, y todo lo autenticado
+    vive bajo `/api/admin`. Los campos, parámetros, enums y errores están en español.
+servers:
+  - url: /
+tags:
+  - name: público
+  - name: admin
+  - name: ejercicios
+paths:
+  /api/configuracion:
+    get:
+      tags: [público]
+      summary: Configuración pública del sitio
+      responses:
+        '200':
+          description: Clave de Turnstile y materias
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string, example: '1.0.0' }
+                  clave_sitio_turnstile: { type: string }
+                  materias:
+                    type: array
+                    items: { $ref: '#/components/schemas/Materia' }
+  /api/estadisticas:
+    get:
+      tags: [público]
+      summary: Estadísticas públicas
+      responses:
+        '200':
+          description: Conteos generales
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Estadisticas' }
+  /api/resenas/recientes:
+    get:
+      tags: [público]
+      summary: Reseñas recientes
+      responses:
+        '200':
+          description: Lista de reseñas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elementos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Resena' }
+  /api/profesores:
+    get:
+      tags: [público]
+      summary: Listar profesores
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Buscar'
+        - name: verificado
+          in: query
+          schema: { type: string, enum: [si, no, true, false] }
+        - name: orden
+          in: query
+          schema: { type: string, enum: [resenas, promedio, nombre, recientes, -resenas, -promedio, -nombre, -creado_en] }
+      responses:
+        '200':
+          description: Página de profesores
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaProfesores' }
+    post:
+      tags: [público]
+      summary: Sugerir un profesor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string }
+                token_turnstile: { type: string }
+                sitio_web: { type: string }
+      responses:
+        '201':
+          description: Profesor creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profesor' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/profesores/{slug}:
+    get:
+      tags: [público]
+      summary: Obtener profesor por slug
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          description: Profesor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profesor' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/profesores/{slug}/resenas:
+    get:
+      tags: [público]
+      summary: Reseñas visibles de un profesor
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          description: Lista de reseñas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elementos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Resena' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [público]
+      summary: Crear reseña
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [calificacion, dificultad, volveria_a_tomar, comentario]
+              properties:
+                calificacion: { type: integer, minimum: 1, maximum: 10 }
+                dificultad: { type: integer, minimum: 1, maximum: 5 }
+                volveria_a_tomar: { type: integer, enum: [0, 1] }
+                comentario: { type: string, minLength: 20, maxLength: 2000 }
+                materia: { type: string }
+                periodo: { type: string }
+                etiquetas:
+                  type: array
+                  items: { type: string }
+                alias: { type: string }
+                token_turnstile: { type: string }
+                sitio_web: { type: string }
+      responses:
+        '201':
+          description: Reseña creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Id' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/resenas/{id}/reportes:
+    post:
+      tags: [público]
+      summary: Reportar una reseña
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motivo]
+              properties:
+                motivo: { type: string, maxLength: 80 }
+                detalles: { type: string, maxLength: 500 }
+                token_turnstile: { type: string }
+      responses:
+        '201':
+          description: Reporte creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  id_resena: { type: integer }
+                  estado: { type: string, enum: [abierto] }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/solicitudes:
+    post:
+      tags: [público]
+      summary: Enviar solicitud de contacto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre, correo, mensaje]
+              properties:
+                id_profesor: { type: integer }
+                nombre: { type: string }
+                correo: { type: string, format: email }
+                mensaje: { type: string }
+                token_turnstile: { type: string }
+                sitio_web: { type: string }
+      responses:
+        '201':
+          description: Solicitud creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Id' }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/aulas:
+    get:
+      tags: [público]
+      summary: Horario público de aulas del semestre activo
+      responses:
+        '200':
+          description: Datos de aulas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  disponible: { type: boolean }
+                  semestre: { type: string }
+                  dias: { type: array, items: { type: integer } }
+                  inicio_min: { type: integer }
+                  fin_min: { type: integer }
+                  aulas: { type: array, items: { type: string } }
+                  sesiones: { type: array, items: { type: object } }
+  /api/reportes-aula:
+    post:
+      tags: [público]
+      summary: Reportar aula ocupada
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [aula, dia, inicio_min, fin_min]
+              properties:
+                aula: { type: string }
+                dia: { type: integer }
+                inicio_min: { type: integer }
+                fin_min: { type: integer }
+                nota: { type: string }
+                token_turnstile: { type: string }
+                sitio_web: { type: string }
+      responses:
+        '201':
+          description: Reporte creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  duplicado: { type: boolean }
+                  mensaje: { type: string }
+        '200':
+          description: Reporte duplicado o honeypot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  duplicado: { type: boolean }
+                  mensaje: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/ejercicios:
+    get:
+      tags: [público]
+      summary: Listar o buscar ejercicios
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Buscar'
+        - name: modo
+          in: query
+          schema: { type: string, enum: [crudo, centrado, hibrido] }
+        - name: dominio
+          in: query
+          schema: { type: string }
+        - name: tema
+          in: query
+          schema: { type: string }
+        - name: nivel
+          in: query
+          schema: { type: string }
+        - name: tipo
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Página de ejercicios
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaEjercicios' }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/ejercicios/facetas:
+    get:
+      tags: [público]
+      summary: Facetas de ejercicios
+      responses:
+        '200':
+          description: Conteos por faceta
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facetas: { type: object, additionalProperties: true }
+  /api/ejercicios/{id}:
+    get:
+      tags: [público]
+      summary: Obtener ejercicio
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+      responses:
+        '200':
+          description: Ejercicio
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ejercicio' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/ejercicios/{id}/similares:
+    get:
+      tags: [público]
+      summary: Ejercicios similares
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Página de similares
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaEjercicios' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/figuras/{id}:
+    get:
+      tags: [público]
+      summary: Obtener imagen de figura
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Imagen
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/sesion:
+    post:
+      tags: [admin]
+      summary: Iniciar sesión de administración
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, totp]
+              properties:
+                password: { type: string }
+                totp: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '201':
+          description: Sesión creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  autenticado: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [admin]
+      summary: Cerrar sesión
+      responses:
+        '204': { description: Sesión cerrada }
+    get:
+      tags: [admin]
+      summary: Sesión actual
+      security: [{ cookieAdminSession: [] }]
+      responses:
+        '200':
+          description: Sesión válida
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  autenticado: { type: boolean }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/estadisticas:
+    get:
+      tags: [admin]
+      summary: Estadísticas privadas
+      responses:
+        '200':
+          description: Estadísticas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Estadisticas' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/bitacora:
+    get:
+      tags: [admin]
+      summary: Bitácora de acciones
+      responses:
+        '200':
+          description: Registros
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionBitacora' }
+  /api/admin/eventos-seguridad:
+    get:
+      tags: [admin]
+      summary: Eventos de seguridad
+      parameters:
+        - name: limite
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Eventos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionEventosSeguridad' }
+  /api/admin/tokens:
+    get:
+      tags: [admin]
+      summary: Listar tokens de API
+      responses:
+        '200':
+          description: Tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionTokens' }
+    post:
+      tags: [admin]
+      summary: Crear token de API
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string }
+                scopes: { type: string, example: 'ejercicios:escribir' }
+      responses:
+        '201':
+          description: Token creado (valor plano solo una vez)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  elemento: { $ref: '#/components/schemas/Token' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/admin/tokens/{id}:
+    delete:
+      tags: [admin]
+      summary: Revocar token
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Token revocado }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/profesores:
+    get:
+      tags: [admin]
+      summary: Listar profesores (admin)
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Buscar'
+        - name: verificado
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Página de profesores
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaProfesores' }
+  /api/admin/profesores/{id}:
+    patch:
+      tags: [admin]
+      summary: Actualizar profesor
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: { type: string }
+                departamento: { type: string }
+                verificado: { type: boolean }
+                slug: { type: string }
+      responses:
+        '200':
+          description: Profesor actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profesor' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [admin]
+      summary: Eliminar profesor
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Profesor eliminado }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/profesores/{id}/fusionar:
+    post:
+      tags: [admin]
+      summary: Fusionar profesor en otro
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hacia_id]
+              properties:
+                hacia_id: { type: integer }
+      responses:
+        '200':
+          description: Profesor destino actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profesor' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/resenas:
+    get:
+      tags: [admin]
+      summary: Listar reseñas
+      parameters:
+        - name: estado
+          in: query
+          schema: { type: string, enum: [visible, oculta, todas] }
+      responses:
+        '200':
+          description: Reseñas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elementos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Resena' }
+  /api/admin/resenas/{id}:
+    patch:
+      tags: [admin]
+      summary: Cambiar visibilidad de reseña
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [visible, oculta] }
+      responses:
+        '200':
+          description: Reseña actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Resena' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [admin]
+      summary: Eliminar reseña
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Reseña eliminada }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/reportes:
+    get:
+      tags: [admin]
+      summary: Listar reportes de reseñas
+      parameters:
+        - name: estado
+          in: query
+          schema: { type: string, enum: [abierto, resuelto] }
+      responses:
+        '200':
+          description: Reportes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionReportes' }
+  /api/admin/reportes/{id}:
+    patch:
+      tags: [admin]
+      summary: Actualizar estado de reporte
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [abierto, resuelto] }
+      responses:
+        '200':
+          description: Reporte actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reporte' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/solicitudes:
+    get:
+      tags: [admin]
+      summary: Listar solicitudes
+      responses:
+        '200':
+          description: Solicitudes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionSolicitudes' }
+  /api/admin/solicitudes/{id}:
+    patch:
+      tags: [admin]
+      summary: Actualizar estado de solicitud
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [abierta, resuelta] }
+      responses:
+        '200':
+          description: Solicitud actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Solicitud' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/vinculaciones:
+    get:
+      tags: [admin]
+      summary: Listar vinculaciones pendientes
+      responses:
+        '200':
+          description: Vinculaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionVinculaciones' }
+  /api/admin/vinculaciones/{id}:
+    patch:
+      tags: [admin]
+      summary: Aceptar o descartar vinculación
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [aceptada, descartada] }
+                profesor_id: { type: integer }
+      responses:
+        '200':
+          description: Vinculación actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vinculacion' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/materias:
+    get:
+      tags: [admin]
+      summary: Listar materias
+      responses:
+        '200':
+          description: Materias
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionMaterias' }
+    post:
+      tags: [admin]
+      summary: Crear materia
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string }
+                alias:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201':
+          description: Materia creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MateriaAdmin' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/materias/{id}/fusionar:
+    post:
+      tags: [admin]
+      summary: Fusionar materia en otra
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hacia_id]
+              properties:
+                hacia_id: { type: integer }
+      responses:
+        '200':
+          description: Materia destino
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MateriaAdmin' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/semestres:
+    get:
+      tags: [admin]
+      summary: Listar semestres
+      responses:
+        '200':
+          description: Semestres
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionSemestres' }
+  /api/admin/semestres/{nombre}:
+    patch:
+      tags: [admin]
+      summary: Activar semestre
+      parameters:
+        - name: nombre
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [activo]
+              properties:
+                activo: { type: boolean, enum: [true] }
+      responses:
+        '200':
+          description: Semestre actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Semestre' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/aulas/meta:
+    get:
+      tags: [admin]
+      summary: Catálogo de aulas por semestre
+      responses:
+        '200':
+          description: Metadatos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elementos:
+                    type: array
+                    items: { $ref: '#/components/schemas/MetaAulas' }
+  /api/admin/reportes-aula:
+    get:
+      tags: [admin]
+      summary: Listar reportes de aula
+      parameters:
+        - name: estado
+          in: query
+          schema: { type: string, enum: [pendiente, aprobado, rechazado, todos] }
+      responses:
+        '200':
+          description: Reportes de aula
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionReportesAula' }
+  /api/admin/reportes-aula/{id}:
+    patch:
+      tags: [admin]
+      summary: Aprobar o rechazar reporte de aula
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: { type: string, enum: [aprobado, rechazado] }
+                aula: { type: string }
+                dia: { type: integer }
+                inicio_min: { type: integer }
+                fin_min: { type: integer }
+                nota: { type: string }
+      responses:
+        '200':
+          description: Reporte actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteAula' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/ocupaciones:
+    get:
+      tags: [admin]
+      summary: Listar ocupaciones manuales
+      responses:
+        '200':
+          description: Ocupaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionOcupaciones' }
+    post:
+      tags: [admin]
+      summary: Crear ocupación manual
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OcupacionEntrada' }
+      responses:
+        '201':
+          description: Ocupación creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ocupacion' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/admin/ocupaciones/{id}:
+    patch:
+      tags: [admin]
+      summary: Actualizar ocupación manual
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OcupacionEntrada' }
+      responses:
+        '200':
+          description: Ocupación actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ocupacion' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [admin]
+      summary: Eliminar ocupación manual
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Ocupación eliminada }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/importaciones:
+    get:
+      tags: [admin]
+      summary: Historial de importaciones
+      responses:
+        '200':
+          description: Importaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColeccionBitacora' }
+  /api/admin/importaciones/horarios:
+    post:
+      tags: [admin]
+      summary: Previsualizar o aplicar importación de horarios
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                archivo: { type: string, format: binary }
+                semestre: { type: string }
+                aplicar: { type: string }
+                activar: { type: string }
+                url_fuente: { type: string }
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string }
+                semestre: { type: string }
+                aplicar: { type: boolean }
+                activar: { type: boolean }
+      responses:
+        '200':
+          description: Resultado de horarios
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoHorarios' }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/admin/importaciones/misprofesores:
+    post:
+      tags: [admin]
+      summary: Iniciar importación de MisProfesores
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limite: { type: integer, minimum: 0 }
+                solo_verificados: { type: boolean }
+      responses:
+        '202':
+          description: Job iniciado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobImportacion' }
+        '409': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [admin]
+      summary: Estado del job de MisProfesores
+      responses:
+        '200':
+          description: Estado del job
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobImportacion' }
+  /api/admin/ejercicios:
+    post:
+      tags: [admin]
+      summary: Crear o actualizar ejercicios (upsert por id_externo)
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ejercicios]
+              properties:
+                ejercicios:
+                  type: array
+                  maxItems: 500
+                  items: { $ref: '#/components/schemas/EjercicioEntrada' }
+      responses:
+        '200':
+          description: Resultado del lote
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elementos:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        id_externo: { type: string }
+                        creado: { type: boolean }
+                  creados: { type: integer }
+                  actualizados: { type: integer }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/admin/ejercicios/{id}:
+    put:
+      tags: [admin]
+      summary: Actualizar ejercicio
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EjercicioEntrada' }
+      responses:
+        '200':
+          description: Ejercicio actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ejercicio' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [admin]
+      summary: Eliminar ejercicio
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+      responses:
+        '204': { description: Ejercicio eliminado }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/ejercicios/{id}/relaciones:
+    get:
+      tags: [admin]
+      summary: Listar relaciones de un ejercicio
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+      responses:
+        '200':
+          description: Relaciones
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  elementos: { type: array, items: { type: object } }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [admin]
+      summary: Agregar relación manual
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [destino_id]
+              properties:
+                destino_id: { type: string }
+                texto: { type: string }
+                ocurrencia: { type: integer }
+      responses:
+        '201':
+          description: Relación creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  origen: { type: string }
+                  destino_id: { type: string }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/admin/ejercicios/{id}/relaciones/{relationId}:
+    delete:
+      tags: [admin]
+      summary: Eliminar relación manual
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+        - name: relationId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Relación eliminada }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/ejercicios/{id}/figuras:
+    post:
+      tags: [admin]
+      summary: Agregar figura a un ejercicio
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FiguraEjercicio' }
+      responses:
+        '200':
+          description: Ejercicio actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ejercicio' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/admin/ejercicios/{id}/figuras/{figureId}:
+    delete:
+      tags: [admin]
+      summary: Quitar figura de un ejercicio
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdEjercicio'
+        - name: figureId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Ejercicio actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ejercicio' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/admin/figuras:
+    post:
+      tags: [admin]
+      summary: Subir figura
+      security: [{ cookieAdminSession: [] }, { bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo]
+              properties:
+                archivo: { type: string, format: binary }
+      responses:
+        '201':
+          description: Figura subida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FiguraSubida' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    cookieAdminSession:
+      type: apiKey
+      in: cookie
+      name: admin_session
+    bearerToken:
+      type: http
+      scheme: bearer
+      description: Token de API con scope ejercicios:escribir
+  parameters:
+    Pagina:
+      name: pagina
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limite:
+      name: limite
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    Buscar:
+      name: buscar
+      in: query
+      schema: { type: string, maxLength: 500 }
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string }
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+    IdEjercicio:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: Error estructurado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [codigo, mensaje]
+          properties:
+            codigo:
+              type: string
+              enum: [validacion, no_autenticado, sin_permiso, no_encontrado, conflicto, regla_negocio, limite_excedido, captcha_fallido, csrf, payload_grande, error_interno]
+            mensaje: { type: string }
+            campos:
+              type: object
+              additionalProperties: { type: string }
+    Id:
+      type: object
+      properties:
+        id: { type: integer }
+    Materia:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+    MateriaAdmin:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        nombre_normalizado: { type: string }
+        profesores: { type: integer }
+        cursos: { type: integer }
+        alias: { type: array, items: { type: string } }
+    Estadisticas:
+      type: object
+      properties:
+        profesores: { type: integer }
+        verificados: { type: integer }
+        resenas: { type: integer }
+        resenas_importadas: { type: integer }
+        vinculos_pendientes: { type: integer }
+        reportes_abiertos: { type: integer }
+    Profesor:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        nombre: { type: string }
+        verificado: { type: boolean }
+        origen: { type: string }
+        creado_en: { type: string }
+        total_resenas: { type: integer }
+        promedio: { type: number, nullable: true }
+        total_importadas: { type: integer }
+        total_locales: { type: integer }
+    PaginaProfesores:
+      type: object
+      required: [elementos, total, pagina, limite]
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Profesor' } }
+        total: { type: integer }
+        pagina: { type: integer }
+        limite: { type: integer }
+    Resena:
+      type: object
+      properties:
+        id: { type: integer }
+        id_profesor: { type: integer }
+        nombre_profesor: { type: string }
+        calificacion: { type: integer }
+        dificultad: { type: integer }
+        comentario: { type: string }
+        materia: { type: string }
+        estado: { type: string, enum: [visible, oculta] }
+        creado_en: { type: string }
+    Ejercicio:
+      type: object
+      properties:
+        id: { type: string }
+        id_externo: { type: string }
+        typst: { type: string }
+        katex: { type: string }
+        resumen: { type: string }
+        pedagogico: { type: object }
+        identificacion: { type: object }
+        metadatos: { type: object }
+        figuras: { type: array, items: { $ref: '#/components/schemas/FiguraEjercicio' } }
+        embebido: { type: boolean }
+    PaginaEjercicios:
+      type: object
+      required: [elementos, total, pagina, limite]
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Ejercicio' } }
+        total: { type: integer }
+        pagina: { type: integer }
+        limite: { type: integer }
+        modo: { type: string, enum: [crudo, centrado, hibrido] }
+        degradado: { type: boolean }
+        embebido: { type: boolean }
+    EjercicioEntrada:
+      type: object
+      required: [typst, katex, resumen, identificacion, pedagogico, metadatos]
+      properties:
+        id_externo: { type: string }
+        typst: { type: string }
+        katex: { type: string }
+        resumen: { type: string }
+        identificacion: { type: object }
+        figuras: { type: array, items: { $ref: '#/components/schemas/FiguraEjercicio' } }
+        pedagogico:
+          type: object
+          required: [dominio, tema, subtema, nivel, tipo, competencias, prerequisitos, palabras_clave, sinonimos]
+        metadatos:
+          type: object
+          required: [autores, titulo, edicion, editorial, anio, ubicacion, url, licencia, url_licencia, idioma_original, atribucion]
+    FiguraEjercicio:
+      type: object
+      required: [id, alt]
+      properties:
+        id: { type: string }
+        figura_id: { type: string }
+        url: { type: string }
+        alt: { type: string }
+        leyenda: { type: string }
+    FiguraSubida:
+      type: object
+      properties:
+        id: { type: string }
+        url: { type: string }
+        ancho: { type: integer }
+        alto: { type: integer }
+        mime: { type: string }
+        bytes: { type: integer }
+    ValorBitacora:
+      type: object
+      properties:
+        id: { type: integer }
+        tipo: { type: string }
+        resumen: { type: string }
+        creado_en: { type: string }
+    ColeccionBitacora:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/ValorBitacora' } }
+    EventoSeguridad:
+      type: object
+      properties:
+        id: { type: integer }
+        tipo: { type: string }
+        actor: { type: string }
+        ip_hash: { type: string }
+        detalle: { type: string }
+        creado_en: { type: string }
+    ColeccionEventosSeguridad:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/EventoSeguridad' } }
+    Token:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        scopes: { type: string }
+        creado_en: { type: string }
+        ultimo_uso_en: { type: string }
+        revocado_en: { type: string }
+    ColeccionTokens:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Token' } }
+    Reporte:
+      type: object
+      properties:
+        id: { type: integer }
+        id_resena: { type: integer }
+        motivo: { type: string }
+        detalles: { type: string }
+        estado: { type: string, enum: [abierto, resuelto] }
+        creado_en: { type: string }
+    ColeccionReportes:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Reporte' } }
+    Solicitud:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        correo: { type: string }
+        mensaje: { type: string }
+        estado: { type: string, enum: [abierta, resuelta] }
+        creado_en: { type: string }
+    ColeccionSolicitudes:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Solicitud' } }
+    Vinculacion:
+      type: object
+      properties:
+        id: { type: integer }
+        candidato: { type: string }
+        id_misprofesores: { type: string }
+        puntaje: { type: number }
+        estado: { type: string, enum: [pendiente, aceptada, descartada] }
+        creado_en: { type: string }
+    ColeccionVinculaciones:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Vinculacion' } }
+    ColeccionMaterias:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/MateriaAdmin' } }
+    Semestre:
+      type: object
+      properties:
+        nombre: { type: string }
+        activo: { type: boolean }
+        sesiones: { type: integer }
+        aulas: { type: integer }
+        importado_en: { type: string }
+    ColeccionSemestres:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Semestre' } }
+    MetaAulas:
+      type: object
+      properties:
+        semestre: { type: string }
+        disponible: { type: boolean }
+        aulas: { type: array, items: { type: string } }
+        dias: { type: array, items: { type: integer } }
+        inicio_min: { type: integer }
+        fin_min: { type: integer }
+    ReporteAula:
+      type: object
+      properties:
+        id: { type: integer }
+        semestre: { type: string }
+        aula: { type: string }
+        dia: { type: integer }
+        inicio_min: { type: integer }
+        fin_min: { type: integer }
+        nota: { type: string }
+        estado: { type: string, enum: [pendiente, aprobado, rechazado] }
+        creado_en: { type: string }
+    ColeccionReportesAula:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/ReporteAula' } }
+    OcupacionEntrada:
+      type: object
+      required: [aula, dia, inicio_min, fin_min]
+      properties:
+        semestre: { type: string }
+        aula: { type: string }
+        dia: { type: integer }
+        inicio_min: { type: integer }
+        fin_min: { type: integer }
+        nota: { type: string }
+    Ocupacion:
+      type: object
+      properties:
+        id: { type: integer }
+        semestre: { type: string }
+        aula: { type: string }
+        dia: { type: integer }
+        inicio_min: { type: integer }
+        fin_min: { type: integer }
+        nota: { type: string }
+        id_reporte: { type: integer }
+        creado_en: { type: string }
+        actualizado_en: { type: string }
+    ColeccionOcupaciones:
+      type: object
+      properties:
+        elementos: { type: array, items: { $ref: '#/components/schemas/Ocupacion' } }
+    ResultadoHorarios:
+      type: object
+      properties:
+        semestre: { type: string }
+        filas: { type: integer }
+        profesores: { type: array, items: { type: string } }
+        profesores_nuevos: { type: array, items: { type: string } }
+        profesores_vinculados: { type: array, items: { type: string } }
+        cursos: { type: integer }
+        sesiones: { type: integer }
+        aulas: { type: array, items: { type: string } }
+        advertencias: { type: array, items: { type: string } }
+        aplicado: { type: boolean }
+        activado: { type: boolean }
+    JobImportacion:
+      type: object
+      properties:
+        en_curso: { type: boolean }
+        mensaje: { type: string }
+        hechos: { type: integer }
+        total: { type: integer }
+        error: { type: string }
+        actualizado_en: { type: string }

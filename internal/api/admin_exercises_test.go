@@ -19,13 +19,13 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 		"password": testAdminPassword,
 		"totp":     currentTOTP(t, srv),
 	})
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/admin/login", bytes.NewReader(loginBody))
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/admin/sesion", bytes.NewReader(loginBody))
 	loginReq.Header.Set("Content-Type", "application/json")
 	loginReq.RemoteAddr = "127.0.0.1:5555"
 	withCSRF(loginReq)
 	loginRec := httptest.NewRecorder()
 	handler.ServeHTTP(loginRec, loginReq)
-	if loginRec.Code != http.StatusOK {
+	if loginRec.Code != http.StatusCreated {
 		t.Fatalf("login status=%d body=%s", loginRec.Code, loginRec.Body.String())
 	}
 	var session *http.Cookie
@@ -54,7 +54,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 	}
 
 	// Crear token desde el admin.
-	rec := adminDo(http.MethodPost, "/api/admin/tokens", map[string]any{"name": "pusher admin", "scopes": "exercises:write"})
+	rec := adminDo(http.MethodPost, "/api/admin/tokens", map[string]any{"nombre": "pusher admin", "scopes": "ejercicios:escribir"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("token create status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -62,7 +62,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 		Token string `json:"token"`
 		Item  struct {
 			ID int64 `json:"id"`
-		} `json:"item"`
+		} `json:"elemento"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &tokRes)
 	if tokRes.Token == "" || tokRes.Item.ID == 0 {
@@ -74,7 +74,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 	}
 
 	// El token creado en admin sirve para el API de ejercicios con Bearer.
-	req := httptest.NewRequest(http.MethodPost, "/api/ejercicios", bytes.NewReader([]byte(`[]`)))
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/ejercicios", bytes.NewReader([]byte(`{"ejercicios":[]}`)))
 	req.Header.Set("Authorization", "Bearer "+tokRes.Token)
 	req.Header.Set("Content-Type", "application/json")
 	tokenRec := httptest.NewRecorder()
@@ -85,30 +85,30 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 
 	// Carga manual incompleta debe rechazarse.
 	incomplete := map[string]any{
-		"typst":       "Resuelve $x^2 = 9$.",
-		"katex":       `Resuelve \(x^2 = 9\).`,
-		"summary":     "Problema de álgebra sobre ecuaciones cuadráticas.",
-		"pedagogical": map[string]any{"dominio": "Álgebra"},
-		"metadata": map[string]any{
-			"authors": "A", "title": "T", "year": 2020, "locator": "1",
-			"license": "CC0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-			"original_language": "es", "attribution": "Propia",
+		"typst":      "Resuelve $x^2 = 9$.",
+		"katex":      `Resuelve \(x^2 = 9\).`,
+		"resumen":    "Problema de álgebra sobre ecuaciones cuadráticas.",
+		"pedagogico": map[string]any{"dominio": "Álgebra"},
+		"metadatos": map[string]any{
+			"autores": "A", "titulo": "T", "anio": 2020, "ubicacion": "1",
+			"licencia": "CC0", "url_licencia": "https://creativecommons.org/publicdomain/zero/1.0/",
+			"idioma_original": "es", "atribucion": "Propia",
 		},
 	}
-	rec = adminDo(http.MethodPost, "/api/admin/exercises", incomplete)
+	rec = adminDo(http.MethodPost, "/api/admin/ejercicios", map[string]any{"ejercicios": []any{incomplete}})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("incompleto status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	full := map[string]any{
-		"external_id": "admin-test-1",
-		"typst":       "Resuelve $x^2 = 9$.",
-		"katex":       `Resuelve \(x^2 = 9\).`,
-		"summary":     "Problema de álgebra sobre ecuaciones cuadráticas: resolver una ecuación de segundo grado.",
-		"identification": map[string]any{
+		"id_externo": "admin-test-1",
+		"typst":      "Resuelve $x^2 = 9$.",
+		"katex":      `Resuelve \(x^2 = 9\).`,
+		"resumen":    "Problema de álgebra sobre ecuaciones cuadráticas: resolver una ecuación de segundo grado.",
+		"identificacion": map[string]any{
 			"numero_ejercicio": "1", "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
 		},
-		"pedagogical": map[string]any{
+		"pedagogico": map[string]any{
 			"dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Raíces",
 			"nivel": "introductorio", "tipo": "cálculo",
 			"competencias":   []string{"resolver ecuaciones cuadráticas"},
@@ -116,26 +116,30 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 			"palabras_clave": []string{"ecuación cuadrática", "raíces"},
 			"sinonimos":      []string{"ecuación de segundo grado"},
 		},
-		"metadata": map[string]any{
-			"authors": "Equipo", "title": "Banco de prueba", "edition": "1a",
-			"publisher": "Prueba", "year": 2026, "locator": "Tema 1, ej. 1",
-			"url":     "https://example.com/ej/1",
-			"license": "CC0 1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-			"original_language": "es", "attribution": "Elaboración propia",
+		"metadatos": map[string]any{
+			"autores": "Equipo", "titulo": "Banco de prueba", "edicion": "1a",
+			"editorial": "Prueba", "anio": 2026, "ubicacion": "Tema 1, ej. 1",
+			"url":      "https://example.com/ej/1",
+			"licencia": "CC0 1.0", "url_licencia": "https://creativecommons.org/publicdomain/zero/1.0/",
+			"idioma_original": "es", "atribucion": "Elaboración propia",
 		},
 	}
-	rec = adminDo(http.MethodPost, "/api/admin/exercises", full)
-	if rec.Code != http.StatusCreated {
+	rec = adminDo(http.MethodPost, "/api/admin/ejercicios", map[string]any{"ejercicios": []any{full}})
+	if rec.Code != http.StatusOK {
 		t.Fatalf("create manual status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var created struct {
-		ID string `json:"id"`
+		Elementos []struct {
+			ID string `json:"id"`
+		} `json:"elementos"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if created.ID == "" {
+	createdID := created.Elementos[0].ID
+	_ = createdID
+	if createdID == "" {
 		t.Fatalf("sin id: %s", rec.Body.String())
 	}
-	getReq := httptest.NewRequest(http.MethodGet, "/api/ejercicios/"+created.ID, nil)
+	getReq := httptest.NewRequest(http.MethodGet, "/api/ejercicios/"+createdID, nil)
 	getRec := httptest.NewRecorder()
 	handler.ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusOK {
@@ -144,7 +148,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 
 	// Revocar token.
 	rec = adminDo(http.MethodDelete, "/api/admin/tokens/"+jsonNumber(tokRes.Item.ID), nil)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusNoContent {
 		t.Fatalf("revoke status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

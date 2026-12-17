@@ -1,11 +1,13 @@
 <script>
+  import { run, preventDefault } from 'svelte/legacy';
+
   import { onMount, tick } from 'svelte';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import { api } from '$lib/api.js';
   import Icon from '$lib/Icon.svelte';
   import ExerciseCard from '$lib/ejercicios/ExerciseCard.svelte';
-  import { haptic } from '$lib/ui.js';
+  import { haptic } from '$lib/ui.svelte.js';
 
   const PAGE_SIZE = 20;
   const MAX_INPUT = 500;
@@ -164,29 +166,25 @@
     return parsed.texto === texto && FILTER_KEYS.every((key) => (parsed.filters[key] || '') === (filters[key] || ''));
   }
 
-  let mounted = false;
-  let lastUrlKey = '';
-  let searchText = '';
-  let activeQuery = '';
-  let activeSimilar = '';
-  let selectedFilters = emptyFilters();
-  let items = [];
-  let hasMore = false;
-  let loading = false;
-  let loadingMore = false;
-  let error = '';
-  let pendingEmbedding = false;
-  let degraded = false;
-  let seed = null;
-  let searchInput = null;
-  let highlightEl = null;
-  let debounceTimer = null;
+  let mounted = $state(false);
+  let lastUrlKey = $state('');
+  let searchText = $state('');
+  let activeQuery = $state('');
+  let activeSimilar = $state('');
+  let selectedFilters = $state(emptyFilters());
+  let items = $state([]);
+  let hasMore = $state(false);
+  let loading = $state(false);
+  let loadingMore = $state(false);
+  let error = $state('');
+  let pendingEmbedding = $state(false);
+  let degraded = $state(false);
+  let seed = $state(null);
+  let searchInput = $state(null);
+  let highlightEl = $state(null);
+  let debounceTimer = $state(null);
   let requestSeq = 0;
 
-  $: seedRef = seed
-    ? [seed.metadatos?.titulo, seed.metadatos?.ubicacion].filter(Boolean).join(' · ')
-    : activeSimilar;
-  $: hasFilters = FILTER_KEYS.some((key) => Boolean(selectedFilters[key]));
 
   onMount(() => {
     mounted = true;
@@ -194,14 +192,6 @@
     return () => clearTimeout(debounceTimer);
   });
 
-  $: if (mounted) {
-    const key = $page.url.search;
-    if (key !== lastUrlKey) {
-      lastUrlKey = key;
-      clearTimeout(debounceTimer);
-      syncFromURL();
-    }
-  }
 
   function syncFromURL() {
     const params = $page.url.searchParams;
@@ -244,7 +234,7 @@
 
   function filterParams() {
     const params = new URLSearchParams();
-    if (activeQuery) params.set('texto', activeQuery);
+    if (activeQuery) params.set('buscar', activeQuery);
     for (const key of FILTER_KEYS) {
       if (selectedFilters[key]) params.set(key, selectedFilters[key]);
     }
@@ -262,22 +252,23 @@
       if (!similarMode) hasMore = false;
     }
     try {
+      const nextPage = Math.floor((append ? items.length : 0) / PAGE_SIZE) + 1;
       const params = new URLSearchParams();
       params.set('limite', String(PAGE_SIZE));
-      params.set('desplazamiento', String(append ? items.length : 0));
+      params.set('pagina', String(nextPage));
       let data;
       if (similarMode && activeSimilar) {
         data = await api(`/ejercicios/${encodeURIComponent(activeSimilar)}/similares?${params}`);
       } else {
         const listParams = filterParams();
         listParams.set('limite', String(PAGE_SIZE));
-        listParams.set('desplazamiento', String(append ? items.length : 0));
+        listParams.set('pagina', String(nextPage));
         data = await api(`/ejercicios?${listParams}`);
       }
       if (seq !== requestSeq) return;
       const incoming = Array.isArray(data.elementos) ? data.elementos : [];
       items = append ? [...items, ...incoming] : incoming;
-      hasMore = Boolean(data.hay_mas);
+      hasMore = items.length < Number(data.total || 0);
       degraded = Boolean(data.degradado);
       pendingEmbedding = Boolean(similarMode) && data.embebido === false;
       error = '';
@@ -360,6 +351,20 @@
     haptic(4);
     runSearch(Boolean(activeSimilar), true);
   }
+  let seedRef = $derived(seed
+    ? [seed.metadatos?.titulo, seed.metadatos?.ubicacion].filter(Boolean).join(' · ')
+    : activeSimilar);
+  let hasFilters = $derived(FILTER_KEYS.some((key) => Boolean(selectedFilters[key])));
+  run(() => {
+    if (mounted) {
+      const key = $page.url.search;
+      if (key !== lastUrlKey) {
+        lastUrlKey = key;
+        clearTimeout(debounceTimer);
+        syncFromURL();
+      }
+    }
+  });
 </script>
 
 <svelte:head>
@@ -369,7 +374,7 @@
 <div class="ex-page">
   <h1 class="sr-only">Ejercicios</h1>
 
-  <form class="search-panel" class:has-filters={hasFilters} role="search" on:submit|preventDefault={() => submitSearch(true)}>
+  <form class="search-panel" class:has-filters={hasFilters} role="search" onsubmit={preventDefault(() => submitSearch(true))}>
     <label class="sr-only" for="exercise-search">Buscar ejercicios</label>
     <span class="search-icon" aria-hidden="true"><Icon name="search" size={18} strokeWidth={2.2} /></span>
     <div class="search-field">
@@ -393,12 +398,12 @@
         maxlength={MAX_INPUT}
         bind:this={searchInput}
         bind:value={searchText}
-        on:input={onInput}
-        on:scroll={syncSearchScroll}
+        oninput={onInput}
+        onscroll={syncSearchScroll}
       />
     </div>
     {#if searchText}
-      <button class="search-clear" type="button" aria-label="Limpiar búsqueda" on:click={clearSearch}>
+      <button class="search-clear" type="button" aria-label="Limpiar búsqueda" onclick={clearSearch}>
         <Icon name="close" size={16} strokeWidth={2.4} />
       </button>
     {/if}
@@ -437,7 +442,7 @@
         <span class="similar-kicker">Similares a</span>
         <strong>{seedRef}</strong>
       </p>
-      <button class="back-btn" type="button" on:click={backToSearch}>
+      <button class="back-btn" type="button" onclick={backToSearch}>
         <Icon name="back" size={14} strokeWidth={2.2} /> Volver
       </button>
     </div>
@@ -457,7 +462,7 @@
       <span class="state-icon"><Icon name="alert" size={24} /></span>
       <strong>No se pudo completar la consulta</strong>
       <p>{error}</p>
-      <button class="btn dark small" type="button" on:click={() => runSearch(Boolean(activeSimilar), false)}>
+      <button class="btn dark small" type="button" onclick={() => runSearch(Boolean(activeSimilar), false)}>
         <Icon name="refresh" size={16} /> Reintentar
       </button>
     </div>
@@ -491,13 +496,13 @@
     {#if error}
       <div class="state-panel compact" role="alert">
         <p>{error}</p>
-        <button class="btn dark small" type="button" on:click={loadMore}>
+        <button class="btn dark small" type="button" onclick={loadMore}>
           <Icon name="refresh" size={16} /> Reintentar
         </button>
       </div>
     {:else if hasMore}
       <div class="more-wrap">
-        <button class="btn aqua" type="button" disabled={loadingMore} on:click={loadMore}>
+        <button class="btn aqua" type="button" disabled={loadingMore} onclick={loadMore}>
           {loadingMore ? 'Cargando…' : 'Cargar más'}
         </button>
       </div>

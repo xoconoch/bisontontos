@@ -1,17 +1,19 @@
 <script>
+  import { preventDefault } from 'svelte/legacy';
+
   import { api } from '$lib/api.js';
   import Turnstile from '$lib/Turnstile.svelte';
-  import { haptic, toast } from '$lib/ui.js';
+  import { haptic, toast } from '$lib/ui.svelte.js';
 
-  let name = '';
-  let email = '';
-  let message = '';
-  let website = '';
-  let token = '';
-  let turnstileKey = 0;
-  let error = '';
-  let sent = false;
-  let submitting = false;
+  let name = $state('');
+  let email = $state('');
+  let message = $state('');
+  let website = $state('');
+  let token = $state('');
+  let turnstileKey = $state(0);
+  let error = $state('');
+  let sent = $state(false);
+  let submitting = $state(false);
 
   async function submit() {
     error = '';
@@ -45,7 +47,7 @@
 <h1>Contacto</h1>
 <p>¿Eres profesor y quieres corregir o eliminar una reseña? ¿Encontraste un error en el directorio o en las aulas libres, o quieres reportar un problema general del sitio? Escríbenos por este formulario o al correo <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>.</p>
 
-<form on:submit|preventDefault={submit} style="max-width:640px">
+<form onsubmit={preventDefault(submit)} style="max-width:640px">
   <label class="field" for="name">Tu nombre</label>
   <input id="name" type="text" bind:value={name} maxlength="100" required autocomplete="name" autocapitalize="words" enterkeyhint="next" />
 

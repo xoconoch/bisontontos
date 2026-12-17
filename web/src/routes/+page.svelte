@@ -1,11 +1,14 @@
 <script>
+  import { run, preventDefault, createBubbler } from 'svelte/legacy';
+
+  const bubble = createBubbler();
   import { onMount, onDestroy, tick } from 'svelte';
   import { api, fmtAvg } from '$lib/api.js';
   import Icon from '$lib/Icon.svelte';
   import Sheet from '$lib/Sheet.svelte';
   import AddProfessorSheet from '$lib/AddProfessorSheet.svelte';
   import PullToRefresh from '$lib/PullToRefresh.svelte';
-  import { haptic, toast } from '$lib/ui.js';
+  import { haptic, toast } from '$lib/ui.svelte.js';
   import {
     getRecentSearches,
     addRecentSearch,
@@ -29,47 +32,35 @@
     ['recientes', 'Agregados recientemente', 'Primero los más nuevos']
   ];
 
-  let q = '';
-  let sort = 'resenas';
-  let verified = '';
+  let q = $state('');
+  let sort = $state('resenas');
+  let verified = $state('');
   let loadedPages = 1;
-  let total = 0;
-  let items = [];
-  let loading = false;
-  let loadingMore = false;
-  let error = '';
-  let moreError = '';
+  let total = $state(0);
+  let items = $state([]);
+  let loading = $state(false);
+  let loadingMore = $state(false);
+  let error = $state('');
+  let moreError = $state('');
   let searchTimer = null;
   let abortCtrl = null;
   let requestSeq = 0;
-  let firstLoadDone = false;
+  let firstLoadDone = $state(false);
 
-  let searchFocused = false;
-  let recentSearches = [];
+  let searchFocused = $state(false);
+  let recentSearches = $state([]);
   let blurTimer = null;
 
-  let filterOpen = false;
-  let draftSort = 'resenas';
-  let draftVerified = '';
-  let addOpen = false;
+  let filterOpen = $state(false);
+  let draftSort = $state('resenas');
+  let draftVerified = $state('');
+  let addOpen = $state(false);
 
-  let sentinel = null;
+  let sentinel = $state(null);
   let observer = null;
   let scrollRestoreTimer = null;
   let leavingViaCard = false;
 
-  $: filterCount = (sort !== 'resenas' ? 1 : 0) + (verified ? 1 : 0);
-  $: activeChips = [
-    ...(sort !== 'resenas' ? [{ key: 'orden', label: sortLabels[sort] || sort }] : []),
-    ...(verified ? [{ key: 'verificado', label: verified === 'si' ? 'Verificados' : 'No verificados' }] : [])
-  ];
-  $: canLoadMore = firstLoadDone && !loading && !loadingMore && items.length < total && !moreError && !error;
-  $: resultLabel = loading && !items.length ? 'Buscando…' : `${total} ${total === 1 ? 'profesor' : 'profesores'}`;
-  $: showRecent = searchFocused && !q.trim() && recentSearches.length > 0;
-  $: if (typeof window !== 'undefined') {
-    if (canLoadMore && sentinel) attachObserver();
-    else detachObserver();
-  }
   // Al tocar un enlace al directorio estando ya en Inicio, limpiamos la búsqueda activa
   // sin perder el orden/filtros recordados.
   function onDocumentClick(event) {
@@ -87,7 +78,7 @@
 
   function buildSearchParams() {
     const params = new URLSearchParams();
-    if (q.trim()) params.set('texto', q.trim());
+    if (q.trim()) params.set('buscar', q.trim());
     if (sort && sort !== 'resenas') params.set('orden', sort);
     if (verified) params.set('verificado', verified);
     return params;
@@ -123,10 +114,10 @@
 
   function readFiltersFromSearch(searchStr) {
     const sp = new URLSearchParams(searchStr || '');
-    const hasAnyParam = ['texto', 'orden', 'verificado'].some((key) => sp.has(key));
+    const hasAnyParam = ['buscar', 'orden', 'verificado'].some((key) => sp.has(key));
     const prefs = getDirectoryPrefs();
 
-    q = sp.get('texto') || '';
+    q = sp.get('buscar') || '';
     if (hasAnyParam) {
       const urlSort = sp.get('orden') || 'resenas';
       sort = ['resenas', 'promedio', 'nombre', 'recientes'].includes(urlSort) ? urlSort : 'resenas';
@@ -368,6 +359,20 @@
       else saveMemory(true);
     }
   });
+  let filterCount = $derived((sort !== 'resenas' ? 1 : 0) + (verified ? 1 : 0));
+  let activeChips = $derived([
+    ...(sort !== 'resenas' ? [{ key: 'orden', label: sortLabels[sort] || sort }] : []),
+    ...(verified ? [{ key: 'verificado', label: verified === 'si' ? 'Verificados' : 'No verificados' }] : [])
+  ]);
+  let canLoadMore = $derived(firstLoadDone && !loading && !loadingMore && items.length < total && !moreError && !error);
+  let resultLabel = $derived(loading && !items.length ? 'Buscando…' : `${total} ${total === 1 ? 'profesor' : 'profesores'}`);
+  let showRecent = $derived(searchFocused && !q.trim() && recentSearches.length > 0);
+  run(() => {
+    if (typeof window !== 'undefined') {
+      if (canLoadMore && sentinel) attachObserver();
+      else detachObserver();
+    }
+  });
 </script>
 
 <svelte:head><title>Bisontontos | FCFM UANL</title></svelte:head>
@@ -376,7 +381,7 @@
   <h1 class="sr-only">Bisontontos — Herramientas y recursos para la comunidad estudiantil de la FCFM UANL</h1>
 
   <div class="search-area">
-    <form class="search-toolbar" on:submit|preventDefault={submitSearch} role="search">
+    <form class="search-toolbar" onsubmit={preventDefault(submitSearch)} role="search">
       <div class="search-row">
         <div class="search-field-wrap">
           <div class="search-field">
@@ -384,9 +389,9 @@
             <input
               type="search"
               bind:value={q}
-              on:input={onQueryInput}
-              on:focus={onSearchFocus}
-              on:blur={onSearchBlur}
+              oninput={onQueryInput}
+              onfocus={onSearchFocus}
+              onblur={onSearchBlur}
               placeholder="Buscar profesor o materia"
               aria-label="Buscar profesor o materia"
               autocomplete="off"
@@ -396,7 +401,7 @@
               inputmode="search"
             />
             {#if q}
-              <button class="clear-btn" type="button" on:click={clearQuery} aria-label="Limpiar búsqueda">
+              <button class="clear-btn" type="button" onclick={clearQuery} aria-label="Limpiar búsqueda">
                 <Icon name="close" size={18} />
               </button>
             {/if}
@@ -406,10 +411,10 @@
             <div class="recent-panel" role="listbox" aria-label="Búsquedas recientes">
               <div class="recent-head">
                 <span>Búsquedas recientes</span>
-                <button class="link-btn" type="button" on:mousedown|preventDefault on:click={clearRecent}>Borrar</button>
+                <button class="link-btn" type="button" onmousedown={preventDefault(bubble('mousedown'))} onclick={clearRecent}>Borrar</button>
               </div>
               {#each recentSearches as term}
-                <button class="recent-item" type="button" role="option" aria-selected="false" on:mousedown|preventDefault on:click={() => selectRecent(term)}>
+                <button class="recent-item" type="button" role="option" aria-selected="false" onmousedown={preventDefault(bubble('mousedown'))} onclick={() => selectRecent(term)}>
                   <Icon name="clock" size={17} />
                   <span>{term}</span>
                 </button>
@@ -418,7 +423,7 @@
           {/if}
         </div>
 
-        <button class="filter-btn" type="button" on:click={openFilters} aria-label="Ordenar y filtrar profesores">
+        <button class="filter-btn" type="button" onclick={openFilters} aria-label="Ordenar y filtrar profesores">
           <Icon name="sliders" size={20} />
           <span>Filtros</span>
           {#if filterCount > 0}<span class="filter-count">{filterCount}</span>{/if}
@@ -433,13 +438,13 @@
     {#if activeChips.length}
       <div class="active-chips" aria-label="Filtros activos">
         {#each activeChips as chip (chip.key)}
-          <button class="filter-chip" type="button" on:click={() => clearChip(chip.key)} aria-label={`Quitar filtro ${chip.label}`}>
+          <button class="filter-chip" type="button" onclick={() => clearChip(chip.key)} aria-label={`Quitar filtro ${chip.label}`}>
             <span>{chip.label}</span>
             <Icon name="close" size={14} strokeWidth={2.6} />
           </button>
         {/each}
         {#if activeChips.length > 1}
-          <button class="link-btn clear-filters" type="button" on:click={clearAllFilters}>Limpiar todo</button>
+          <button class="link-btn clear-filters" type="button" onclick={clearAllFilters}>Limpiar todo</button>
         {/if}
       </div>
     {/if}
@@ -448,7 +453,7 @@
   {#if error}
     <div class="error-box inline-error">
       <span>{error}</span>
-      <button class="btn dark small" type="button" on:click={retry}>Reintentar</button>
+      <button class="btn dark small" type="button" onclick={retry}>Reintentar</button>
     </div>
   {/if}
 
@@ -469,15 +474,15 @@
       {#if !loading && items.length === 0 && !error}
         <div class="lead-box empty-state">
           <strong>No hay resultados con esa búsqueda.</strong>
-          <p>Prueba con otro nombre, limpia los filtros o <button class="inline-add" type="button" on:click={() => (addOpen = true)}>agrega al profesor</button> si no existe todavía.</p>
+          <p>Prueba con otro nombre, limpia los filtros o <button class="inline-add" type="button" onclick={() => (addOpen = true)}>agrega al profesor</button> si no existe todavía.</p>
           {#if filterCount > 0}
-            <button class="btn dark small" type="button" on:click={clearAllFilters}>Limpiar filtros</button>
+            <button class="btn dark small" type="button" onclick={clearAllFilters}>Limpiar filtros</button>
           {/if}
         </div>
       {/if}
 
       {#each items as p (p.slug)}
-        <a class="prof-card" href={`/profesor/${p.slug}`} on:click={onCardClick}>
+        <a class="prof-card" href={`/profesor/${p.slug}`} onclick={onCardClick}>
           <div>
             <div class="prof-name">
               {p.nombre}
@@ -509,10 +514,10 @@
         {:else if moreError}
           <div class="error-box inline-error">
             <span>{moreError}</span>
-            <button class="btn dark small" type="button" on:click={retry}>Reintentar</button>
+            <button class="btn dark small" type="button" onclick={retry}>Reintentar</button>
           </div>
         {:else}
-          <button class="btn dark load-more-btn" type="button" on:click={loadMore}>
+          <button class="btn dark load-more-btn" type="button" onclick={loadMore}>
             Cargar más · {items.length} de {total}
           </button>
         {/if}
@@ -525,7 +530,7 @@
 </PullToRefresh>
 
 <div class="add-cta">
-  <button class="btn cta-add" type="button" on:click={() => (addOpen = true)}>
+  <button class="btn cta-add" type="button" onclick={() => (addOpen = true)}>
     <Icon name="plus" size={19} strokeWidth={2.4} />
     Agregar profesor
   </button>
@@ -552,15 +557,15 @@
     <fieldset class="filter-group">
       <legend>Verificación</legend>
       <div class="segmented" role="group" aria-label="Filtrar por verificación">
-        <button class="segment" class:active={draftVerified === ''} type="button" on:click={() => (draftVerified = '')}>Todos</button>
-        <button class="segment" class:active={draftVerified === 'si'} type="button" on:click={() => (draftVerified = 'si')}>Verificados</button>
-        <button class="segment" class:active={draftVerified === 'no'} type="button" on:click={() => (draftVerified = 'no')}>No verificados</button>
+        <button class="segment" class:active={draftVerified === ''} type="button" onclick={() => (draftVerified = '')}>Todos</button>
+        <button class="segment" class:active={draftVerified === 'si'} type="button" onclick={() => (draftVerified = 'si')}>Verificados</button>
+        <button class="segment" class:active={draftVerified === 'no'} type="button" onclick={() => (draftVerified = 'no')}>No verificados</button>
       </div>
     </fieldset>
 
     <div class="filter-actions">
-      <button class="btn dark filter-btn-secondary" type="button" on:click={resetDraftFilters}>Restablecer</button>
-      <button class="btn filter-btn-primary" type="button" on:click={applyFilters}>Aplicar filtros</button>
+      <button class="btn dark filter-btn-secondary" type="button" onclick={resetDraftFilters}>Restablecer</button>
+      <button class="btn filter-btn-primary" type="button" onclick={applyFilters}>Aplicar filtros</button>
     </div>
   </div>
 </Sheet>

@@ -130,7 +130,7 @@ func reviewToES(r store.Review) reviewES {
 		URLOrigen: r.SourceURL, Calificacion: r.Rating, Dificultad: r.Difficulty,
 		VolveriaATomar: r.WouldTakeAgain, Comentario: r.Comment, Materia: r.Subject,
 		MateriaCanonica: r.CanonicalSubject, Periodo: r.Period, Etiquetas: tags,
-		Alias: r.Alias, CreadoEn: r.CreatedAt, ImportadoEn: r.ImportedAt, Estado: r.Status,
+		Alias: r.Alias, CreadoEn: r.CreatedAt, ImportadoEn: r.ImportedAt, Estado: estadoResenaES(r.Status),
 	}
 }
 

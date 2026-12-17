@@ -46,6 +46,7 @@ const (
 )
 
 type Server struct {
+	Version         string
 	Store           *store.Store
 	AdminPassword   string
 	SessionSecret   string
@@ -69,12 +70,12 @@ type Server struct {
 }
 
 type JobStatus struct {
-	Running bool   `json:"running"`
-	Message string `json:"message"`
-	Done    int    `json:"done"`
+	Running bool   `json:"en_curso"`
+	Message string `json:"mensaje"`
+	Done    int    `json:"hechos"`
 	Total   int    `json:"total"`
 	Error   string `json:"error"`
-	Updated string `json:"updated"`
+	Updated string `json:"actualizado_en"`
 }
 
 func validateAdminConfig(password, secret string) error {
@@ -196,73 +197,84 @@ func (s *Server) Routes() http.Handler {
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/configuracion", s.handleConfig)
 		r.Get("/estadisticas", s.handleStats)
-		r.Get("/resenas-recientes", s.handleRecentReviews)
+		r.Get("/resenas/recientes", s.handleRecentReviews)
 		r.Get("/profesores", s.handleListProfessors)
 		r.Get("/profesores/{slug}", s.handleGetProfessor)
 		r.Get("/profesores/{slug}/resenas", s.handleListReviews)
 		r.Post("/profesores", s.handleCreateProfessor)
 		r.Post("/profesores/{slug}/resenas", s.handleCreateReview)
-		r.Post("/resenas/{id}/reportar", s.handleReportReview)
+		r.Post("/resenas/{id}/reportes", s.handleReportReview)
 		r.Post("/solicitudes", s.handleCreateRequest)
 		r.Get("/aulas", s.handleAulas)
-		r.Post("/aulas/reportar", s.handleCreateAulaReport)
+		r.Post("/reportes-aula", s.handleCreateAulaReport)
 
 		r.Get("/ejercicios", s.handleListExercises)
 		r.Get("/ejercicios/facetas", s.handleExerciseFacets)
 		r.Get("/ejercicios/{id}", s.handleGetExercise)
 		r.Get("/ejercicios/{id}/similares", s.handleSimilarExercises)
-		r.Post("/ejercicios", s.requireScope("exercises:write", s.handleCreateExercises))
-		r.Put("/ejercicios/{id}", s.requireScope("exercises:write", s.handleUpdateExercise))
-		r.Delete("/ejercicios/{id}", s.requireScope("exercises:write", s.handleDeleteExercise))
 		r.Get("/figuras/{id}", s.handleGetFigure)
-		r.Post("/figuras", s.requireScope("exercises:write", s.handleUploadFigure))
 
-		r.Post("/admin/login", s.handleAdminLogin)
-		r.Post("/admin/logout", s.handleAdminLogout)
-		r.Get("/admin/me", s.adminOnly(s.handleAdminMe))
-		r.Get("/admin/stats", s.adminOnly(s.handleAdminStats))
-		r.Get("/admin/imports", s.adminOnly(s.handleAdminImports))
-		r.Get("/admin/professors", s.adminOnly(s.handleAdminListProfessors))
-		r.Post("/admin/professors/{id}/update", s.adminOnly(s.handleAdminUpdateProfessor))
-		r.Post("/admin/professors/merge", s.adminOnly(s.handleAdminMergeProfessors))
-		r.Delete("/admin/professors/{id}", s.adminOnly(s.handleAdminDeleteProfessor))
-		r.Get("/admin/reviews", s.adminOnly(s.handleAdminListReviews))
-		r.Post("/admin/reviews/{id}/status", s.adminOnly(s.handleAdminReviewStatus))
-		r.Delete("/admin/reviews/{id}", s.adminOnly(s.handleAdminDeleteReview))
-		r.Get("/admin/reports", s.adminOnly(s.handleAdminListReports))
-		r.Post("/admin/reports/{id}/resolve", s.adminOnly(s.handleAdminResolveReport))
-		r.Get("/admin/requests", s.adminOnly(s.handleAdminListRequests))
-		r.Post("/admin/requests/{id}/resolve", s.adminOnly(s.handleAdminResolveRequest))
-		r.Get("/admin/pending-links", s.adminOnly(s.handleAdminPendingLinks))
-		r.Post("/admin/pending-links/{id}/resolve", s.adminOnly(s.handleAdminResolvePending))
-		r.Post("/admin/pending-links/{id}/dismiss", s.adminOnly(s.handleAdminDismissPending))
-		r.Get("/admin/semesters", s.adminOnly(s.handleAdminSemesters))
-		r.Post("/admin/semesters/active", s.adminOnly(s.handleAdminSetActiveSemester))
-		r.Get("/admin/subjects", s.adminOnly(s.handleAdminSubjects))
-		r.Post("/admin/subjects", s.adminOnly(s.handleAdminCreateSubject))
-		r.Post("/admin/subjects/merge", s.adminOnly(s.handleAdminMergeSubjects))
-		r.Get("/admin/aulas/meta", s.adminOnly(s.handleAdminAulasMeta))
-		r.Get("/admin/aula-reports", s.adminOnly(s.handleAdminListAulaReports))
-		r.Post("/admin/aula-reports/{id}/approve", s.adminOnly(s.handleAdminApproveAulaReport))
-		r.Post("/admin/aula-reports/{id}/reject", s.adminOnly(s.handleAdminRejectAulaReport))
-		r.Get("/admin/aula-occupancies", s.adminOnly(s.handleAdminListAulaOccupancies))
-		r.Post("/admin/aula-occupancies", s.adminOnly(s.handleAdminCreateAulaOccupancy))
-		r.Post("/admin/aula-occupancies/{id}/update", s.adminOnly(s.handleAdminUpdateAulaOccupancy))
-		r.Delete("/admin/aula-occupancies/{id}", s.adminOnly(s.handleAdminDeleteAulaOccupancy))
-		r.Post("/admin/import/horarios", s.adminOnly(s.handleImportHorarios))
-		r.Post("/admin/import/misprofesores", s.adminOnly(s.handleImportMisProfesores))
-		r.Get("/admin/import/status", s.adminOnly(s.handleImportStatus))
-		r.Get("/admin/security-events", s.adminOnly(s.handleAdminSecurityEvents))
-		r.Get("/admin/tokens", s.adminOnly(s.handleAdminListTokens))
-		r.Post("/admin/tokens", s.adminOnly(s.handleAdminCreateToken))
-		r.Delete("/admin/tokens/{id}", s.adminOnly(s.handleAdminRevokeToken))
-		r.Post("/admin/exercises", s.adminOrScope("exercises:write", s.handleAdminCreateExercise))
-		r.Get("/admin/exercises/{id}/relations", s.adminOrScope("exercises:write", s.handleAdminListExerciseRelations))
-		r.Post("/admin/exercises/{id}/relations", s.adminOrScope("exercises:write", s.handleAdminAddExerciseRelation))
-		r.Delete("/admin/exercises/{id}/relations/{relationId}", s.adminOrScope("exercises:write", s.handleAdminDeleteExerciseRelation))
-		r.Post("/admin/exercises/{id}/figures", s.adminOrScope("exercises:write", s.handleAdminAddExerciseFigure))
-		r.Delete("/admin/exercises/{id}/figures/{figureId}", s.adminOrScope("exercises:write", s.handleAdminRemoveExerciseFigure))
-		r.Post("/admin/figuras", s.adminOrScope("exercises:write", s.handleUploadFigure))
+		r.Route("/admin", func(r chi.Router) {
+			r.Post("/sesion", s.handleAdminLogin)
+			r.Delete("/sesion", s.handleAdminLogout)
+			r.Get("/sesion", s.adminOnly(s.handleAdminMe))
+			r.Get("/estadisticas", s.adminOnly(s.handleAdminStats))
+			r.Get("/bitacora", s.adminOnly(s.handleAdminBitacora))
+			r.Get("/eventos-seguridad", s.adminOnly(s.handleAdminSecurityEvents))
+			r.Get("/tokens", s.adminOnly(s.handleAdminListTokens))
+			r.Post("/tokens", s.adminOnly(s.handleAdminCreateToken))
+			r.Delete("/tokens/{id}", s.adminOnly(s.handleAdminRevokeToken))
+
+			r.Get("/profesores", s.adminOnly(s.handleAdminListProfessors))
+			r.Patch("/profesores/{id}", s.adminOnly(s.handleAdminUpdateProfessor))
+			r.Delete("/profesores/{id}", s.adminOnly(s.handleAdminDeleteProfessor))
+			r.Post("/profesores/{id}/fusionar", s.adminOnly(s.handleAdminMergeProfessors))
+
+			r.Get("/resenas", s.adminOnly(s.handleAdminListReviews))
+			r.Patch("/resenas/{id}", s.adminOnly(s.handleAdminUpdateReview))
+			r.Delete("/resenas/{id}", s.adminOnly(s.handleAdminDeleteReview))
+
+			r.Get("/reportes", s.adminOnly(s.handleAdminListReports))
+			r.Patch("/reportes/{id}", s.adminOnly(s.handleAdminUpdateReport))
+
+			r.Get("/solicitudes", s.adminOnly(s.handleAdminListRequests))
+			r.Patch("/solicitudes/{id}", s.adminOnly(s.handleAdminUpdateRequest))
+
+			r.Get("/vinculaciones", s.adminOnly(s.handleAdminPendingLinks))
+			r.Patch("/vinculaciones/{id}", s.adminOnly(s.handleAdminUpdatePendingLink))
+
+			r.Get("/materias", s.adminOnly(s.handleAdminSubjects))
+			r.Post("/materias", s.adminOnly(s.handleAdminCreateSubject))
+			r.Post("/materias/{id}/fusionar", s.adminOnly(s.handleAdminMergeSubjects))
+
+			r.Get("/semestres", s.adminOnly(s.handleAdminSemesters))
+			r.Patch("/semestres/{nombre}", s.adminOnly(s.handleAdminUpdateSemester))
+
+			r.Get("/aulas/meta", s.adminOnly(s.handleAdminAulasMeta))
+
+			r.Get("/reportes-aula", s.adminOnly(s.handleAdminListAulaReports))
+			r.Patch("/reportes-aula/{id}", s.adminOnly(s.handleAdminUpdateAulaReport))
+
+			r.Get("/ocupaciones", s.adminOnly(s.handleAdminListAulaOccupancies))
+			r.Post("/ocupaciones", s.adminOnly(s.handleAdminCreateAulaOccupancy))
+			r.Patch("/ocupaciones/{id}", s.adminOnly(s.handleAdminUpdateAulaOccupancy))
+			r.Delete("/ocupaciones/{id}", s.adminOnly(s.handleAdminDeleteAulaOccupancy))
+
+			r.Get("/importaciones", s.adminOnly(s.handleAdminImports))
+			r.Post("/importaciones/horarios", s.adminOnly(s.handleImportHorarios))
+			r.Post("/importaciones/misprofesores", s.adminOnly(s.handleImportMisProfesores))
+			r.Get("/importaciones/misprofesores", s.adminOnly(s.handleImportStatus))
+
+			r.Post("/ejercicios", s.adminOrScope(scopeExercisesWrite, s.handleAdminCreateExercise))
+			r.Put("/ejercicios/{id}", s.adminOrScope(scopeExercisesWrite, s.handleUpdateExercise))
+			r.Delete("/ejercicios/{id}", s.adminOrScope(scopeExercisesWrite, s.handleDeleteExercise))
+			r.Get("/ejercicios/{id}/relaciones", s.adminOrScope(scopeExercisesWrite, s.handleAdminListExerciseRelations))
+			r.Post("/ejercicios/{id}/relaciones", s.adminOrScope(scopeExercisesWrite, s.handleAdminAddExerciseRelation))
+			r.Delete("/ejercicios/{id}/relaciones/{relationId}", s.adminOrScope(scopeExercisesWrite, s.handleAdminDeleteExerciseRelation))
+			r.Post("/ejercicios/{id}/figuras", s.adminOrScope(scopeExercisesWrite, s.handleAdminAddExerciseFigure))
+			r.Delete("/ejercicios/{id}/figuras/{figureId}", s.adminOrScope(scopeExercisesWrite, s.handleAdminRemoveExerciseFigure))
+			r.Post("/figuras", s.adminOrScope(scopeExercisesWrite, s.handleUploadFigure))
+		})
 	})
 	return r
 }
@@ -271,10 +283,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
 }
 
 func decodeJSON(r *http.Request, v any) error {
@@ -414,7 +422,7 @@ func subtleEqual(a, b string) bool {
 func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.validSession(r) {
-			writeErr(w, http.StatusUnauthorized, "sesión requerida")
+			writeErrCode(w, http.StatusUnauthorized, "no_autenticado", "sesión requerida")
 			return
 		}
 		next(w, r)
@@ -436,9 +444,9 @@ func (s *Server) adminOrScope(scope string, next http.HandlerFunc) http.HandlerF
 		}
 		if !ok {
 			if token != nil {
-				writeErr(w, http.StatusForbidden, "el token no tiene el scope requerido")
+				writeErrCode(w, http.StatusForbidden, "sin_permiso", "el token no tiene el scope requerido")
 			} else {
-				writeErr(w, http.StatusUnauthorized, "sesión requerida o token de API inválido")
+				writeErrCode(w, http.StatusUnauthorized, "no_autenticado", "sesión requerida o token de API inválido")
 			}
 			return
 		}

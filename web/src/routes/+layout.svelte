@@ -4,7 +4,7 @@
   import { fade } from 'svelte/transition';
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/stores';
-  import { loadConfig } from '$lib/stores.js';
+  import { loadConfig } from '$lib/stores.svelte.js';
   import { initPwa, isStandalone, promptInstall } from '$lib/pwa.js';
   import { hasInternalHistory, goBack } from '$lib/navigation.js';
   import Icon from '$lib/Icon.svelte';
@@ -13,8 +13,15 @@
   import InstallPrompt from '$lib/InstallPrompt.svelte';
   import Toasts from '$lib/Toasts.svelte';
   import ConfirmHost from '$lib/ConfirmHost.svelte';
+  /**
+   * @typedef {Object} Props
+   * @property {import('svelte').Snippet} [children]
+   */
 
-  let reduceMotion = false;
+  /** @type {Props} */
+  let { children } = $props();
+
+  let reduceMotion = $state(false);
 
   onMount(() => {
     reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -26,11 +33,11 @@
     if (from) hasInternalHistory.set(true);
   });
 
-  $: path = $page.url.pathname;
-  $: isRoot = path === '/';
-  $: showTabs = !path.startsWith('/admin');
-  $: barTitle =
-    path.startsWith('/profesor/')
+  let path = $derived($page.url.pathname);
+  let isRoot = $derived(path === '/');
+  let showTabs = $derived(!path.startsWith('/admin'));
+  let barTitle =
+    $derived(path.startsWith('/profesor/')
       ? 'Profesor'
       : path.startsWith('/contacto')
         ? 'Contacto'
@@ -44,7 +51,7 @@
             ? 'Términos'
             : path === '/privacidad'
               ? 'Privacidad'
-              : 'Bisontontos';
+              : 'Bisontontos');
 
   function active(prefix) {
     if (prefix === '/') return path === '/';
@@ -56,7 +63,7 @@
   <div class="gloss-panel">
     <header class="logo-wrap" class:subpage={!isRoot}>
       {#if !isRoot}
-        <button class="appbar-back" type="button" aria-label="Volver" on:click={() => goBack('/')}>
+        <button class="appbar-back" type="button" aria-label="Volver" onclick={() => goBack('/')}>
           <Icon name="back" size={25} strokeWidth={2.5} />
         </button>
         <span class="appbar-title">{barTitle}</span>
@@ -82,7 +89,7 @@
     <main class="content">
       {#key $page.url.pathname}
         <div class="page-view" in:fade={{ duration: reduceMotion ? 0 : 180 }}>
-          <slot />
+          {@render children?.()}
         </div>
       {/key}
     </main>
@@ -94,7 +101,7 @@
         <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>
         <a href="https://github.com/xoconoch/bisontontos" target="_blank" rel="noopener noreferrer">Fuente</a>
         {#if !$isStandalone}
-          <button class="footer-install" type="button" on:click={promptInstall}>
+          <button class="footer-install" type="button" onclick={promptInstall}>
             <Icon name="install" size={15} /> Instalar app
           </button>
         {/if}

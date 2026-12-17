@@ -20,7 +20,7 @@ Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como
 2. Configura la búsqueda semántica en `.env`: `ML_API_KEY`, `ML_URL`, `EMBEDDING_MODEL` y `EMBEDDING_DIM`. Si usas el contenedor `bisontontos-ml` incluido, deja `ML_URL=http://bisontontos-ml:8000`; si corre en otra máquina, apunta `ML_URL` a su URL. Para Intel GPU con OpenVINO se usa `PRIMARY_PROVIDER=OpenVINOExecutionProvider` y `PRIMARY_PROVIDER_OPTIONS` (ver `.env.example`); en una máquina sin `/dev/dri` elimina el bloque `devices` del servicio `bisontontos-ml` o usa `CPUExecutionProvider`.
 3. Ejecuta `docker compose --profile ml up -d` (o `docker compose up -d` si el servicio ML está en otra máquina y no quieres levantar el local). Si construyes las imágenes localmente, usa `docker build` en ambos repos antes de levantar.
 4. Espera a que el servicio ML descargue el modelo y responde `GET http://127.0.0.1:8000/health`.
-5. Abre `http://localhost:8080/admin`: desde la pestaña **Tokens API** puedes generar y revocar tokens para el pusher, y desde la pestaña **Ejercicios** puedes insertar un ejercicio manualmente con todos sus campos (fuentes Typst/KaTeX, resumen, metadata pedagógica y procedencia). El banco público está en `/ejercicios`.
+5. Abre `http://localhost:8080/admin`: en `/admin/tokens` puedes generar y revocar tokens para el pusher, y en `/admin/ejercicios` puedes insertar un ejercicio manualmente con todos sus campos (fuentes Typst/KaTeX, resumen, metadata pedagógica y procedencia). El banco público está en `/ejercicios`.
 
 Desde el panel de admin puedes importar el PDF de horarios (previsualizar, aplicar y marcar el semestre activo) e iniciar la importación de reseñas de MisProfesores en segundo plano, repetible sin duplicar reseñas.
 
@@ -30,9 +30,14 @@ También se puede importar por línea de comandos:
 go run . -import-horarios "<url-del-pdf>" -semester <etiqueta> -apply -activate
 go run . -import-misprofesores
 go run . -import-misprofesores -only-verified
+go run . -version
 ```
 
 La opción `-only-verified` importa únicamente reseñas de profesores ya verificados en el directorio oficial.
+
+### Versiones y releases
+
+La versión actual del binario se expone con `go run . -version`, en `GET /api/configuracion` (`version`) y en `docs/openapi.yaml`. Las releases se marcan con tags semver `vMAJOR.MINOR.PATCH` (empezando en `v1.0.0`); el workflow de Docker publica la imagen con el tag de la versión además de `latest`. El historial de cambios vive en [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Desarrollo local
 
@@ -47,19 +52,19 @@ Para recarga en caliente del frontend, ejecuta `go run .` en una terminal y `cd 
 
 ### Ejercicios y búsqueda semántica
 
-Los ejercicios viven en SQLite (no hay archivos de contenido versionados). Puedes insertarlos manualmente desde `/admin` → **Ejercicios** o cargarlos por API con un token de scope `exercises:write` creado en `/admin` → **Tokens API** (también existe el CLI para automatización):
+Los ejercicios viven en SQLite (no hay archivos de contenido versionados). Puedes insertarlos manualmente desde `/admin/ejercicios` o cargarlos por API con un token de scope `ejercicios:escribir` creado en `/admin/tokens` (también existe el CLI para automatización):
 
 ```bash
 # Crea un token (se muestra una sola vez)
-go run . -token-create pusher -token-scopes exercises:write
+go run . -token-create pusher -token-scopes ejercicios:escribir
 go run . -token-list
 go run . -token-revoke 1
 ```
 
 ```bash
-curl -X POST http://localhost:8080/api/ejercicios \
+curl -X POST http://localhost:8080/api/admin/ejercicios \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '[{
+  -d '{"ejercicios": [{
     "id_externo": "algebra-1",
     "identificacion": {
       "numero_ejercicio": "8", "seccion": "2.5", "capitulo": "2", "tipo_ejercicio": "regular"
@@ -71,6 +76,7 @@ curl -X POST http://localhost:8080/api/ejercicios \
       "dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Factorización",
       "nivel": "introductorio", "tipo": "cálculo",
       "competencias": ["factorizar", "resolver ecuaciones"],
+      "prerequisitos": ["productos notables"],
       "palabras_clave": ["ecuación cuadrática", "factorización"],
       "sinonimos": ["ecuación de segundo grado"]
     },
@@ -81,25 +87,27 @@ curl -X POST http://localhost:8080/api/ejercicios \
       "url_licencia": "https://creativecommons.org/licenses/by/4.0/",
       "idioma_original": "en", "atribucion": "Traducción propia"
     }
-  }]'
+  }]}'
 ```
 
-- Toda la API pública está en español (rutas, parámetros, claves de respuesta, enums y errores). La API de escritura de ejercicios usa el mismo esquema en español.
-- `POST /api/ejercicios` acepta un ejercicio, un arreglo o `{"ejercicios": [...]}`; crea o actualiza por `id_externo` (si se envía) y devuelve `{"elementos":[{"id","id_externo","creado"}],"creados":N,"actualizados":M}`.
-- `GET /api/ejercicios/{id}`, `PUT /api/ejercicios/{id}` y `DELETE /api/ejercicios/{id}` (escritura con token scope `exercises:write`).
-- `GET /api/ejercicios` es público (con rate limit por IP) y unifica explorar, filtrar y buscar. Parámetros: `texto` (opcional), filtros pedagógicos `dominio`, `tema`, `subtema`, `nivel`, `tipo`, `competencia`, `palabra_clave`; filtros bibliográficos `autor`, `titulo`, `editorial`, `anio`, `licencia`, `idioma`; filtros de identificación `ejercicio`, `seccion`, `capitulo`; paginación `limite`, `desplazamiento`; y `modo=crudo|centrado|hibrido` (por defecto `crudo`). Los filtros se pueden repetir o separar con coma (OR dentro del mismo filtro, AND entre filtros) y se normalizan sin acentos ni mayúsculas. Cuando se usa `ejercicio`, primero se devuelven todas las coincidencias primarias y después los ejercicios que enlazan a alguna de ellas. Sin `texto` explora por `actualizado_en` descendente; con `texto` intenta búsqueda semántica y combina el ranking vectorial con el índice léxico FTS5 (BM25 con prefijos) y búsqueda difusa por trigramas/edición; si el servicio ML no está disponible degrada a búsqueda léxica y responde `degradado: true`.
+- Toda la API está en español (rutas, parámetros, claves de respuesta, enums y errores). El contrato completo está en [`docs/openapi.yaml`](docs/openapi.yaml); un test de Go verifica que todas las rutas registradas estén documentadas.
+- Los errores usan la forma `{"error":{"codigo":"...","mensaje":"...","campos":{...}}}` (`campos` solo en validaciones). Las colecciones usan `{"elementos":[...]}`; las paginadas agregan `total`, `pagina` y `limite`.
+- `POST /api/admin/ejercicios` acepta siempre `{"ejercicios":[...]}` (hasta 500, 16 MB), aplica la validación estricta documentada, crea o actualiza por `id_externo` (si se envía) y devuelve `{"elementos":[{"id","id_externo","creado"}],"creados":N,"actualizados":M}`. Requiere sesión admin o Bearer con scope `ejercicios:escribir`.
+- `PUT /api/admin/ejercicios/{id}` y `DELETE /api/admin/ejercicios/{id}` (admin o Bearer `ejercicios:escribir`); `DELETE` responde `204`.
+- `GET /api/ejercicios` es público (con rate limit por IP) y unifica explorar, filtrar y buscar. Parámetros: `buscar` (opcional, máx. 500), filtros pedagógicos `dominio`, `tema`, `subtema`, `nivel`, `tipo`, `competencia`, `palabra_clave`; filtros bibliográficos `autor`, `titulo`, `editorial`, `anio`, `licencia`, `idioma`; filtros de identificación `ejercicio`, `seccion`, `capitulo`; paginación uniforme `pagina`, `limite` (máx. 100); y `modo=crudo|centrado|hibrido` (por defecto `crudo`). Los filtros se pueden repetir o separar con coma (OR dentro del mismo filtro, AND entre filtros) y se normalizan sin acentos ni mayúsculas. Cuando se usa `ejercicio`, primero se devuelven todas las coincidencias primarias y después los ejercicios que enlazan a alguna de ellas. Sin `buscar` explora por `actualizado_en` descendente; con `buscar` intenta búsqueda semántica y combina el ranking vectorial con el índice léxico FTS5 (BM25 con prefijos) y búsqueda difusa por trigramas/edición; si el servicio ML no está disponible degrada a búsqueda léxica y responde `degradado: true`.
 - Cada ejercicio incluye `identificacion` obligatoria al crear o actualizar: `{ "numero_ejercicio": "384", "seccion": "6.9", "capitulo": "6", "tipo_ejercicio": "regular|adicional|repaso" }`. Las referencias textuales como «ejercicio anterior», «expresión anterior» o «ejercicio 12» se resuelven por obra, sección y número y se devuelven en `referencias` para que la web las convierta en hipervínculos. Las relaciones manuales se devuelven además en `relacionados` cuando no tienen texto inline.
-- **Figuras:** `POST /api/figuras` (Bearer `exercises:write`) o `POST /api/admin/figuras` (sesión admin) reciben `multipart/form-data` con el campo `archivo` (JPEG, PNG o WebP, máx. 10 MB), optimizan automáticamente a WebP (máx. 1600 px de lado mayor, sin metadatos, orientación EXIF corregida) y devuelven `{id,url,ancho,alto,mime,bytes}`. Las imágenes se guardan en `<directorio de DB>/figuras/` y se sirven públicamente en `GET /api/figuras/{id}` con caché inmutable. Los ejercicios aceptan `figuras: [{id, figura_id o url, alt, leyenda?}]`; los marcadores `{{figura:fig-1}}` en `katex` insertan la figura en ese punto.
-- **Relaciones manuales:** `GET/POST /api/admin/exercises/{id}/relations` y `DELETE /api/admin/exercises/{id}/relations/{relationId}` permiten administrar relaciones manuales con o sin texto; las manuales con texto tienen prioridad sobre las automáticas y las manuales sin texto se muestran en «Ejercicios relacionados». Las figuras de ejercicios existentes se administran con `POST /api/admin/exercises/{id}/figures` y `DELETE /api/admin/exercises/{id}/figures/{figureId}`. Todos los endpoints admin de ejercicios, relaciones y figuras aceptan también `Authorization: Bearer <token>` con scope `exercises:write`.
-- `GET /api/ejercicios/facetas` devuelve conteos disyuntivos por `dominios`, `temas`, `niveles`, `tipos` e `idiomas`, aplicando el resto de filtros y `texto`.
-- `GET /api/ejercicios/{id}/similares` usa solo el vector almacenado. Todas las respuestas usan `elementos`, `limite`, `desplazamiento`, `hay_mas` y `modo`.
+- **Figuras:** `POST /api/admin/figuras` (sesión admin o Bearer `ejercicios:escribir`) recibe `multipart/form-data` con el campo `archivo` (JPEG, PNG o WebP, máx. 10 MB), optimiza automáticamente a WebP (máx. 1600 px de lado mayor, sin metadatos, orientación EXIF corregida) y devuelve `{id,url,ancho,alto,mime,bytes}`. Las imágenes se guardan en `<directorio de DB>/figuras/` y se sirven públicamente en `GET /api/figuras/{id}` con caché inmutable. Los ejercicios aceptan `figuras: [{id, figura_id o url, alt, leyenda?}]`; los marcadores `{{figura:fig-1}}` en `katex` insertan la figura en ese punto.
+- **Relaciones manuales:** `GET/POST /api/admin/ejercicios/{id}/relaciones` y `DELETE /api/admin/ejercicios/{id}/relaciones/{relationId}` (204) permiten administrar relaciones manuales con o sin texto; las manuales con texto tienen prioridad sobre las automáticas y las manuales sin texto se muestran en «Ejercicios relacionados». Las figuras de ejercicios existentes se administran con `POST /api/admin/ejercicios/{id}/figuras` y `DELETE /api/admin/ejercicios/{id}/figuras/{figureId}`. Todos los endpoints admin de ejercicios, relaciones y figuras aceptan sesión admin o `Authorization: Bearer <token>` con scope `ejercicios:escribir`.
+- `GET /api/ejercicios/facetas` devuelve conteos disyuntivos por `dominios`, `temas`, `niveles`, `tipos` e `idiomas`, aplicando el resto de filtros y `buscar`.
+- `GET /api/ejercicios/{id}/similares` usa solo el vector almacenado. Las respuestas de listado usan `elementos`, `total`, `pagina`, `limite`, `modo` y `degradado`/`embebido` según corresponda.
 - Al cambiar `katex` o `resumen` de un ejercicio su vector se invalida y queda pendiente; queda excluido de resultados vectoriales hasta que se recalcule. `DELETE` es duro.
 - El texto que se embebe se deriva de forma determinista desde KaTeX (se quitan comandos LaTeX) y la metadata de procedencia no entra al vector.
 - Para generar payloads enriquecidos de forma consistente (resumen, metadata pedagógica, Typst con `dif`, KaTeX y procedencia) puedes usar el prompt de `docs/prompt-ejercicios.md`.
-- Dos campos **opcionales aportados por el pusher** (no los genera el servidor):
+- Dos campos **aportados por el cliente** (no los genera el servidor):
   - `resumen`: resumen en lenguaje natural del ejercicio; se antepone al texto que se embebe y se indexa en FTS5. Cambiarlo invalida el vector para recalcularlo.
   - `pedagogico`: objeto JSON libre con metadata pedagógica (dominio, tema, subtema, nivel, tipo, competencias, palabras clave, sinónimos); se guarda, se devuelve en la API y se indexa para filtros, facetas y búsqueda léxica, pero no entra al embedding. Debe ser un objeto JSON (máximo 4000 caracteres en `resumen`).
-- Otras rutas públicas en español: `/api/configuracion`, `/api/estadisticas`, `/api/resenas-recientes`, `/api/profesores`, `/api/profesores/{slug}`, `/api/profesores/{slug}/resenas`, `/api/solicitudes`, `/api/aulas` y `/api/aulas/reportar`. El panel `/api/admin/*` conserva sus rutas internas.
+- **Rutas públicas:** `GET /api/configuracion`, `GET /api/estadisticas`, `GET /api/resenas/recientes`, `GET/POST /api/profesores`, `GET /api/profesores/{slug}`, `GET/POST /api/profesores/{slug}/resenas`, `POST /api/resenas/{id}/reportes`, `POST /api/solicitudes`, `GET /api/aulas`, `POST /api/reportes-aula`, `GET /api/ejercicios`, `GET /api/ejercicios/facetas`, `GET /api/ejercicios/{id}`, `GET /api/ejercicios/{id}/similares` y `GET /api/figuras/{id}`.
+- **Rutas admin:** todo lo autenticado vive bajo `/api/admin` (sesión, estadísticas, bitácora, eventos-seguridad, tokens, profesores, reseñas, reportes, solicitudes, vinculaciones, materias, semestres, aulas/meta, reportes-aula, ocupaciones, importaciones, ejercicios y figuras). Consulta `docs/openapi.yaml` para métodos, payloads y códigos.
 
 #### Servicio ML (`bisontontos-ml`)
 

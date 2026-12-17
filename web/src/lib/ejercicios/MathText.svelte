@@ -1,13 +1,21 @@
 <script>
+  import { run } from 'svelte/legacy';
+
   import renderMathInElement from 'katex/contrib/auto-render';
   import 'katex/dist/katex.min.css';
 
-  export let source = '';
-  export let references = [];
-  export let figures = [];
+  /**
+   * @typedef {Object} Props
+   * @property {string} [source]
+   * @property {any} [references]
+   * @property {any} [figures]
+   */
 
-  let el;
-  let renderedKey = null;
+  /** @type {Props} */
+  let { source = '', references = [], figures = [] } = $props();
+
+  let el = $state();
+  let renderedKey = $state(null);
 
   const options = {
     delimiters: [
@@ -121,11 +129,13 @@
     renderMathInElement(el, options);
   }
 
-  $: renderKey = `${source || ''}\u0000${JSON.stringify(references || [])}\u0000${JSON.stringify(figures || [])}`;
-  $: if (el && renderKey !== renderedKey) {
-    renderedKey = renderKey;
-    renderSource();
-  }
+  let renderKey = $derived(`${source || ''}\u0000${JSON.stringify(references || [])}\u0000${JSON.stringify(figures || [])}`);
+  run(() => {
+    if (el && renderKey !== renderedKey) {
+      renderedKey = renderKey;
+      renderSource();
+    }
+  });
 </script>
 
 <div class="math-text" bind:this={el}></div>

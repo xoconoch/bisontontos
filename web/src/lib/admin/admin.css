@@ -1,0 +1,53 @@
+.admin-shell { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 16px 64px; box-sizing: border-box; overflow-x: clip; }
+.admin-shell, .admin-shell * { box-sizing: border-box; }
+.admin-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.admin-top h1 { margin: 0; font-size: 1.55rem; }
+.admin-layout { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
+.admin-nav { background: #fff; border: 2px solid #e6dbe0; border-radius: 14px; padding: 12px; position: sticky; top: 12px; min-width: 0; }
+.admin-nav h3 { margin: 12px 8px 4px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: .08em; color: #8a6b76; }
+.admin-nav a { display: block; padding: 8px 10px; border-radius: 9px; color: #3a2a30; text-decoration: none; font-weight: 600; font-size: 0.92rem; }
+.admin-nav a:hover { background: #f8eef2; }
+.admin-nav a.active { background: #7a1f3d; color: #fff; }
+.admin-main { min-width: 0; max-width: 100%; display: grid; gap: 18px; }
+.admin-main > * { min-width: 0; max-width: 100%; }
+.admin-card { background: #fff; border: 2px solid #e6dbe0; border-radius: 14px; padding: 18px; min-width: 0; max-width: 100%; }
+.admin-card h2 { margin: 0 0 12px; font-size: 1.1rem; }
+.admin-card h3 { margin: 16px 0 8px; font-size: 0.98rem; }
+.admin-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.admin-field { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; color: #6b4c58; }
+.admin-field input, .admin-field select, .admin-field textarea, .admin-input {
+  font: inherit; padding: 8px 10px; border: 1.5px solid #d9c7cf; border-radius: 9px; background: #fff; color: #2e1f26; min-width: 0;
+}
+.admin-field textarea { min-height: 90px; }
+.admin-btn { font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 9px; border: 1.5px solid #7a1f3d; background: #7a1f3d; color: #fff; cursor: pointer; }
+.admin-btn:hover { filter: brightness(1.08); }
+.admin-btn:disabled { opacity: .55; cursor: not-allowed; }
+.admin-btn.secondary { background: #fff; color: #7a1f3d; }
+.admin-btn.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+.admin-btn.small { padding: 5px 9px; font-size: 0.82rem; }
+.admin-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.admin-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.admin-table th, .admin-table td { text-align: left; padding: 8px 9px; border-bottom: 1px solid #eee2e7; vertical-align: top; }
+.admin-table th { font-size: 0.76rem; text-transform: uppercase; letter-spacing: .04em; color: #8a6b76; }
+.admin-muted { color: #7c6570; font-size: 0.86rem; }
+.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; min-width: 0; }
+.admin-stat { background: #fbf4f7; border: 1.5px solid #ecdbe2; border-radius: 12px; padding: 14px; min-width: 0; }
+.admin-stat b { display: block; font-size: 1.6rem; color: #7a1f3d; }
+.admin-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #f1e4ea; font-size: 0.76rem; font-weight: 700; }
+.admin-badge.ok { background: #dff3e5; color: #17663a; }
+.admin-badge.warn { background: #fff1cc; color: #825600; }
+.admin-badge.error { background: #fde0dd; color: #8c1d18; }
+.admin-error { color: #a51c1c; font-weight: 600; }
+.admin-success { color: #17663a; font-weight: 600; }
+.admin-grid-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; min-width: 0; }
+.admin-list { display: grid; gap: 10px; min-width: 0; }
+.admin-item { border: 1.5px solid #eee2e7; border-radius: 10px; padding: 12px; min-width: 0; max-width: 100%; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.admin-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.83rem; word-break: break-all; background: #f7f1f4; padding: 8px; border-radius: 8px; }
+.admin-field { min-width: 0; max-width: 100%; }
+.admin-field input, .admin-field select, .admin-field textarea, .admin-input { max-width: 100%; }
+@media (max-width: 820px) {
+  .admin-layout { grid-template-columns: minmax(0, 1fr); }
+  .admin-nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+  .admin-nav h3 { width: 100%; }
+}

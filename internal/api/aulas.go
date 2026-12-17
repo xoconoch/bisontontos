@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -91,7 +90,7 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if body.Website != "" {
-		writeJSON(w, 200, map[string]any{"correcto": true, "duplicado": false, "mensaje": "Reporte enviado. Quedará pendiente de revisión."})
+		writeJSON(w, 200, map[string]any{"duplicado": false, "mensaje": "Reporte enviado. Quedará pendiente de revisión."})
 		return
 	}
 	ip := s.hashIP(r)
@@ -100,7 +99,7 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !s.verifyTurnstile(body.TurnstileToken) {
-		writeErr(w, 400, "verificación captcha fallida")
+		writeErrCode(w, 400, "captcha_fallido", "verificación captcha fallida")
 		return
 	}
 	sem, err := s.Store.ActiveSemester()
@@ -109,7 +108,7 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if sem == nil {
-		writeErr(w, 400, "no hay un semestre activo con horario de aulas")
+		writeErr(w, 422, "no hay un semestre activo con horario de aulas")
 		return
 	}
 	meta, err := s.Store.AulaScheduleMeta(sem.Name)
@@ -119,12 +118,12 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 	}
 	room, err := validateAulaSlot(meta, body.Room, body.Day, body.StartMin, body.EndMin)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeValidation(w, 400, map[string]string{"aula": err.Error()}, err.Error())
 		return
 	}
 	note, err := normalizeAulaNote(body.Note)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeValidation(w, 400, map[string]string{"nota": err.Error()}, err.Error())
 		return
 	}
 	duplicate, err := s.Store.CreateAulaReport(sem.Name, room, body.Day, body.StartMin, body.EndMin, note, ip)
@@ -133,10 +132,10 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if duplicate {
-		writeJSON(w, 200, map[string]any{"correcto": true, "duplicado": true, "mensaje": "Este reporte ya está en revisión."})
+		writeJSON(w, 200, map[string]any{"duplicado": true, "mensaje": "Este reporte ya está en revisión."})
 		return
 	}
-	writeJSON(w, 201, map[string]any{"correcto": true, "duplicado": false, "mensaje": "Reporte enviado. Quedará pendiente de revisión."})
+	writeJSON(w, 201, map[string]any{"duplicado": false, "mensaje": "Reporte enviado. Quedará pendiente de revisión."})
 }
 
 func (s *Server) handleAdminSemesters(w http.ResponseWriter, r *http.Request) {
@@ -145,18 +144,26 @@ func (s *Server) handleAdminSemesters(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "error al listar semestres")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, 200, map[string]any{"elementos": semestersToES(items)})
 }
 
-func (s *Server) handleAdminSetActiveSemester(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Semester string `json:"semester"`
-	}
-	if err := decodeJSON(r, &body); err != nil || strings.TrimSpace(body.Semester) == "" {
-		writeErr(w, 400, "semestre inválido")
+func (s *Server) handleAdminUpdateSemester(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(chiURLParam(r, "nombre"))
+	if name == "" {
+		writeValidation(w, 400, map[string]string{"nombre": "inválido"}, "semestre inválido")
 		return
 	}
-	name := strings.TrimSpace(body.Semester)
+	var body struct {
+		Activo *bool `json:"activo"`
+	}
+	if err := decodeJSON(r, &body); err != nil || body.Activo == nil {
+		writeValidation(w, 400, map[string]string{"activo": "es obligatorio"}, "solicitud inválida")
+		return
+	}
+	if !*body.Activo {
+		writeErr(w, 422, "no se puede desactivar el semestre activo; activa otro semestre")
+		return
+	}
 	if err := s.Store.SetActiveSemester(name); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeErr(w, 404, "semestre no encontrado")
@@ -171,7 +178,13 @@ func (s *Server) handleAdminSetActiveSemester(w http.ResponseWriter, r *http.Req
 		writeErr(w, 500, "error al listar semestres")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "items": items})
+	for _, it := range items {
+		if it.Name == name {
+			writeJSON(w, 200, semesterToES(it))
+			return
+		}
+	}
+	writeErr(w, 404, "semestre no encontrado")
 }
 
 func (s *Server) handleAdminAulasMeta(w http.ResponseWriter, r *http.Request) {
@@ -180,35 +193,48 @@ func (s *Server) handleAdminAulasMeta(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "error al listar semestres")
 		return
 	}
-	items := make([]store.AulaScheduleMeta, 0, len(sems))
+	items := make([]aulaScheduleMetaES, 0, len(sems))
 	for _, sem := range sems {
 		meta, err := s.Store.AulaScheduleMeta(sem.Name)
 		if err != nil {
 			writeErr(w, 500, "error al consultar horarios de aulas")
 			return
 		}
-		items = append(items, *meta)
+		items = append(items, aulaScheduleMetaToES(*meta))
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, 200, map[string]any{"elementos": items})
 }
 
 func (s *Server) handleAdminListAulaReports(w http.ResponseWriter, r *http.Request) {
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	if status == "" {
-		status = "pending"
-	}
-	items, err := s.Store.ListAulaReports(status, 100)
+	estado := strings.TrimSpace(r.URL.Query().Get("estado"))
+	items, err := s.Store.ListAulaReports("", 100)
 	if err != nil {
 		writeErr(w, 500, "error al listar reportes de aula")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	out := make([]aulaReportES, 0, len(items))
+	wanted := ""
+	if estado != "" && estado != "todos" {
+		var ok bool
+		wanted, ok = estadoAulaReporteStore(estado)
+		if !ok {
+			writeValidation(w, 400, map[string]string{"estado": "debe ser pendiente, aprobado, rechazado o todos"}, "estado inválido")
+			return
+		}
+	}
+	for _, it := range items {
+		if wanted != "" && it.Status != wanted {
+			continue
+		}
+		out = append(out, aulaReportToES(it))
+	}
+	writeJSON(w, 200, map[string]any{"elementos": out})
 }
 
-func (s *Server) handleAdminApproveAulaReport(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chiURLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		writeErr(w, 400, "id inválido")
+func (s *Server) handleAdminUpdateAulaReport(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeValidation(w, 400, map[string]string{"id": "inválido"}, "id inválido")
 		return
 	}
 	report, err := s.Store.GetAulaReport(id)
@@ -221,67 +247,97 @@ func (s *Server) handleAdminApproveAulaReport(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var body struct {
-		Room     string `json:"room"`
-		Day      int    `json:"day"`
-		StartMin int    `json:"start_min"`
-		EndMin   int    `json:"end_min"`
-		Note     string `json:"note"`
+		Estado    string  `json:"estado"`
+		Aula      *string `json:"aula"`
+		Dia       *int    `json:"dia"`
+		InicioMin *int    `json:"inicio_min"`
+		FinMin    *int    `json:"fin_min"`
+		Nota      *string `json:"nota"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
 		return
 	}
-	meta, err := s.Store.AulaScheduleMeta(report.Semester)
-	if err != nil {
-		writeErr(w, 500, "no se pudo consultar el horario del semestre")
-		return
-	}
-	room, err := validateAulaSlot(meta, body.Room, body.Day, body.StartMin, body.EndMin)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	note, err := normalizeAulaNote(body.Note)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	occ, err := s.Store.ApproveAulaReport(id, room, body.Day, body.StartMin, body.EndMin, note)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeErr(w, 404, "reporte no encontrado")
+	switch body.Estado {
+	case "aprobado":
+		room := report.Room
+		if body.Aula != nil {
+			room = *body.Aula
+		}
+		day := report.Day
+		if body.Dia != nil {
+			day = *body.Dia
+		}
+		start := report.StartMin
+		if body.InicioMin != nil {
+			start = *body.InicioMin
+		}
+		end := report.EndMin
+		if body.FinMin != nil {
+			end = *body.FinMin
+		}
+		noteRaw := report.Note
+		if body.Nota != nil {
+			noteRaw = *body.Nota
+		}
+		meta, err := s.Store.AulaScheduleMeta(report.Semester)
+		if err != nil {
+			writeErr(w, 500, "no se pudo consultar el horario del semestre")
 			return
 		}
-		if errors.Is(err, store.ErrAulaReportNotPending) {
-			writeErr(w, 409, "el reporte ya fue revisado")
+		normalizedRoom, err := validateAulaSlot(meta, room, day, start, end)
+		if err != nil {
+			writeValidation(w, 400, map[string]string{"aula": err.Error()}, err.Error())
 			return
 		}
-		writeErr(w, 500, "no se pudo aprobar el reporte")
-		return
-	}
-	s.Store.LogImport("aula ocupada", "ocupación manual aprobada: "+room)
-	writeJSON(w, 200, map[string]any{"ok": true, "occupancy": occ})
-}
-
-func (s *Server) handleAdminRejectAulaReport(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chiURLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		writeErr(w, 400, "id inválido")
-		return
-	}
-	if err := s.Store.RejectAulaReport(id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeErr(w, 404, "reporte no encontrado")
+		note, err := normalizeAulaNote(noteRaw)
+		if err != nil {
+			writeValidation(w, 400, map[string]string{"nota": err.Error()}, err.Error())
 			return
 		}
-		if errors.Is(err, store.ErrAulaReportNotPending) {
-			writeErr(w, 409, "el reporte ya fue revisado")
+		occ, err := s.Store.ApproveAulaReport(id, normalizedRoom, day, start, end, note)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeErr(w, 404, "reporte no encontrado")
+				return
+			}
+			if errors.Is(err, store.ErrAulaReportNotPending) {
+				writeErr(w, 409, "el reporte ya fue revisado")
+				return
+			}
+			writeErr(w, 500, "no se pudo aprobar el reporte")
 			return
 		}
-		writeErr(w, 500, "no se pudo rechazar el reporte")
-		return
+		s.Store.LogImport("aula ocupada", "ocupación manual aprobada: "+normalizedRoom)
+		updated, err := s.Store.GetAulaReport(id)
+		if err != nil {
+			writeErr(w, 500, "no se pudo consultar el reporte actualizado")
+			return
+		}
+		_ = occ
+		writeJSON(w, 200, aulaReportToES(*updated))
+	case "rechazado":
+		if err := s.Store.RejectAulaReport(id); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeErr(w, 404, "reporte no encontrado")
+				return
+			}
+			if errors.Is(err, store.ErrAulaReportNotPending) {
+				writeErr(w, 409, "el reporte ya fue revisado")
+				return
+			}
+			writeErr(w, 500, "no se pudo rechazar el reporte")
+			return
+		}
+		updated, err := s.Store.GetAulaReport(id)
+		if err != nil {
+			writeErr(w, 500, "no se pudo consultar el reporte actualizado")
+			return
+		}
+		writeJSON(w, 200, aulaReportToES(*updated))
+	default:
+		writeValidation(w, 400, map[string]string{"estado": "debe ser aprobado o rechazado"}, "estado inválido")
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) handleAdminListAulaOccupancies(w http.ResponseWriter, r *http.Request) {
@@ -290,17 +346,21 @@ func (s *Server) handleAdminListAulaOccupancies(w http.ResponseWriter, r *http.R
 		writeErr(w, 500, "error al listar ocupaciones manuales")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	out := make([]aulaOccupancyES, 0, len(items))
+	for _, it := range items {
+		out = append(out, aulaOccupancyToES(it))
+	}
+	writeJSON(w, 200, map[string]any{"elementos": out})
 }
 
 func (s *Server) handleAdminCreateAulaOccupancy(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Semester string `json:"semester"`
-		Room     string `json:"room"`
-		Day      int    `json:"day"`
-		StartMin int    `json:"start_min"`
-		EndMin   int    `json:"end_min"`
-		Note     string `json:"note"`
+		Semester string `json:"semestre"`
+		Room     string `json:"aula"`
+		Day      int    `json:"dia"`
+		StartMin int    `json:"inicio_min"`
+		EndMin   int    `json:"fin_min"`
+		Note     string `json:"nota"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -314,7 +374,7 @@ func (s *Server) handleAdminCreateAulaOccupancy(w http.ResponseWriter, r *http.R
 			return
 		}
 		if sem == nil {
-			writeErr(w, 400, "no hay semestre activo")
+			writeErr(w, 422, "no hay semestre activo")
 			return
 		}
 		semester = sem.Name
@@ -325,17 +385,17 @@ func (s *Server) handleAdminCreateAulaOccupancy(w http.ResponseWriter, r *http.R
 		return
 	}
 	if !meta.Available {
-		writeErr(w, 400, "el semestre no tiene un horario de aulas disponible")
+		writeValidation(w, 400, map[string]string{"semestre": "no tiene horario de aulas disponible"}, "el semestre no tiene un horario de aulas disponible")
 		return
 	}
 	room, err := validateAulaSlot(meta, body.Room, body.Day, body.StartMin, body.EndMin)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeValidation(w, 400, map[string]string{"aula": err.Error()}, err.Error())
 		return
 	}
 	note, err := normalizeAulaNote(body.Note)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeValidation(w, 400, map[string]string{"nota": err.Error()}, err.Error())
 		return
 	}
 	occ, err := s.Store.CreateAulaOccupancy(store.AulaOccupancy{
@@ -346,13 +406,13 @@ func (s *Server) handleAdminCreateAulaOccupancy(w http.ResponseWriter, r *http.R
 		return
 	}
 	s.Store.LogImport("aula ocupada", "ocupación manual creada: "+room)
-	writeJSON(w, 201, map[string]any{"ok": true, "occupancy": occ})
+	writeJSON(w, 201, aulaOccupancyToES(*occ))
 }
 
 func (s *Server) handleAdminUpdateAulaOccupancy(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chiURLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		writeErr(w, 400, "id inválido")
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeValidation(w, 400, map[string]string{"id": "inválido"}, "id inválido")
 		return
 	}
 	existing, err := s.Store.GetAulaOccupancy(id)
@@ -365,11 +425,11 @@ func (s *Server) handleAdminUpdateAulaOccupancy(w http.ResponseWriter, r *http.R
 		return
 	}
 	var body struct {
-		Room     string `json:"room"`
-		Day      int    `json:"day"`
-		StartMin int    `json:"start_min"`
-		EndMin   int    `json:"end_min"`
-		Note     string `json:"note"`
+		Room     string `json:"aula"`
+		Day      int    `json:"dia"`
+		StartMin int    `json:"inicio_min"`
+		EndMin   int    `json:"fin_min"`
+		Note     string `json:"nota"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -382,12 +442,12 @@ func (s *Server) handleAdminUpdateAulaOccupancy(w http.ResponseWriter, r *http.R
 	}
 	room, err := validateAulaSlot(meta, body.Room, body.Day, body.StartMin, body.EndMin)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeValidation(w, 400, map[string]string{"aula": err.Error()}, err.Error())
 		return
 	}
 	note, err := normalizeAulaNote(body.Note)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeValidation(w, 400, map[string]string{"nota": err.Error()}, err.Error())
 		return
 	}
 	occ, err := s.Store.UpdateAulaOccupancy(id, room, body.Day, body.StartMin, body.EndMin, note)
@@ -399,13 +459,13 @@ func (s *Server) handleAdminUpdateAulaOccupancy(w http.ResponseWriter, r *http.R
 		writeErr(w, 500, "no se pudo actualizar la ocupación")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "occupancy": occ})
+	writeJSON(w, 200, aulaOccupancyToES(*occ))
 }
 
 func (s *Server) handleAdminDeleteAulaOccupancy(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chiURLParam(r, "id"), 10, 64)
-	if err != nil || id <= 0 {
-		writeErr(w, 400, "id inválido")
+	id, ok := parseIDParam(r, "id")
+	if !ok {
+		writeValidation(w, 400, map[string]string{"id": "inválido"}, "id inválido")
 		return
 	}
 	if err := s.Store.DeleteAulaOccupancy(id); err != nil {
@@ -416,5 +476,5 @@ func (s *Server) handleAdminDeleteAulaOccupancy(w http.ResponseWriter, r *http.R
 		writeErr(w, 500, "no se pudo eliminar la ocupación")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	w.WriteHeader(http.StatusNoContent)
 }

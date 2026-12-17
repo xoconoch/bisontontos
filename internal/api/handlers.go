@@ -19,6 +19,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		subjects = []store.Subject{}
 	}
 	writeJSON(w, 200, map[string]any{
+		"version":               s.Version,
 		"clave_sitio_turnstile": s.TurnstileKey,
 		"materias":              subjectsToES(subjects),
 	})
@@ -40,41 +41,42 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func professorSortStore(orden string) string {
+	switch strings.TrimPrefix(orden, "-") {
+	case "nombre":
+		return "name"
+	case "promedio":
+		return "rating"
+	case "recientes", "creado_en":
+		return "recent"
+	case "resenas":
+		return "reviews"
+	default:
+		return ""
+	}
+}
+
+func verifiedFilterStore(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "si", "true", "1", "verificado", "verificados":
+		return "verified"
+	case "no", "false", "0", "no_verificado", "no_verificados":
+		return "unverified"
+	default:
+		return ""
+	}
+}
+
 func (s *Server) handleListProfessors(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("pagina"))
-	if page < 1 {
-		page = 1
-	}
-	limit, _ := strconv.Atoi(q.Get("limite"))
-	if limit <= 0 || limit > 100 {
-		limit = 24
-	}
-	verified := ""
-	switch q.Get("verificado") {
-	case "si":
-		verified = "verified"
-	case "no":
-		verified = "unverified"
-	}
-	sortParam := ""
-	switch q.Get("orden") {
-	case "nombre":
-		sortParam = "name"
-	case "promedio":
-		sortParam = "rating"
-	case "recientes":
-		sortParam = "recent"
-	case "resenas":
-		sortParam = "reviews"
-	}
+	page, limit, offset := parsePagination(r, 24, 100)
 	f := store.ProfessorFilter{
-		Query:      strings.TrimSpace(q.Get("texto")),
-		Verified:   verified,
+		Query:      searchParam(r),
+		Verified:   verifiedFilterStore(q.Get("verificado")),
 		Department: strings.TrimSpace(q.Get("departamento")),
-		Sort:       sortParam,
+		Sort:       professorSortStore(q.Get("orden")),
 		Limit:      limit,
-		Offset:     (page - 1) * limit,
+		Offset:     offset,
 	}
 	items, total, err := s.Store.ListProfessors(f)
 	if err != nil {
@@ -86,10 +88,7 @@ func (s *Server) handleListProfessors(w http.ResponseWriter, r *http.Request) {
 		out = append(out, professorToES(&items[i]))
 	}
 	writeJSON(w, 200, map[string]any{
-		"elementos": out,
-		"total":     total,
-		"pagina":    page,
-		"limite":    limit,
+		"elementos": out, "total": total, "pagina": page, "limite": limit,
 	})
 }
 
@@ -138,7 +137,7 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 	}
 	name := cleanText(body.Name)
 	if len([]rune(name)) < 5 || len([]rune(name)) > 120 {
-		writeErr(w, 400, "el nombre debe tener entre 5 y 120 caracteres")
+		writeValidation(w, 400, map[string]string{"nombre": "debe tener entre 5 y 120 caracteres"}, "nombre inválido")
 		return
 	}
 	ip := s.hashIP(r)
@@ -147,16 +146,13 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.verifyTurnstile(body.TurnstileToken) {
-		writeErr(w, 400, "verificación captcha fallida")
+		writeErrCode(w, 400, "captcha_fallido", "verificación captcha fallida")
 		return
 	}
 	norm := store.NormalizeName(name)
 	existing, _ := s.Store.ProfessorByNormalized(norm)
 	if len(existing) > 0 {
-		writeJSON(w, 409, map[string]any{
-			"error":     "ya existe un profesor con ese nombre",
-			"existente": professorToES(&existing[0]),
-		})
+		writeErr(w, 409, "ya existe un profesor con ese nombre")
 		return
 	}
 	slug := store.Slugify(name)
@@ -170,8 +166,6 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 201, professorToES(p))
 }
-
-func ptrInt(v int) *int { return &v }
 
 func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	slug := chiURLParam(r, "slug")
@@ -200,41 +194,42 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "solicitud rechazada")
 		return
 	}
+	fields := map[string]string{}
 	if body.Rating == nil || *body.Rating < 1 || *body.Rating > 10 {
-		writeErr(w, 400, "la calificación general debe estar entre 1 y 10")
-		return
+		fields["calificacion"] = "debe estar entre 1 y 10"
 	}
 	if body.Difficulty == nil || *body.Difficulty < 1 || *body.Difficulty > 5 {
-		writeErr(w, 400, "la dificultad debe estar entre 1 y 5")
-		return
+		fields["dificultad"] = "debe estar entre 1 y 5"
 	}
 	if body.WouldTakeAgain == nil || (*body.WouldTakeAgain != 0 && *body.WouldTakeAgain != 1) {
-		writeErr(w, 400, "indica si recomiendas al profesor")
-		return
+		fields["volveria_a_tomar"] = "indica si recomiendas al profesor"
 	}
 	comment := cleanText(body.Comment)
 	n := len([]rune(comment))
 	if n < 20 || n > 2000 {
-		writeErr(w, 400, "el comentario debe tener entre 20 y 2000 caracteres")
+		fields["comentario"] = "debe tener entre 20 y 2000 caracteres"
+	}
+	if len(fields) > 0 {
+		writeValidation(w, 400, fields, "reseña inválida")
 		return
 	}
 	if msg := moderateComment(comment); msg != "" {
-		writeErr(w, 400, msg)
+		writeErr(w, 422, msg)
 		return
 	}
 	subject := cleanText(body.Subject)
 	if len([]rune(subject)) > 120 {
-		writeErr(w, 400, "la materia es demasiado larga")
+		writeValidation(w, 400, map[string]string{"materia": "es demasiado larga"}, "reseña inválida")
 		return
 	}
 	period := cleanText(body.Period)
 	if len([]rune(period)) > 60 {
-		writeErr(w, 400, "el periodo es demasiado largo")
+		writeValidation(w, 400, map[string]string{"periodo": "es demasiado largo"}, "reseña inválida")
 		return
 	}
 	alias := cleanText(body.Alias)
 	if len([]rune(alias)) > 40 {
-		writeErr(w, 400, "el alias es demasiado largo")
+		writeValidation(w, 400, map[string]string{"alias": "es demasiado largo"}, "reseña inválida")
 		return
 	}
 	if alias == "" {
@@ -246,7 +241,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.verifyTurnstile(body.TurnstileToken) {
-		writeErr(w, 400, "verificación captcha fallida")
+		writeErrCode(w, 400, "captcha_fallido", "verificación captcha fallida")
 		return
 	}
 	id, err := s.Store.CreateReview(store.NewReview{
@@ -273,7 +268,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chiURLParam(r, "id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, "id inválido")
+		writeValidation(w, 400, map[string]string{"id": "inválido"}, "id inválido")
 		return
 	}
 	var body struct {
@@ -288,7 +283,7 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 	reason := cleanText(body.Reason)
 	details := cleanText(body.Details)
 	if reason == "" || len([]rune(reason)) > 80 || len([]rune(details)) > 500 {
-		writeErr(w, 400, "motivo inválido")
+		writeValidation(w, 400, map[string]string{"motivo": "inválido"}, "motivo inválido")
 		return
 	}
 	ip := s.hashIP(r)
@@ -297,7 +292,7 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.verifyTurnstile(body.TurnstileToken) {
-		writeErr(w, 400, "verificación captcha fallida")
+		writeErrCode(w, 400, "captcha_fallido", "verificación captcha fallida")
 		return
 	}
 	exists, err := s.Store.ReviewExistsByID(id)
@@ -309,11 +304,12 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "reseña no encontrada")
 		return
 	}
-	if err := s.Store.CreateReport(id, reason, details); err != nil {
+	reportID, err := s.Store.CreateReport(id, reason, details)
+	if err != nil {
 		writeErr(w, 500, "no se pudo enviar el reporte")
 		return
 	}
-	writeJSON(w, 201, map[string]any{"correcto": true})
+	writeJSON(w, 201, map[string]any{"id": reportID, "id_resena": id, "estado": "abierto"})
 }
 
 func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
@@ -336,16 +332,18 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 	name := cleanText(body.Name)
 	email := cleanText(body.Email)
 	message := cleanText(body.Message)
+	fields := map[string]string{}
 	if len([]rune(name)) < 3 || len([]rune(name)) > 100 {
-		writeErr(w, 400, "nombre inválido")
-		return
+		fields["nombre"] = "inválido"
 	}
 	if !validEmail(email) {
-		writeErr(w, 400, "correo inválido")
-		return
+		fields["correo"] = "inválido"
 	}
 	if len([]rune(message)) < 10 || len([]rune(message)) > 1500 {
-		writeErr(w, 400, "el mensaje debe tener entre 10 y 1500 caracteres")
+		fields["mensaje"] = "debe tener entre 10 y 1500 caracteres"
+	}
+	if len(fields) > 0 {
+		writeValidation(w, 400, fields, "solicitud inválida")
 		return
 	}
 	ip := s.hashIP(r)
@@ -354,14 +352,15 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.verifyTurnstile(body.TurnstileToken) {
-		writeErr(w, 400, "verificación captcha fallida")
+		writeErrCode(w, 400, "captcha_fallido", "verificación captcha fallida")
 		return
 	}
-	if err := s.Store.CreateRequest(body.ProfessorID, name, email, message); err != nil {
+	id, err := s.Store.CreateRequest(body.ProfessorID, name, email, message)
+	if err != nil {
 		writeErr(w, 500, "no se pudo guardar la solicitud")
 		return
 	}
-	writeJSON(w, 201, map[string]any{"correcto": true})
+	writeJSON(w, 201, map[string]any{"id": id, "estado": "abierta"})
 }
 
 func round2(v float64) float64 {

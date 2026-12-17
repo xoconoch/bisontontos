@@ -1,7 +1,13 @@
 <script>
-  export let name = 'home';
-  export let size = 24;
-  export let strokeWidth = 2.2;
+  /**
+   * @typedef {Object} Props
+   * @property {string} [name]
+   * @property {number} [size]
+   * @property {number} [strokeWidth]
+   */
+
+  /** @type {Props} */
+  let { name = 'home', size = 24, strokeWidth = 2.2 } = $props();
 </script>
 
 <svg

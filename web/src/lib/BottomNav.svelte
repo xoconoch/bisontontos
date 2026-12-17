@@ -1,9 +1,15 @@
 <script>
   import { page } from '$app/stores';
   import Icon from './Icon.svelte';
-  import { haptic } from './ui.js';
+  import { haptic } from './ui.svelte.js';
 
-  export let hidden = false;
+  /**
+   * @typedef {Object} Props
+   * @property {boolean} [hidden]
+   */
+
+  /** @type {Props} */
+  let { hidden = false } = $props();
 
   const tabs = [
     { href: '/', label: 'Inicio', icon: 'home', match: (path) => path === '/' },
@@ -12,7 +18,7 @@
     { href: '/contacto', label: 'Contacto', icon: 'mail', match: (path) => path.startsWith('/contacto') }
   ];
 
-  $: path = $page.url.pathname;
+  let path = $derived($page.url.pathname);
 
   function onTabClick(isActive, tab) {
     if (!isActive) {
@@ -35,7 +41,7 @@
         class:active={isActive}
         href={tab.href}
         aria-current={isActive ? 'page' : undefined}
-        on:click={() => onTabClick(isActive, tab)}
+        onclick={() => onTabClick(isActive, tab)}
       >
         <span class="bottom-tab-icon"><Icon name={tab.icon} size={23} strokeWidth={isActive ? 2.7 : 2.1} /></span>
         <span>{tab.label}</span>

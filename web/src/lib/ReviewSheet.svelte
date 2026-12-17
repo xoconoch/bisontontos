@@ -1,66 +1,49 @@
 <script>
+  import { run, preventDefault } from 'svelte/legacy';
+
   import { createEventDispatcher, onDestroy } from 'svelte';
   import { api } from './api.js';
-  import { siteConfig } from './stores.js';
+  import { appState } from './stores.svelte.js';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import Turnstile from './Turnstile.svelte';
-  import { confirmSheet, haptic, toast } from './ui.js';
+  import { confirmSheet, haptic, toast } from './ui.svelte.js';
   import { readSession, writeSession, removeSession } from './prefs.js';
 
-  export let open = false;
-  export let professor = null;
+  /**
+   * @typedef {Object} Props
+   * @property {boolean} [open]
+   * @property {any} [professor]
+   */
+
+  /** @type {Props} */
+  let { open = false, professor = null } = $props();
 
   const dispatch = createEventDispatcher();
   const periods = ['Ago-Dic 2026', 'Ene-Jun 2027'];
   const qualityOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   const difficultyOptions = [1, 2, 3, 4, 5];
 
-  let rating = null;
-  let difficulty = null;
-  let wouldTakeAgain = '';
-  let subject = '';
-  let period = periods[0];
-  let tags = '';
-  let comment = '';
-  let alias = '';
-  let website = '';
-  let turnstileToken = '';
-  let submitting = false;
-  let formError = '';
-  let fieldErrors = {};
-  let initialized = false;
-  let wasOpen = false;
-  let submitted = false;
+  let rating = $state(null);
+  let difficulty = $state(null);
+  let wouldTakeAgain = $state('');
+  let subject = $state('');
+  let period = $state(periods[0]);
+  let tags = $state('');
+  let comment = $state('');
+  let alias = $state('');
+  let website = $state('');
+  let turnstileToken = $state('');
+  let submitting = $state(false);
+  let formError = $state('');
+  let fieldErrors = $state({});
+  let initialized = $state(false);
+  let wasOpen = $state(false);
+  let submitted = $state(false);
   let draftTimer = null;
 
-  $: draftKey = professor ? `bt_review_draft:${professor.slug}` : '';
-  $: profSubjectNames = professor && professor.materias ? professor.materias.map((s) => s.nombre) : [];
-  $: profSubjectSet = new Set(profSubjectNames);
-  $: otherSubjects = ($siteConfig.materias || []).filter((s) => !profSubjectSet.has(s.nombre));
-  $: allSubjectNames = [...profSubjectNames, ...otherSubjects.map((s) => s.nombre)];
 
-  $: if (open && professor && !wasOpen) {
-    wasOpen = true;
-    openSession();
-  } else if (!open && wasOpen) {
-    wasOpen = false;
-    flushDraft();
-    initialized = false;
-  }
 
-  $: if (open && initialized && !submitted) {
-    // Dependencias explícitas para guardar el borrador cuando cambie cualquier campo.
-    rating;
-    difficulty;
-    wouldTakeAgain;
-    subject;
-    period;
-    tags;
-    comment;
-    alias;
-    scheduleDraftSave();
-  }
 
   function defaults() {
     return {
@@ -251,11 +234,40 @@
   }
 
   onDestroy(() => clearTimeout(draftTimer));
+  let draftKey = $derived(professor ? `bt_review_draft:${professor.slug}` : '');
+  let profSubjectNames = $derived(professor && professor.materias ? professor.materias.map((s) => s.nombre) : []);
+  let profSubjectSet = $derived(new Set(profSubjectNames));
+  let otherSubjects = $derived((appState.config.materias || []).filter((s) => !profSubjectSet.has(s.nombre)));
+  let allSubjectNames = $derived([...profSubjectNames, ...otherSubjects.map((s) => s.nombre)]);
+  run(() => {
+    if (open && professor && !wasOpen) {
+      wasOpen = true;
+      openSession();
+    } else if (!open && wasOpen) {
+      wasOpen = false;
+      flushDraft();
+      initialized = false;
+    }
+  });
+  run(() => {
+    if (open && initialized && !submitted) {
+      // Dependencias explícitas para guardar el borrador cuando cambie cualquier campo.
+      rating;
+      difficulty;
+      wouldTakeAgain;
+      subject;
+      period;
+      tags;
+      comment;
+      alias;
+      scheduleDraftSave();
+    }
+  });
 </script>
 
 <Sheet open={open} title="Escribir reseña" fullscreen on:close={forwardClose} beforeClose={guardClose}>
   {#if professor}
-    <form class="review-form" on:submit|preventDefault={submit} novalidate>
+    <form class="review-form" onsubmit={preventDefault(submit)} novalidate>
       <div class="review-for">
         <span class="review-for-label">Reseña anónima para</span>
         <strong>{professor.nombre}</strong>
@@ -273,7 +285,7 @@
               class:active={rating === n}
               type="button"
               aria-pressed={rating === n}
-              on:click={() => selectQuality(n)}
+              onclick={() => selectQuality(n)}
             >{n}</button>
           {/each}
         </div>
@@ -292,7 +304,7 @@
               class:active={difficulty === n}
               type="button"
               aria-pressed={difficulty === n}
-              on:click={() => selectDifficulty(n)}
+              onclick={() => selectDifficulty(n)}
             >{n}</button>
           {/each}
         </div>
@@ -305,10 +317,10 @@
           <small>obligatorio</small>
         </legend>
         <div class="recommend-grid" role="group" aria-label="¿Recomiendas a este profesor?">
-          <button class="segment-btn" class:active={wouldTakeAgain === '1'} type="button" aria-pressed={wouldTakeAgain === '1'} on:click={() => selectRecommend('1')}>
+          <button class="segment-btn" class:active={wouldTakeAgain === '1'} type="button" aria-pressed={wouldTakeAgain === '1'} onclick={() => selectRecommend('1')}>
             Sí, lo recomiendo
           </button>
-          <button class="segment-btn" class:active={wouldTakeAgain === '0'} type="button" aria-pressed={wouldTakeAgain === '0'} on:click={() => selectRecommend('0')}>
+          <button class="segment-btn" class:active={wouldTakeAgain === '0'} type="button" aria-pressed={wouldTakeAgain === '0'} onclick={() => selectRecommend('0')}>
             No lo recomiendo
           </button>
         </div>

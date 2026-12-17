@@ -1,10 +1,10 @@
 <script>
   import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
-  import { toasts, dismissToast } from './ui.js';
+  import { uiState, dismissToast } from './ui.svelte.js';
   import Icon from './Icon.svelte';
 
-  let reduceMotion = false;
+  let reduceMotion = $state(false);
   onMount(() => {
     reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
@@ -16,17 +16,17 @@
 </script>
 
 <div class="toast-host" aria-live="polite" aria-atomic="false">
-  {#each $toasts as item (item.id)}
+  {#each uiState.toasts as item (item.id)}
     <div class="toast toast-{item.type}" role="status" transition:fly={{ y: reduceMotion ? 0 : 18, duration: reduceMotion ? 0 : 200 }}>
       <span class="toast-icon">
         <Icon name={item.type === 'success' ? 'check' : item.type === 'error' ? 'alert' : item.type === 'update' ? 'refresh' : 'info'} size={19} />
       </span>
       <span class="toast-msg">{item.message}</span>
       {#if item.action}
-        <button class="toast-action" type="button" on:click={() => runAction(item)}>{item.action.label}</button>
+        <button class="toast-action" type="button" onclick={() => runAction(item)}>{item.action.label}</button>
       {/if}
       {#if !item.action}
-        <button class="toast-close" type="button" aria-label="Cerrar aviso" on:click={() => dismissToast(item.id)}>
+        <button class="toast-close" type="button" aria-label="Cerrar aviso" onclick={() => dismissToast(item.id)}>
           <Icon name="close" size={17} />
         </button>
       {/if}

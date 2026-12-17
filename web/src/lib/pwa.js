@@ -1,6 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { registerVisit, getInstallSnoozedUntil, snoozeInstall } from './prefs.js';
-import { toast, dismissToast } from './ui.js';
+import { toast, dismissToast } from './ui.svelte.js';
 
 export const isOnline = writable(typeof navigator === 'undefined' ? true : navigator.onLine);
 export const isStandalone = writable(false);

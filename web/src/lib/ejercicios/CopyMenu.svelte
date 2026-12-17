@@ -1,31 +1,39 @@
-<script context="module">
+<script module>
   let seq = 0;
 </script>
 
 <script>
+  import { self } from 'svelte/legacy';
+
   import { onDestroy, onMount, tick } from 'svelte';
   import Icon from '$lib/Icon.svelte';
-  import { haptic, toast } from '$lib/ui.js';
+  import { haptic, toast } from '$lib/ui.svelte.js';
   import { copyToClipboard } from './clipboard.js';
 
-  export let latex = '';
-  export let typst = '';
-  export let label = 'el enunciado';
+  /**
+   * @typedef {Object} Props
+   * @property {string} [latex]
+   * @property {string} [typst]
+   * @property {string} [label]
+   */
+
+  /** @type {Props} */
+  let { latex = '', typst = '', label = 'el enunciado' } = $props();
 
   const menuId = `copy-menu-${++seq}`;
   const fallbackTitleId = `copy-fallback-title-${seq}`;
   const fallbackAreaId = `copy-fallback-area-${seq}`;
 
-  let open = false;
-  let openUp = false;
-  let copiedFormat = null;
+  let open = $state(false);
+  let openUp = $state(false);
+  let copiedFormat = $state(null);
   let copiedTimer = null;
-  let rootEl;
-  let triggerEl;
-  let latexItemEl;
-  let typstItemEl;
-  let fallback = null;
-  let fallbackArea;
+  let rootEl = $state();
+  let triggerEl = $state();
+  let latexItemEl = $state();
+  let typstItemEl = $state();
+  let fallback = $state(null);
+  let fallbackArea = $state();
 
   function menuItems() {
     return [latexItemEl, typstItemEl].filter(Boolean);
@@ -146,7 +154,7 @@
   });
 </script>
 
-<div class="copy-wrap" bind:this={rootEl} on:focusout={onFocusOut}>
+<div class="copy-wrap" bind:this={rootEl} onfocusout={onFocusOut}>
   <button
     class="copy-btn"
     class:copied={copiedFormat !== null}
@@ -156,8 +164,8 @@
     aria-expanded={open}
     aria-controls={menuId}
     aria-label={copiedFormat ? 'Enunciado copiado' : `Copiar ${label}`}
-    on:click={toggleMenu}
-    on:keydown={onTriggerKeydown}
+    onclick={toggleMenu}
+    onkeydown={onTriggerKeydown}
   >
     <Icon name={copiedFormat ? 'check' : 'copy'} size={16} strokeWidth={2.3} />
     <span>{copiedFormat ? 'Copiado' : 'Copiar'}</span>
@@ -165,26 +173,26 @@
   </button>
 
   {#if open}
-    <div class="copy-menu" class:up={openUp} id={menuId} role="menu" aria-label="Copiar enunciado" tabindex="-1" on:keydown={onMenuKeydown}>
+    <div class="copy-menu" class:up={openUp} id={menuId} role="menu" aria-label="Copiar enunciado" tabindex="-1" onkeydown={onMenuKeydown}>
       <span class="copy-menu-label" aria-hidden="true">Copiar como</span>
-      <button class="copy-item" bind:this={latexItemEl} type="button" role="menuitem" tabindex="-1" on:click={() => choose('latex')}>
+      <button class="copy-item" bind:this={latexItemEl} type="button" role="menuitem" tabindex="-1" onclick={() => choose('latex')}>
         <span class="copy-item-name">LaTeX</span>
       </button>
-      <button class="copy-item" bind:this={typstItemEl} type="button" role="menuitem" tabindex="-1" on:click={() => choose('typst')}>
+      <button class="copy-item" bind:this={typstItemEl} type="button" role="menuitem" tabindex="-1" onclick={() => choose('typst')}>
         <span class="copy-item-name">Typst</span>
       </button>
     </div>
   {/if}
 
   {#if fallback}
-    <div class="fallback-backdrop" role="presentation" on:click|self={closeFallback}>
+    <div class="fallback-backdrop" role="presentation" onclick={self(closeFallback)}>
       <div class="fallback-panel" role="dialog" aria-modal="true" aria-labelledby={fallbackTitleId}>
         <div class="fallback-head">
           <div>
             <span class="fallback-kicker">Portapapeles no disponible</span>
             <h2 id={fallbackTitleId}>Copia el enunciado a mano</h2>
           </div>
-          <button class="icon-btn fallback-close" type="button" aria-label="Cerrar" on:click={closeFallback}>
+          <button class="icon-btn fallback-close" type="button" aria-label="Cerrar" onclick={closeFallback}>
             <Icon name="close" size={20} />
           </button>
         </div>
@@ -197,7 +205,7 @@
           value={fallback.text}
           rows="7"
           spellcheck="false"
-          on:focus={(event) => event.currentTarget.select()}
+          onfocus={(event) => event.currentTarget.select()}
         ></textarea>
         <p class="fallback-hint">Selecciona todo el texto y cópialo con Ctrl+C o Cmd+C.</p>
       </div>

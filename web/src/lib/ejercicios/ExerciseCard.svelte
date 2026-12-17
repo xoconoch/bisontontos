@@ -3,15 +3,21 @@
   import CopyMenu from './CopyMenu.svelte';
   import MathText from './MathText.svelte';
 
-  export let exercise;
-  export let onSimilar = null;
+  /**
+   * @typedef {Object} Props
+   * @property {any} exercise
+   * @property {any} [onSimilar]
+   */
 
-  $: source = exercise.metadatos || {};
-  $: shortRef = [source.titulo, source.ubicacion].filter(Boolean).join(' · ');
-  $: ped = exercise.pedagogico || {};
-  $: tags = [ped.dominio, ped.nivel, ped.tipo].filter(Boolean);
-  $: related = exercise.relacionados || [];
-  $: figures = exercise.figuras || [];
+  /** @type {Props} */
+  let { exercise, onSimilar = null } = $props();
+
+  let source = $derived(exercise.metadatos || {});
+  let shortRef = $derived([source.titulo, source.ubicacion].filter(Boolean).join(' · '));
+  let ped = $derived(exercise.pedagogico || {});
+  let tags = $derived([ped.dominio, ped.nivel, ped.tipo].filter(Boolean));
+  let related = $derived(exercise.relacionados || []);
+  let figures = $derived(exercise.figuras || []);
 
   function relatedHref(item) {
     const params = new URLSearchParams();
@@ -34,7 +40,7 @@
     </div>
     <div class="ex-actions">
       {#if onSimilar}
-        <button class="similar-btn" type="button" on:click={() => onSimilar(exercise.id)} aria-label={`Buscar ejercicios similares a ${shortRef}`}>
+        <button class="similar-btn" type="button" onclick={() => onSimilar(exercise.id)} aria-label={`Buscar ejercicios similares a ${shortRef}`}>
           <Icon name="search" size={15} strokeWidth={2.2} />
           <span>Similares</span>
         </button>

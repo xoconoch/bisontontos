@@ -1197,12 +1197,20 @@ type vectorCandidate struct {
 // y luego aplica el ranking (coseno crudo, centrado o híbrido con penalización
 // de hubness, como en abspitch).
 func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, bool, error) {
-	dim, _, err := s.embeddingConfigFromDB()
+	items, total, err := s.SearchExercisesPage(opts)
 	if err != nil {
 		return nil, false, err
 	}
+	return items, total > opts.Offset+opts.Limit, nil
+}
+
+func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResult, int, error) {
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return nil, 0, err
+	}
 	if len(opts.Query) != dim {
-		return nil, false, fmt.Errorf("el embedding de consulta debe tener dimensión %d, recibido %d", dim, len(opts.Query))
+		return nil, 0, fmt.Errorf("el embedding de consulta debe tener dimensión %d, recibido %d", dim, len(opts.Query))
 	}
 	if opts.Limit <= 0 {
 		opts.Limit = 20
@@ -1233,7 +1241,7 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	rows, err := s.DB.Query(`SELECT rowid, distance, embedding FROM exercise_vectors
 		WHERE embedding MATCH ? AND k = ?`, queryBlob, k)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	var candidates []vectorCandidate
 	for rows.Next() {
@@ -1241,7 +1249,7 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 		var blob []byte
 		if err := rows.Scan(&c.rowid, &c.distance, &blob); err != nil {
 			rows.Close()
-			return nil, false, err
+			return nil, 0, err
 		}
 		c.raw = decodeF32ToF64(blob)
 		c.rawCos = clamp01(1 - c.distance/2)
@@ -1249,18 +1257,18 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, false, err
+		return nil, 0, err
 	}
 	rows.Close()
 
 	if len(candidates) == 0 {
-		return []ExerciseResult{}, false, nil
+		return []ExerciseResult{}, 0, nil
 	}
 
 	// Mapa rowid -> id del ejercicio (y exclusión del seed).
 	idRows, err := s.DB.Query(`SELECT rowid, id FROM exercises`)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	rowidToID := map[int64]string{}
 	for idRows.Next() {
@@ -1268,22 +1276,22 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 		var id string
 		if err := idRows.Scan(&rid, &id); err != nil {
 			idRows.Close()
-			return nil, false, err
+			return nil, 0, err
 		}
 		rowidToID[rid] = id
 	}
 	if err := idRows.Err(); err != nil {
 		idRows.Close()
-		return nil, false, err
+		return nil, 0, err
 	}
 	idRows.Close()
 
 	allowedIDs, hasFilters, err := s.exercisesAllowedIDs(opts.Filters)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	if hasFilters && len(allowedIDs) == 0 {
-		return []ExerciseResult{}, false, nil
+		return []ExerciseResult{}, 0, nil
 	}
 	filtered := candidates[:0]
 	for _, c := range candidates {
@@ -1302,17 +1310,17 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	}
 	candidates = filtered
 	if len(candidates) == 0 {
-		return []ExerciseResult{}, false, nil
+		return []ExerciseResult{}, 0, nil
 	}
 
 	tx, err := s.DB.Begin()
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	stats, err := readStatsTx(tx, dim)
 	if err != nil {
 		tx.Rollback()
-		return nil, false, err
+		return nil, 0, err
 	}
 	var refs [][]float64
 	useCentered := opts.Mode != "raw" && stats.count >= minCountForCentering
@@ -1333,7 +1341,7 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 			refs, err = loadHubnessRefsTx(tx, dim, mean)
 			if err != nil {
 				tx.Rollback()
-				return nil, false, err
+				return nil, 0, err
 			}
 		}
 	}
@@ -1379,7 +1387,7 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 		return s.hybridTextSearch(opts, queryVec, candidates, allowedIDs)
 	}
 
-	hasMore := len(candidates) > opts.Offset+opts.Limit
+	total := len(candidates)
 	end := opts.Offset + opts.Limit
 	if end > len(candidates) {
 		end = len(candidates)
@@ -1400,14 +1408,14 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 			Similarity: c.similarity,
 		})
 	}
-	return results, hasMore, nil
+	return results, total, nil
 }
 
 // hybridTextSearch combina el ranking vectorial y el léxico (BM25) mediante
 // Reciprocal Rank Fusion. El vector conserva el peso semántico principal y el
 // léxico asegura que un término exacto ("induccion") no se pierda entre
 // resultados semánticamente cercanos pero de otro tema.
-func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32, candidates []vectorCandidate, allowedIDs map[string]bool) ([]ExerciseResult, bool, error) {
+func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32, candidates []vectorCandidate, allowedIDs map[string]bool) ([]ExerciseResult, int, error) {
 	const (
 		rrfK      = 60.0
 		lexWeight = 0.4
@@ -1432,7 +1440,7 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 
 	lexHits, err := s.combinedLexicalHits(opts.QueryText, 1000)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	coverageByID := map[string]float64{}
 	for i, hit := range lexHits {
@@ -1499,7 +1507,7 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 		items = kept
 	}
 
-	hasMore := len(items) > opts.Offset+opts.Limit
+	total := len(items)
 	end := opts.Offset + opts.Limit
 	if end > len(items) {
 		end = len(items)
@@ -1520,7 +1528,7 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 			Similarity: it.similarity,
 		})
 	}
-	return results, hasMore, nil
+	return results, total, nil
 }
 
 func loadHubnessRefsTx(tx *sql.Tx, dim int, mean []float64) ([][]float64, error) {

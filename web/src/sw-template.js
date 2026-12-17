@@ -10,7 +10,7 @@ const MAX_CONTENT_ENTRIES = 80;
 const PUBLIC_API_PREFIXES = [
   '/api/configuracion',
   '/api/estadisticas',
-  '/api/resenas-recientes',
+  '/api/resenas/recientes',
   '/api/profesores',
   '/api/aulas',
   '/api/ejercicios'
@@ -82,7 +82,7 @@ async function networkFirstWithCache(request, cacheName, maxEntries) {
         headers
       });
     }
-    return new Response(JSON.stringify({ error: 'Sin conexión' }), {
+    return new Response(JSON.stringify({ error: { codigo: 'error_interno', mensaje: 'Sin conexión' } }), {
       status: 503,
       headers: { 'Content-Type': 'application/json; charset=utf-8' }
     });

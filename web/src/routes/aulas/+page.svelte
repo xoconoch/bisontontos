@@ -1,11 +1,13 @@
 <script>
+  import { preventDefault } from 'svelte/legacy';
+
   import { onMount, onDestroy } from 'svelte';
   import Icon from '$lib/Icon.svelte';
   import Sheet from '$lib/Sheet.svelte';
   import Turnstile from '$lib/Turnstile.svelte';
-  import { api } from '$lib/api.js';
+  import { api, errorMessage } from '$lib/api.js';
   import { isOnline } from '$lib/pwa.js';
-  import { haptic, toast } from '$lib/ui.js';
+  import { haptic, toast } from '$lib/ui.svelte.js';
   import {
     DAY_NAMES,
     DAY_SHORT,
@@ -24,49 +26,49 @@
 
   const CACHE_KEY = 'bt-aulas-v2';
 
-  let data = null;
-  let loading = true;
-  let error = '';
-  let fromCache = false;
+  let data = $state(null);
+  let loading = $state(true);
+  let error = $state('');
+  let fromCache = $state(false);
 
-  let nowInfo = nowInMonterrey();
-  let selectedDay = 1;
-  let startMin = 420;
-  let endMin = 480;
-  let adjustedNotice = '';
+  let nowInfo = $state(nowInMonterrey());
+  let selectedDay = $state(1);
+  let startMin = $state(420);
+  let endMin = $state(480);
+  let adjustedNotice = $state('');
 
-  let query = '';
-  let detailRoom = null;
-  let sourceOpen = false;
-  let refreshing = false;
+  let query = $state('');
+  let detailRoom = $state(null);
+  let sourceOpen = $state(false);
+  let refreshing = $state(false);
 
-  let reporting = false;
-  let reportBusy = false;
-  let reportError = '';
-  let reportToken = '';
-  let reportKey = 0;
-  let reportForm = { room: '', day: 1, start_min: 420, end_min: 480, note: '', website: '' };
+  let reporting = $state(false);
+  let reportBusy = $state(false);
+  let reportError = $state('');
+  let reportToken = $state('');
+  let reportKey = $state(0);
+  let reportForm = $state({ room: '', day: 1, start_min: 420, end_min: 480, note: '', website: '' });
 
   let clockTimer = null;
 
-  $: available = Boolean(data && data.disponible);
-  $: roomList = available ? sortRooms(data.aulas || []) : [];
-  $: sessions = available ? data.sesiones || [] : [];
-  $: blocks = available ? blockStarts(data) : [];
-  $: endChoices = available ? endOptions(data, startMin) : [];
-  $: freeRooms = available ? roomList.filter((room) => roomIsFree(sessions, room, selectedDay, startMin, endMin)) : [];
-  $: normalizedQuery = query.trim().toLowerCase();
-  $: nowSelection = available ? resolveInitialSelection(data, nowInfo) : null;
-  $: viewingNow = Boolean(
+  let available = $derived(Boolean(data && data.disponible));
+  let roomList = $derived(available ? sortRooms(data.aulas || []) : []);
+  let sessions = $derived(available ? data.sesiones || [] : []);
+  let blocks = $derived(available ? blockStarts(data) : []);
+  let endChoices = $derived(available ? endOptions(data, startMin) : []);
+  let freeRooms = $derived(available ? roomList.filter((room) => roomIsFree(sessions, room, selectedDay, startMin, endMin)) : []);
+  let normalizedQuery = $derived(query.trim().toLowerCase());
+  let nowSelection = $derived(available ? resolveInitialSelection(data, nowInfo) : null);
+  let viewingNow = $derived(Boolean(
     nowSelection &&
       selectedDay === nowSelection.day &&
       startMin === nowSelection.start &&
       endMin === nowSelection.end
-  );
-  $: matchingRooms = normalizedQuery
+  ));
+  let matchingRooms = $derived(normalizedQuery
     ? roomList.filter((room) => room.toLowerCase().includes(normalizedQuery))
-    : [];
-  $: visibleRooms = !available
+    : []);
+  let visibleRooms = $derived(!available
     ? []
     : normalizedQuery
       ? [...matchingRooms].sort(
@@ -74,16 +76,16 @@
             Number(roomIsFree(sessions, b, selectedDay, startMin, endMin)) -
             Number(roomIsFree(sessions, a, selectedDay, startMin, endMin))
         )
-      : freeRooms;
-  $: daySessions = detailRoom && available
+      : freeRooms);
+  let daySessions = $derived(detailRoom && available
     ? roomSessionsForDay(sessions, detailRoom, selectedDay)
-    : [];
-  $: blockingSessions = detailRoom && available
+    : []);
+  let blockingSessions = $derived(detailRoom && available
     ? roomSessionsInRange(sessions, detailRoom, selectedDay, startMin, endMin)
-    : [];
-  $: detailFree = blockingSessions.length === 0;
-  $: reportOffline = fromCache || !$isOnline;
-  $: reportEndChoices = available ? endOptions(data, reportForm.start_min) : [];
+    : []);
+  let detailFree = $derived(blockingSessions.length === 0);
+  let reportOffline = $derived(fromCache || !$isOnline);
+  let reportEndChoices = $derived(available ? endOptions(data, reportForm.start_min) : []);
 
   onMount(() => {
     clockTimer = setInterval(() => {
@@ -147,7 +149,7 @@
         payload = null;
       }
       if (!res.ok || !payload) {
-        throw new Error((payload && payload.error) || 'No se pudo cargar el horario de aulas');
+        throw new Error(errorMessage(payload, 'No se pudo cargar el horario de aulas'));
       }
       const cacheHit = res.headers.get('X-BT-From-Cache') === '1';
       const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -286,7 +288,7 @@
     reportBusy = true;
     reportError = '';
     try {
-      const res = await api('/aulas/reportar', {
+      const res = await api('/reportes-aula', {
         method: 'POST',
         body: {
           aula: reportForm.room,
@@ -311,7 +313,7 @@
     }
   }
 
-  $: duration = endMin - startMin;
+  let duration = $derived(endMin - startMin);
 </script>
 
 <header class="aulas-hero">
@@ -329,7 +331,7 @@
     <Icon name="alert" size={26} />
     <h2>No se pudo cargar el horario</h2>
     <p>{error}</p>
-    <button class="btn-aqua" type="button" on:click={() => loadAulas()}>Reintentar</button>
+    <button class="btn-aqua" type="button" onclick={() => loadAulas()}>Reintentar</button>
   </div>
 {:else if !available}
   <div class="state-card">
@@ -349,7 +351,7 @@
           class:active={selectedDay === day}
           type="button"
           aria-pressed={selectedDay === day}
-          on:click={() => chooseDay(day)}
+          onclick={() => chooseDay(day)}
         >
           {DAY_SHORT[day] || DAY_NAMES[day]}
         </button>
@@ -359,7 +361,7 @@
     <div class="time-row">
       <label class="time-select">
         <span class="sr-only">Hora de inicio</span>
-        <select value={String(startMin)} on:change={(e) => chooseStart(e.currentTarget.value)} aria-label="Hora de inicio">
+        <select value={String(startMin)} onchange={(e) => chooseStart(e.currentTarget.value)} aria-label="Hora de inicio">
           {#each blocks as block}
             <option value={String(block)}>{formatMinutes(block)}</option>
           {/each}
@@ -368,7 +370,7 @@
       <span class="time-sep" aria-hidden="true">–</span>
       <label class="time-select">
         <span class="sr-only">Hora de fin</span>
-        <select value={String(endMin)} on:change={(e) => chooseEnd(e.currentTarget.value)} aria-label="Hora de fin">
+        <select value={String(endMin)} onchange={(e) => chooseEnd(e.currentTarget.value)} aria-label="Hora de fin">
           {#each endChoices as option}
             <option value={String(option)}>{formatMinutes(option)}</option>
           {/each}
@@ -381,20 +383,20 @@
           class:active={viewingNow}
           type="button"
           aria-pressed={viewingNow}
-          on:click={goNow}
+          onclick={goNow}
         >Ahora</button>
         <div class="duration-seg" role="group" aria-label="Duración">
           <button
             class:active={duration === 60}
             type="button"
             aria-pressed={duration === 60}
-            on:click={() => quickDuration(1)}
+            onclick={() => quickDuration(1)}
           >1 h</button>
           <button
             class:active={duration === 120}
             type="button"
             aria-pressed={duration === 120}
-            on:click={() => quickDuration(2)}
+            onclick={() => quickDuration(2)}
           >2 h</button>
         </div>
       </div>
@@ -418,7 +420,7 @@
         {DAY_NAMES[selectedDay]} · {formatTimeRange(startMin, endMin)}
         <span class="results-count">— {freeRooms.length} {freeRooms.length === 1 ? 'libre' : 'libres'}</span>
       </h2>
-      <button class="icon-refresh" type="button" aria-label="Actualizar horario" title="Actualizar horario" disabled={refreshing} on:click={() => loadAulas(true)}>
+      <button class="icon-refresh" type="button" aria-label="Actualizar horario" title="Actualizar horario" disabled={refreshing} onclick={() => loadAulas(true)}>
         <Icon name="refresh" size={16} />
       </button>
     </div>
@@ -436,7 +438,7 @@
         enterkeyhint="search"
       />
       {#if query}
-        <button class="clear-search" type="button" aria-label="Limpiar búsqueda" on:click={clearQuery}>
+        <button class="clear-search" type="button" aria-label="Limpiar búsqueda" onclick={clearQuery}>
           <Icon name="close" size={15} />
         </button>
       {/if}
@@ -470,7 +472,7 @@
             class:occupied={!roomFree}
             type="button"
             aria-label={`Aula ${room}, ${roomFree ? 'libre' : 'ocupada'}`}
-            on:click={() => openRoom(room)}
+            onclick={() => openRoom(room)}
           >
             <span class="room-code">{room}</span>
             {#if normalizedQuery && !roomFree}
@@ -481,7 +483,7 @@
       </div>
     {/if}
 
-    <button class="source-link" type="button" on:click={() => (sourceOpen = true)}>
+    <button class="source-link" type="button" onclick={() => (sourceOpen = true)}>
       Fuente y limitaciones
     </button>
   </section>
@@ -493,7 +495,7 @@
   on:close={closeDetail}
 >
   {#if detailRoom && reporting}
-    <form class="report-form" on:submit|preventDefault={submitReport}>
+    <form class="report-form" onsubmit={preventDefault(submitReport)}>
       <p class="report-intro">Tu reporte quedará pendiente de revisión del admin. No cambia la disponibilidad hasta que sea aprobado.</p>
 
       <div class="report-grid">
@@ -501,7 +503,7 @@
           <span>Aula</span>
           <select
             value={reportForm.room}
-            on:change={(e) => updateReport({ room: e.currentTarget.value })}
+            onchange={(e) => updateReport({ room: e.currentTarget.value })}
             disabled={reportBusy}
           >
             {#each roomList as room}
@@ -514,7 +516,7 @@
           <span>Día</span>
           <select
             value={String(reportForm.day)}
-            on:change={(e) => updateReport({ day: Number(e.currentTarget.value) })}
+            onchange={(e) => updateReport({ day: Number(e.currentTarget.value) })}
             disabled={reportBusy}
           >
             {#each data.dias as day}
@@ -527,7 +529,7 @@
           <span>De</span>
           <select
             value={String(reportForm.start_min)}
-            on:change={(e) => updateReportStart(e.currentTarget.value)}
+            onchange={(e) => updateReportStart(e.currentTarget.value)}
             disabled={reportBusy}
           >
             {#each blocks as block}
@@ -540,7 +542,7 @@
           <span>A</span>
           <select
             value={String(reportForm.end_min)}
-            on:change={(e) => updateReport({ end_min: Number(e.currentTarget.value) })}
+            onchange={(e) => updateReport({ end_min: Number(e.currentTarget.value) })}
             disabled={reportBusy}
           >
             {#each reportEndChoices as option}
@@ -557,7 +559,7 @@
           maxlength="300"
           placeholder="Ej. clase no publicada, evento, examen…"
           value={reportForm.note}
-          on:input={(e) => updateReport({ note: e.currentTarget.value })}
+          oninput={(e) => updateReport({ note: e.currentTarget.value })}
           disabled={reportBusy}
         ></textarea>
       </label>
@@ -569,7 +571,7 @@
           tabindex="-1"
           autocomplete="off"
           value={reportForm.website}
-          on:input={(e) => updateReport({ website: e.currentTarget.value })}
+          oninput={(e) => updateReport({ website: e.currentTarget.value })}
         />
       </label>
 
@@ -582,7 +584,7 @@
       {/if}
 
       <div class="report-actions">
-        <button class="report-cancel" type="button" disabled={reportBusy} on:click={() => (reporting = false)}>Volver</button>
+        <button class="report-cancel" type="button" disabled={reportBusy} onclick={() => (reporting = false)}>Volver</button>
         <button class="report-submit" type="submit" disabled={reportBusy || reportOffline}>
           {reportBusy ? 'Enviando…' : 'Enviar reporte'}
         </button>
@@ -628,7 +630,7 @@
           <span>Necesitas conexión para reportar una ocupación.</span>
         </div>
       {:else}
-        <button class="report-btn" type="button" on:click={startReport}>
+        <button class="report-btn" type="button" onclick={startReport}>
           <Icon name="flag" size={16} /> Reportar ocupación
         </button>
       {/if}

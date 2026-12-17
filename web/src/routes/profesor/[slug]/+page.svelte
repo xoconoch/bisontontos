@@ -1,4 +1,6 @@
 <script>
+  import { preventDefault } from 'svelte/legacy';
+
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { api, fmtAvg, fmtDate } from '$lib/api.js';
@@ -7,26 +9,26 @@
   import PullToRefresh from '$lib/PullToRefresh.svelte';
   import ReviewSheet from '$lib/ReviewSheet.svelte';
   import Turnstile from '$lib/Turnstile.svelte';
-  import { haptic, toast } from '$lib/ui.js';
+  import { haptic, toast } from '$lib/ui.svelte.js';
 
   let slug = '';
-  let professor = null;
-  let reviews = [];
-  let loading = true;
-  let error = '';
+  let professor = $state(null);
+  let reviews = $state([]);
+  let loading = $state(true);
+  let error = $state('');
 
-  let reviewOpen = false;
-  let reportTarget = null;
-  let reportReason = 'Ofensivo o insultante';
-  let reportDetails = '';
-  let reportError = '';
-  let reportToken = '';
-  let reportKey = 0;
-  let reporting = false;
-  let expanded = {};
-  let shareFallbackOpen = false;
-  let shareUrl = '';
-  let shareInputEl = null;
+  let reviewOpen = $state(false);
+  let reportTarget = $state(null);
+  let reportReason = $state('Ofensivo o insultante');
+  let reportDetails = $state('');
+  let reportError = $state('');
+  let reportToken = $state('');
+  let reportKey = $state(0);
+  let reporting = $state(false);
+  let expanded = $state({});
+  let shareFallbackOpen = $state(false);
+  let shareUrl = $state('');
+  let shareInputEl = $state(null);
 
   async function load(silent = false) {
     if (!silent && !professor) loading = true;
@@ -154,7 +156,7 @@
     reportError = '';
     reporting = true;
     try {
-      await api(`/resenas/${reportTarget.id}/reportar`, {
+      await api(`/resenas/${reportTarget.id}/reportes`, {
         method: 'POST',
         body: { motivo: reportReason, detalles: reportDetails, token_turnstile: reportToken }
       });
@@ -176,7 +178,7 @@
     await load(true);
   }
 
-  $: avg = professor ? fmtAvg(professor.promedio) : '';
+  let avg = $derived(professor ? fmtAvg(professor.promedio) : '');
 
   function cleanTags(tags) {
     if (!Array.isArray(tags)) return [];
@@ -354,15 +356,15 @@
     });
   }
 
-  $: courseBlocks = professor ? buildCourseBlocks(professor.cursos || [], professor.materias || []) : [];
-  $: blockNames = new Set(courseBlocks.map((b) => b.name));
-  $: courseSemesters = [
+  let courseBlocks = $derived(professor ? buildCourseBlocks(professor.cursos || [], professor.materias || []) : []);
+  let blockNames = $derived(new Set(courseBlocks.map((b) => b.name)));
+  let courseSemesters = $derived([
     ...new Set((professor?.cursos || []).map((c) => c.semestre).filter(Boolean))
-  ];
-  $: sectionSemester = courseSemesters.length === 1 ? courseSemesters[0] : '';
-  $: reviewOnlySubjects = professor
+  ]);
+  let sectionSemester = $derived(courseSemesters.length === 1 ? courseSemesters[0] : '');
+  let reviewOnlySubjects = $derived(professor
     ? (professor.materias || []).filter((s) => !blockNames.has(s.nombre))
-    : [];
+    : []);
 </script>
 
 <svelte:head><title>{professor ? professor.nombre + ' | Bisontontos' : 'Profesor | Bisontontos'}</title></svelte:head>
@@ -378,7 +380,7 @@
 {:else if error && !professor}
   <div class="error-box inline-error" role="alert">
     <span>{error}</span>
-    <button class="btn dark small" type="button" on:click={() => load()}>Reintentar</button>
+    <button class="btn dark small" type="button" onclick={() => load()}>Reintentar</button>
   </div>
   <p><a href="/">Volver al directorio</a></p>
 {:else if professor}
@@ -390,7 +392,7 @@
         <div class="prof-title-block">
           <div class="prof-title-row">
             <h1>{professor.nombre}</h1>
-            <button class="share-btn" type="button" on:click={shareProfile} aria-label={`Compartir perfil de ${professor.nombre}`}>
+            <button class="share-btn" type="button" onclick={shareProfile} aria-label={`Compartir perfil de ${professor.nombre}`}>
               <Icon name="share" size={19} />
               <span>Compartir</span>
             </button>
@@ -470,7 +472,7 @@
       {/if}
 
       <div class="profile-cta">
-        <button class="btn cta-review" type="button" on:click={() => (reviewOpen = true)}>
+        <button class="btn cta-review" type="button" onclick={() => (reviewOpen = true)}>
           <Icon name="edit" size={19} />
           Escribir reseña
         </button>
@@ -517,7 +519,7 @@
               type="button"
               aria-expanded={isExpanded}
               aria-controls={`review-body-${r.id}`}
-              on:click={() => toggleExpanded(r.id)}
+              onclick={() => toggleExpanded(r.id)}
             >
               {isExpanded ? 'Leer menos' : 'Leer más'}
               <Icon name="chevron-down" size={15} />
@@ -532,7 +534,7 @@
             {#if r.origen === 'misprofesores' && r.url_origen}
               <a href={r.url_origen} target="_blank" rel="noopener noreferrer">Ver reseña original</a>
             {/if}
-            <button class="link-btn report-btn" type="button" on:click={() => openReport(r)}>
+            <button class="link-btn report-btn" type="button" onclick={() => openReport(r)}>
               <Icon name="flag" size={15} />
               Reportar
             </button>
@@ -546,7 +548,7 @@
 
   <Sheet open={Boolean(reportTarget)} title="Reportar reseña" on:close={closeReport} beforeClose={() => !reporting}>
     {#if reportTarget}
-      <form class="report-form" on:submit|preventDefault={sendReport}>
+      <form class="report-form" onsubmit={preventDefault(sendReport)}>
         <p class="report-context">
           Reseña de <strong>{reportTarget.alias || 'Anónimo'}</strong> · {fmtDate(reportTarget.creado_en)}
         </p>
@@ -565,7 +567,7 @@
         {/key}
         {#if reportError}<div class="error-box" role="alert">{reportError}</div>{/if}
         <div class="report-actions">
-          <button class="btn dark" type="button" disabled={reporting} on:click={closeReport}>Cancelar</button>
+          <button class="btn dark" type="button" disabled={reporting} onclick={closeReport}>Cancelar</button>
           <button class="btn" type="submit" disabled={reporting}>{reporting ? 'Enviando…' : 'Enviar reporte'}</button>
         </div>
       </form>
@@ -580,14 +582,14 @@
       readonly
       value={shareUrl}
       bind:this={shareInputEl}
-      on:focus={selectShareInput}
-      on:click={selectShareInput}
+      onfocus={selectShareInput}
+      onclick={selectShareInput}
       aria-label="Enlace del perfil"
     />
     <p class="hint">Mantén presionado el enlace para copiarlo manualmente si el botón no funciona.</p>
     <div class="report-actions">
-      <button class="btn dark" type="button" on:click={() => (shareFallbackOpen = false)}>Cerrar</button>
-      <button class="btn" type="button" on:click={retryCopyShare}>Copiar enlace</button>
+      <button class="btn dark" type="button" onclick={() => (shareFallbackOpen = false)}>Cerrar</button>
+      <button class="btn" type="button" onclick={retryCopyShare}>Copiar enlace</button>
     </div>
   </Sheet>
 {/if}

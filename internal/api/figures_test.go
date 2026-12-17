@@ -18,7 +18,7 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 		t.Setenv("ML_URL", "")
 	})
 	h := srv.Routes()
-	token, _, err := srv.Store.CreateAPIToken("pusher", "exercises:write")
+	token, _, err := srv.Store.CreateAPIToken("pusher", "ejercicios:escribir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 		t.Fatal(err)
 	}
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/figuras", &body)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/figuras", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
@@ -75,13 +75,13 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 	payload["figuras"] = []map[string]any{{
 		"id": "fig-1", "figura_id": uploaded.ID, "alt": "Gráfica de prueba", "leyenda": "Figura 1",
 	}}
-	postBody, _ := json.Marshal([]any{payload})
-	postReq := httptest.NewRequest(http.MethodPost, "/api/ejercicios", bytes.NewReader(postBody))
+	postBody, _ := json.Marshal(map[string]any{"ejercicios": []any{payload}})
+	postReq := httptest.NewRequest(http.MethodPost, "/api/admin/ejercicios", bytes.NewReader(postBody))
 	postReq.Header.Set("Content-Type", "application/json")
 	postReq.Header.Set("Authorization", "Bearer "+token)
 	postRec := httptest.NewRecorder()
 	h.ServeHTTP(postRec, postReq)
-	if postRec.Code != http.StatusCreated {
+	if postRec.Code != http.StatusOK {
 		t.Fatalf("create exercise with figure status=%d body=%s", postRec.Code, postRec.Body.String())
 	}
 	var created struct {
@@ -113,16 +113,16 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 		t.Fatalf("figuras de respuesta inesperadas: %s", exRec.Body.String())
 	}
 
-	// El token exercises:write también puede administrar relaciones manuales.
+	// El token ejercicios:escribir también puede administrar relaciones manuales.
 	targetPayload := exercisePayload(`Objetivo relacionado.`)
 	targetPayload["id_externo"] = "fig-exercise-target"
-	targetBody, _ := json.Marshal([]any{targetPayload})
-	targetReq := httptest.NewRequest(http.MethodPost, "/api/ejercicios", bytes.NewReader(targetBody))
+	targetBody, _ := json.Marshal(map[string]any{"ejercicios": []any{targetPayload}})
+	targetReq := httptest.NewRequest(http.MethodPost, "/api/admin/ejercicios", bytes.NewReader(targetBody))
 	targetReq.Header.Set("Content-Type", "application/json")
 	targetReq.Header.Set("Authorization", "Bearer "+token)
 	targetRec := httptest.NewRecorder()
 	h.ServeHTTP(targetRec, targetReq)
-	if targetRec.Code != http.StatusCreated {
+	if targetRec.Code != http.StatusOK {
 		t.Fatalf("create target status=%d body=%s", targetRec.Code, targetRec.Body.String())
 	}
 	_ = json.Unmarshal(targetRec.Body.Bytes(), &created)
@@ -140,7 +140,7 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 	}
 	_ = json.Unmarshal(postRec.Body.Bytes(), &createdSource)
 	relReq := httptest.NewRequest(http.MethodPost,
-		"/api/admin/exercises/"+createdSource.Elementos[0].ID+"/relations", bytes.NewReader(relationBody))
+		"/api/admin/ejercicios/"+createdSource.Elementos[0].ID+"/relaciones", bytes.NewReader(relationBody))
 	relReq.Header.Set("Content-Type", "application/json")
 	relReq.Header.Set("Authorization", "Bearer "+token)
 	relRec := httptest.NewRecorder()
@@ -149,7 +149,7 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 		t.Fatalf("create relation with token status=%d body=%s", relRec.Code, relRec.Body.String())
 	}
 	listReq := httptest.NewRequest(http.MethodGet,
-		"/api/admin/exercises/"+createdSource.Elementos[0].ID+"/relations", nil)
+		"/api/admin/ejercicios/"+createdSource.Elementos[0].ID+"/relaciones", nil)
 	listReq.Header.Set("Authorization", "Bearer "+token)
 	listRec := httptest.NewRecorder()
 	h.ServeHTTP(listRec, listReq)

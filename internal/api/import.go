@@ -14,6 +14,35 @@ import (
 	"bisontontos/internal/store"
 )
 
+type horariosResultES struct {
+	Semestre             string   `json:"semestre"`
+	Filas                int      `json:"filas"`
+	Profesores           []string `json:"profesores"`
+	ProfesoresNuevos     []string `json:"profesores_nuevos"`
+	ProfesoresVinculados []string `json:"profesores_vinculados"`
+	Cursos               int      `json:"cursos"`
+	Sesiones             int      `json:"sesiones"`
+	Aulas                []string `json:"aulas"`
+	Advertencias         []string `json:"advertencias"`
+	Aplicado             bool     `json:"aplicado"`
+	Activado             bool     `json:"activado"`
+}
+
+func horariosResultToES(r importer.HorariosResult) horariosResultES {
+	nonNil := func(v []string) []string {
+		if v == nil {
+			return []string{}
+		}
+		return v
+	}
+	return horariosResultES{
+		Semestre: r.Semester, Filas: r.Rows, Profesores: nonNil(r.Teachers),
+		ProfesoresNuevos: nonNil(r.NewTeachers), ProfesoresVinculados: nonNil(r.LinkedTeachers),
+		Cursos: r.Courses, Sesiones: r.Sessions, Aulas: nonNil(r.Rooms),
+		Advertencias: nonNil(r.Warnings), Aplicado: r.Applied, Activado: r.Activated,
+	}
+}
+
 func semesterFromURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -40,9 +69,9 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "formulario inválido")
 			return
 		}
-		file, _, err := r.FormFile("file")
+		file, _, err := r.FormFile("archivo")
 		if err != nil {
-			writeErr(w, 400, "falta el archivo PDF")
+			writeValidation(w, 400, map[string]string{"archivo": "falta el PDF"}, "falta el archivo PDF")
 			return
 		}
 		defer file.Close()
@@ -51,14 +80,14 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "no se pudo leer el archivo")
 			return
 		}
-		semester = strings.TrimSpace(r.FormValue("semester"))
-		apply = r.FormValue("apply") == "1" || r.FormValue("apply") == "true"
-		activate = r.FormValue("activate") == "1" || r.FormValue("activate") == "true"
-		sourceURL = strings.TrimSpace(r.FormValue("source_url"))
+		semester = strings.TrimSpace(r.FormValue("semestre"))
+		apply = r.FormValue("aplicar") == "1" || r.FormValue("aplicar") == "true"
+		activate = r.FormValue("activar") == "1" || r.FormValue("activar") == "true"
+		sourceURL = strings.TrimSpace(r.FormValue("url_fuente"))
 		if sourceURL != "" {
 			clean := sanitizeSourceURL(sourceURL)
 			if clean == "" {
-				writeErr(w, 400, "url fuente inválida")
+				writeValidation(w, 400, map[string]string{"url_fuente": "inválida"}, "url fuente inválida")
 				return
 			}
 			sourceURL = clean
@@ -66,16 +95,16 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var body struct {
 			URL      string `json:"url"`
-			Semester string `json:"semester"`
-			Apply    bool   `json:"apply"`
-			Activate bool   `json:"activate"`
+			Semester string `json:"semestre"`
+			Apply    bool   `json:"aplicar"`
+			Activate bool   `json:"activar"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			writeErr(w, 400, "solicitud inválida")
 			return
 		}
 		if strings.TrimSpace(body.URL) == "" {
-			writeErr(w, 400, "indica la URL del PDF de horarios")
+			writeValidation(w, 400, map[string]string{"url": "indica la URL del PDF de horarios"}, "indica la URL del PDF de horarios")
 			return
 		}
 		data, err := importer.FetchHorariosPDF(r.Context(), s.HTTPClient, body.URL, s.ImportHosts)
@@ -93,16 +122,16 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 		sourceURL = sanitizeSourceURL(body.URL)
 	}
 	if !bytes.HasPrefix(pdfData, []byte("%PDF")) {
-		writeErr(w, 400, "el archivo no parece ser un PDF")
+		writeValidation(w, 400, map[string]string{"archivo": "no parece ser un PDF"}, "el archivo no parece ser un PDF")
 		return
 	}
 	rows, err := importer.ParseHorariosPDF(pdfData)
 	if err != nil {
-		writeErr(w, 400, "no se pudo leer el PDF: "+err.Error())
+		writeValidation(w, 400, map[string]string{"archivo": "no se pudo leer"}, "no se pudo leer el PDF: "+err.Error())
 		return
 	}
 	if len(rows) == 0 {
-		writeErr(w, 400, "no se encontraron clases en el PDF, revisa el formato")
+		writeValidation(w, 400, map[string]string{"archivo": "sin clases"}, "no se encontraron clases en el PDF, revisa el formato")
 		return
 	}
 	res, err := importer.ImportHorarios(s.Store, rows, importer.ImportOptions{
@@ -117,7 +146,7 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 			res.Semester, res.Rows, len(res.Teachers), len(res.NewTeachers), len(res.LinkedTeachers), res.Sessions, len(res.Rooms), len(res.Warnings))
 		s.Store.LogImport("horarios", summary)
 	}
-	writeJSON(w, 200, res)
+	writeJSON(w, 200, horariosResultToES(*res))
 }
 
 func (s *Server) handleImportMisProfesores(w http.ResponseWriter, r *http.Request) {
@@ -125,32 +154,32 @@ func (s *Server) handleImportMisProfesores(w http.ResponseWriter, r *http.Reques
 	running := s.job.Running
 	s.jobMu.Unlock()
 	if running {
-		writeErr(w, 409, "ya hay una importacion en curso")
+		writeErr(w, 409, "ya hay una importación en curso")
 		return
 	}
 	var body struct {
-		Limit        int  `json:"limit"`
-		OnlyVerified bool `json:"only_verified"`
+		Limite          int  `json:"limite"`
+		SoloVerificados bool `json:"solo_verificados"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
 		return
 	}
-	if body.Limit < 0 {
-		writeErr(w, 400, "límite inválido")
+	if body.Limite < 0 {
+		writeValidation(w, 400, map[string]string{"limite": "inválido"}, "límite inválido")
 		return
 	}
-	if body.Limit > 5000 {
-		body.Limit = 5000
+	if body.Limite > 5000 {
+		body.Limite = 5000
 	}
-	s.setJob(JobStatus{Running: true, Message: "iniciando importacion"})
+	s.setJob(JobStatus{Running: true, Message: "iniciando importación"})
 	go func() {
 		ctx := context.Background()
-		sum, err := importer.ImportMisProfesores(ctx, s.HTTPClient, s.Store, body.Limit, body.OnlyVerified, func(done, total int, msg string) {
+		sum, err := importer.ImportMisProfesores(ctx, s.HTTPClient, s.Store, body.Limite, body.SoloVerificados, func(done, total int, msg string) {
 			s.setJob(JobStatus{Running: true, Done: done, Total: total, Message: msg})
 		})
 		if err != nil {
-			s.setJob(JobStatus{Running: false, Error: err.Error(), Message: "error en la importacion"})
+			s.setJob(JobStatus{Running: false, Error: err.Error(), Message: "error en la importación"})
 			return
 		}
 		summary := fmt.Sprintf("profesores %d, reseñas nuevas %d, omitidas %d, profesores nuevos %d, vinculados %d, pendientes %d, no verificados omitidos %d, errores %d",
@@ -158,7 +187,7 @@ func (s *Server) handleImportMisProfesores(w http.ResponseWriter, r *http.Reques
 		s.Store.LogImport("misprofesores", summary)
 		s.setJob(JobStatus{Running: false, Done: sum.Processed, Total: sum.TotalTeachers, Message: summary})
 	}()
-	writeJSON(w, 202, map[string]any{"started": true})
+	writeJSON(w, 202, s.getJob())
 }
 
 func (s *Server) handleImportStatus(w http.ResponseWriter, r *http.Request) {

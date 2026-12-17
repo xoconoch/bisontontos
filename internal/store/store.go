@@ -937,8 +937,14 @@ func (s *Store) SetProfessorSlug(id int64, slug string) error {
 }
 
 func (s *Store) DeleteProfessor(id int64) error {
-	_, err := s.DB.Exec(`DELETE FROM professors WHERE id=?`, id)
-	return err
+	res, err := s.DB.Exec(`DELETE FROM professors WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (s *Store) MergeProfessors(targetID, sourceID int64) error {
@@ -1198,7 +1204,13 @@ func (s *Store) ReviewExists(source, sourceID string) bool {
 func (s *Store) DeleteReview(id int64) error {
 	var professorID int64
 	var subject string
-	_ = s.DB.QueryRow(`SELECT professor_id, subject FROM reviews WHERE id=?`, id).Scan(&professorID, &subject)
+	err := s.DB.QueryRow(`SELECT professor_id, subject FROM reviews WHERE id=?`, id).Scan(&professorID, &subject)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sql.ErrNoRows
+	}
+	if err != nil {
+		return err
+	}
 	if _, err := s.DB.Exec(`DELETE FROM reviews WHERE id=?`, id); err != nil {
 		return err
 	}
@@ -1212,13 +1224,22 @@ func (s *Store) DeleteReview(id int64) error {
 }
 
 func (s *Store) SetReviewStatus(id int64, status string) error {
-	_, err := s.DB.Exec(`UPDATE reviews SET status=? WHERE id=?`, status, id)
-	return err
+	res, err := s.DB.Exec(`UPDATE reviews SET status=? WHERE id=?`, status, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
-func (s *Store) CreateReport(reviewID int64, reason, details string) error {
-	_, err := s.DB.Exec(`INSERT INTO reports (review_id, reason, details, created_at) VALUES (?,?,?,?)`, reviewID, reason, details, now())
-	return err
+func (s *Store) CreateReport(reviewID int64, reason, details string) (int64, error) {
+	res, err := s.DB.Exec(`INSERT INTO reports (review_id, reason, details, created_at) VALUES (?,?,?,?)`, reviewID, reason, details, now())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 func (s *Store) ListReports(status string) ([]Report, error) {
@@ -1246,13 +1267,22 @@ func (s *Store) ListReports(status string) ([]Report, error) {
 }
 
 func (s *Store) ResolveReport(id int64, status string) error {
-	_, err := s.DB.Exec(`UPDATE reports SET status=? WHERE id=?`, status, id)
-	return err
+	res, err := s.DB.Exec(`UPDATE reports SET status=? WHERE id=?`, status, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
-func (s *Store) CreateRequest(professorID *int64, name, email, message string) error {
-	_, err := s.DB.Exec(`INSERT INTO requests (professor_id, name, email, message, created_at) VALUES (?,?,?,?,?)`, professorID, name, email, message, now())
-	return err
+func (s *Store) CreateRequest(professorID *int64, name, email, message string) (int64, error) {
+	res, err := s.DB.Exec(`INSERT INTO requests (professor_id, name, email, message, created_at) VALUES (?,?,?,?,?)`, professorID, name, email, message, now())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 func (s *Store) ListRequests() ([]Request, error) {
@@ -1278,8 +1308,14 @@ func (s *Store) ListRequests() ([]Request, error) {
 }
 
 func (s *Store) ResolveRequest(id int64, status string) error {
-	_, err := s.DB.Exec(`UPDATE requests SET status=? WHERE id=?`, status, id)
-	return err
+	res, err := s.DB.Exec(`UPDATE requests SET status=? WHERE id=?`, status, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (s *Store) AddPendingLink(misID, name string, professorID *int64, score float64, reason string) error {
@@ -1357,8 +1393,14 @@ func (s *Store) ResolvePendingLink(id int64, professorID int64) error {
 }
 
 func (s *Store) DismissPendingLink(id int64) error {
-	_, err := s.DB.Exec(`UPDATE pending_links SET status='dismissed' WHERE id=?`, id)
-	return err
+	res, err := s.DB.Exec(`UPDATE pending_links SET status='dismissed' WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (s *Store) DeletePendingForMisID(misID string) error {
@@ -1543,4 +1585,97 @@ func (s *Store) UpdateDepartmentIfEmpty(id int64, department string) error {
 	}
 	_, err := s.DB.Exec(`UPDATE professors SET department=?, updated_at=? WHERE id=? AND department=''`, department, now(), id)
 	return err
+}
+
+// RecentImportsByKinds devuelve registros de la bitácora filtrados por tipo.
+func (s *Store) RecentImportsByKinds(kinds []string, limit int) ([]map[string]any, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	if len(kinds) == 0 {
+		return s.RecentImports(limit)
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")
+	args := make([]any, 0, len(kinds)+1)
+	for _, k := range kinds {
+		args = append(args, k)
+	}
+	args = append(args, limit)
+	rows, err := s.DB.Query(`SELECT id, kind, summary, created_at FROM imports WHERE kind IN (`+placeholders+`) ORDER BY id DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var kind, summary, created string
+		if err := rows.Scan(&id, &kind, &summary, &created); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{"id": id, "kind": kind, "summary": summary, "created_at": created})
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetReviewByID(id int64) (*Review, error) {
+	row := s.DB.QueryRow(`SELECT r.id, r.professor_id, r.source, COALESCE(r.source_id,''), COALESCE(r.source_url,''), r.rating, r.difficulty, r.would_take_again, r.comment, r.subject, r.period, r.tags, r.alias, r.created_at, r.imported_at, r.status, p.name, p.slug
+		FROM reviews r JOIN professors p ON p.id=r.professor_id WHERE r.id=?`, id)
+	var r Review
+	var rating, diff, take sql.NullInt64
+	var imported sql.NullString
+	var tags string
+	if err := row.Scan(&r.ID, &r.ProfessorID, &r.Source, &r.SourceID, &r.SourceURL, &rating, &diff, &take, &r.Comment, &r.Subject, &r.Period, &tags, &r.Alias, &r.CreatedAt, &imported, &r.Status, &r.ProfessorName, &r.ProfessorSlug); err != nil {
+		return nil, err
+	}
+	r.Rating = nullInt(rating)
+	r.Difficulty = nullInt(diff)
+	r.WouldTakeAgain = nullInt(take)
+	if imported.Valid {
+		v := imported.String
+		r.ImportedAt = &v
+	}
+	r.Tags = []string{}
+	_ = json.Unmarshal([]byte(tags), &r.Tags)
+	return &r, nil
+}
+
+func (s *Store) GetReport(id int64) (*Report, error) {
+	var r Report
+	err := s.DB.QueryRow(`SELECT id, review_id, reason, details, created_at, status FROM reports WHERE id=?`, id).
+		Scan(&r.ID, &r.ReviewID, &r.Reason, &r.Details, &r.CreatedAt, &r.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (s *Store) GetRequest(id int64) (*Request, error) {
+	var r Request
+	var pid sql.NullInt64
+	err := s.DB.QueryRow(`SELECT id, professor_id, name, email, message, created_at, status FROM requests WHERE id=?`, id).
+		Scan(&r.ID, &pid, &r.Name, &r.Email, &r.Message, &r.CreatedAt, &r.Status)
+	if err != nil {
+		return nil, err
+	}
+	if pid.Valid {
+		v := pid.Int64
+		r.ProfessorID = &v
+	}
+	return &r, nil
+}
+
+func (s *Store) GetPendingLink(id int64) (*PendingLink, error) {
+	var p PendingLink
+	var pid sql.NullInt64
+	err := s.DB.QueryRow(`SELECT id, misprofesores_id, candidate_name, professor_id, score, reason, status, created_at FROM pending_links WHERE id=?`, id).
+		Scan(&p.ID, &p.MisProfesoresID, &p.CandidateName, &pid, &p.Score, &p.Reason, &p.Status, &p.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if pid.Valid {
+		v := pid.Int64
+		p.ProfessorID = &v
+	}
+	return &p, nil
 }

@@ -19,8 +19,8 @@
     return 'desktop';
   }
 
-  $: onAdmin = $page.url.pathname.startsWith('/admin');
-  $: currentPlatform = $installHelpOpen ? platform() : 'other';
+  let onAdmin = $derived($page.url.pathname.startsWith('/admin'));
+  let currentPlatform = $derived($installHelpOpen ? platform() : 'other');
 </script>
 
 {#if $installBannerVisible && !onAdmin}
@@ -30,8 +30,8 @@
       <strong>Instala Bisontontos</strong>
       <span>Más rápida y directa desde tu inicio</span>
     </div>
-    <button class="btn install-go" type="button" on:click={promptInstall}>Instalar</button>
-    <button class="icon-btn install-dismiss" type="button" aria-label="Ahora no" on:click={dismissInstallBanner}>
+    <button class="btn install-go" type="button" onclick={promptInstall}>Instalar</button>
+    <button class="icon-btn install-dismiss" type="button" aria-label="Ahora no" onclick={dismissInstallBanner}>
       <Icon name="close" size={19} />
     </button>
   </div>
@@ -60,7 +60,7 @@
       <li><span class="step-num">3</span><span>Confirma la instalación.</span></li>
     </ol>
   {/if}
-  <button class="btn help-ok" type="button" on:click={closeInstallHelp}>Entendido</button>
+  <button class="btn help-ok" type="button" onclick={closeInstallHelp}>Entendido</button>
 </Sheet>
 
 <style>

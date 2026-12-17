@@ -1,23 +1,30 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
-  import { haptic } from './ui.js';
+  import { haptic } from './ui.svelte.js';
   import Icon from './Icon.svelte';
 
-  export let onRefresh = async () => {};
-  export let disabled = false;
+  /**
+   * @typedef {Object} Props
+   * @property {any} [onRefresh]
+   * @property {boolean} [disabled]
+   * @property {import('svelte').Snippet} [children]
+   */
+
+  /** @type {Props} */
+  let { onRefresh = async () => {}, disabled = false, children } = $props();
 
   const THRESHOLD = 58;
   const MAX_PULL = 104;
 
-  let root;
-  let pulling = false;
-  let refreshing = false;
-  let pull = 0;
+  let root = $state();
+  let pulling = $state(false);
+  let refreshing = $state(false);
+  let pull = $state(0);
   let triggered = false;
   let startY = 0;
 
-  $: active = pull > 0.5 || refreshing;
-  $: indicatorText = refreshing ? 'Actualizando…' : pull >= THRESHOLD ? 'Suelta para actualizar' : 'Desliza para actualizar';
+  let active = $derived(pull > 0.5 || refreshing);
+  let indicatorText = $derived(refreshing ? 'Actualizando…' : pull >= THRESHOLD ? 'Suelta para actualizar' : 'Desliza para actualizar');
 
   function onTouchStart(event) {
     if (disabled || refreshing || event.touches.length !== 1) return;
@@ -96,7 +103,7 @@
     <span>{indicatorText}</span>
   </div>
   <div class="ptr-inner" class:pulling={pulling} style={pull > 0 ? `transform: translateY(${pull}px)` : ''}>
-    <slot />
+    {@render children?.()}
   </div>
 </div>
 

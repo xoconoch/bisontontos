@@ -3,7 +3,13 @@
   import Sheet from './Sheet.svelte';
   import AddProfessorForm from './AddProfessorForm.svelte';
 
-  export let open = false;
+  /**
+   * @typedef {Object} Props
+   * @property {boolean} [open]
+   */
+
+  /** @type {Props} */
+  let { open = false } = $props();
 
   const dispatch = createEventDispatcher();
 

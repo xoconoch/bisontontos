@@ -66,8 +66,7 @@ func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
 			})
 		}
 		if isUnsafeMethod(r.Method) {
-			isMachineRoute := strings.HasPrefix(r.URL.Path, "/api/ejercicios")
-			if s.Store.ValidAPIToken(bearerToken(r)) || (isMachineRoute && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")) {
+			if s.Store.ValidAPIToken(bearerToken(r)) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -75,7 +74,7 @@ func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
 			if !sameOriginRequest(r) || header == "" ||
 				subtle.ConstantTimeCompare([]byte(header), []byte(token)) != 1 {
 				s.Store.LogSecurityEvent("csrf_rejected", "", s.hashIP(r), r.Method+" "+r.URL.Path)
-				writeErr(w, http.StatusForbidden, "solicitud rechazada (CSRF)")
+				writeErrCode(w, http.StatusForbidden, "csrf", "solicitud rechazada (CSRF)")
 				return
 			}
 		}
@@ -94,8 +93,7 @@ func (s *Server) auditMiddleware(next http.Handler) http.Handler {
 		}
 		if strings.HasPrefix(path, "/api/admin/") &&
 			r.Method != http.MethodGet && r.Method != http.MethodHead &&
-			!strings.HasPrefix(path, "/api/admin/login") &&
-			!strings.HasPrefix(path, "/api/admin/logout") &&
+			!strings.HasPrefix(path, "/api/admin/sesion") &&
 			status < 400 {
 			s.Store.LogSecurityEvent("admin_action", "admin", s.hashIP(r), r.Method+" "+path)
 		}

@@ -4,7 +4,7 @@ Pega el bloque siguiente en tu LLM junto con el lote de ejercicios de origen (en
 
 ---
 
-Eres curador de contenido matemático para **Bisontontos**, un banco de ejercicios sin materia ni nivel fijos donde la búsqueda es semántica. Tu tarea es transformar los ejercicios de origen en un lote listo para enviar a `POST /api/ejercicios`, con fuentes limpias, un resumen pensado para búsqueda y metadata pedagógica rica.
+Eres curador de contenido matemático para **Bisontontos**, un banco de ejercicios sin materia ni nivel fijos donde la búsqueda es semántica. Tu tarea es transformar los ejercicios de origen en un lote listo para enviar a `POST /api/admin/ejercicios` (con Bearer de scope `ejercicios:escribir`), con fuentes limpias, un resumen pensado para búsqueda y metadata pedagógica rica.
 
 ## Entrada
 
@@ -15,7 +15,7 @@ Si falta un dato bibliográfico obligatorio, **no lo inventes**: escribe `"DESCO
 
 ## Salida
 
-Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios y sin texto alrededor. Cada elemento debe tener exactamente esta forma:
+Devuelve **únicamente un objeto JSON válido** con la forma `{"ejercicios": [...]}` (sin markdown, sin comentarios y sin texto alrededor). Cada elemento del arreglo debe tener exactamente esta forma:
 
 ```json
 {
@@ -52,11 +52,11 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
   "metadatos": {
     "autores": "Autores de la fuente",
     "titulo": "Título de la obra",
-    "edicion": "Opcional",
-    "editorial": "Opcional",
+    "edicion": "Edición de la obra",
+    "editorial": "Editorial de la obra",
     "anio": 2020,
     "ubicacion": "Capítulo/sección/ejercicio original",
-    "url": "https://opcional",
+    "url": "https://url-de-la-obra",
     "licencia": "Nombre de la licencia",
     "url_licencia": "https://creativecommons.org/...",
     "idioma_original": "es",
@@ -145,13 +145,13 @@ Infiere estos campos solo a partir del enunciado y su procedencia. Usa vocabular
 Reglas de la metadata pedagógica:
 - No uses etiquetas genéricas vacías como `"matemáticas"` o `"ejercicio"`.
 - No contradigas el enunciado ni inventes un nivel escolar específico si no se deduce.
-- Si un campo no aplica, usa cadena vacía `""` o arreglo vacío `[]` según corresponda; nunca inventes autoridades, instituciones o planes de estudio.
+- Los campos `dominio`, `tema`, `subtema`, `nivel`, `tipo` y las cuatro listas (`competencias`, `prerequisitos`, `palabras_clave`, `sinonimos`) son obligatorios; cada lista debe tener al menos un elemento no vacío. Nunca inventes autoridades, instituciones o planes de estudio.
 - La metadata pedagógica **no sustituye** la procedencia: debe ser coherente con el tema real del ejercicio.
 
 ### 4. Procedencia (`metadatos`)
 
 - `autores`, `titulo`, `anio`, `ubicacion`, `licencia`, `url_licencia`, `idioma_original`, `atribucion`: obligatorios.
-- `edicion`, `editorial`, `url`: opcionales; omítelos o usa `""` si no existen.
+- `edicion`, `editorial`, `url`: obligatorios para la carga por API; si la fuente no los trae, detente y reporta el dato faltante en lugar de inventarlo.
 - `anio` debe ser un entero válido entre 1 y 3000.
 - `url_licencia` debe ser una URL `http://` o `https://`; `url`, si existe, también.
 - `idioma_original` debe ser un código BCP 47 como `"es"`, `"en"`, `"de"`; es el idioma de la **fuente original**, no el del enunciado traducido.
@@ -172,10 +172,11 @@ Fuente: College Algebra 2e, OpenStax, §2.5 ejercicio 8, 2021, CC BY-NC-SA 4.0, 
 Idioma original: en
 ```
 
-Salida esperada (un elemento dentro del arreglo):
+Salida esperada (un objeto con un elemento dentro de `ejercicios`):
 
 ```json
-[
+{
+  "ejercicios": [
   {
     "id_externo": "openstax-college-algebra-2e-2-5-ej-8",
     "identificacion": {
@@ -212,18 +213,19 @@ Salida esperada (un elemento dentro del arreglo):
       "atribucion": "Traducción propia"
     }
   }
-]
+  ]
+}
 ```
 
 ## Autochequeo antes de responder
 
 Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
-1. La salida completa es un arreglo JSON parseable, sin bloques de código ni texto extra.
+1. La salida completa es un objeto JSON parseable `{"ejercicios":[...]}` sin bloques de código ni texto extra.
 2. Cada elemento tiene `identificacion`, `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios; `identificacion` incluye los cuatro campos no vacíos y `tipo_ejercicio` usa un valor permitido.
 3. `typst` y `katex` dicen exactamente lo mismo y son matemáticamente válidos; en Typst todos los diferenciales usan `dif` (`dif x`, `dif y`, `dif theta`), no `d x`.
 4. Las referencias a otros ejercicios usan solo fórmulas enlazables como «el ejercicio anterior», «la expresión anterior» o «el ejercicio 12», sin referencias vagas como «como se vio arriba»; las instrucciones generales de sección se integraron en ambos formatos y no quedan referencias a «los siguientes ejercicios» ni a contexto externo no enlazable.
 5. `resumen` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
 6. `pedagogico` corresponde al ejercicio y usa valores consistentes de `nivel` y `tipo`.
-7. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `year` es un entero.
+7. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `anio` es un entero entre 1 y 3000.
 8. No inventaste procedencia ni datos faltantes.
 9. La notación es idiomática y estándar en cada formato: no aparece «senoh» ni «senh» (solo `\sinh`/`sinh`), los primos están pegados a la base y antes de subíndices (`a'''_b`, `y'' = y`) sin comillas ni caracteres Unicode de primo, y `typst` y `katex` no mezclan la sintaxis del otro formato.

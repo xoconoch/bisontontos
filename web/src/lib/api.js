@@ -1,8 +1,12 @@
 export class ApiError extends Error {
   constructor(message, status, data) {
     super(message);
+    this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    const err = data && data.error && typeof data.error === 'object' ? data.error : null;
+    this.codigo = err?.codigo || '';
+    this.campos = err?.campos || {};
   }
 }
 
@@ -18,6 +22,13 @@ function cookieValue(name) {
   return '';
 }
 
+export function errorMessage(data, fallback = 'Error de conexión') {
+  const err = data && data.error;
+  if (err && typeof err === 'object') return err.mensaje || fallback;
+  if (typeof err === 'string') return err;
+  return fallback;
+}
+
 export async function api(path, options = {}) {
   const opts = { credentials: 'include', ...options };
   const method = String(opts.method || 'GET').toUpperCase();
@@ -30,10 +41,11 @@ export async function api(path, options = {}) {
     if (typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
   }
   const res = await fetch('/api' + path, opts);
+  if (res.status === 204) return null;
   let data = null;
   try { data = await res.json(); } catch { data = null; }
   if (!res.ok) {
-    throw new ApiError((data && data.error) || 'Error de conexion', res.status, data);
+    throw new ApiError(errorMessage(data, 'Error de conexión'), res.status, data);
   }
   return data;
 }

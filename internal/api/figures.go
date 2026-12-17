@@ -37,7 +37,7 @@ func (s *Server) handleUploadFigure(w http.ResponseWriter, r *http.Request) {
 	}
 	file, header, err := r.FormFile("archivo")
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "falta el archivo de figura en el campo 'archivo'")
+		writeValidation(w, http.StatusBadRequest, map[string]string{"archivo": "falta la imagen"}, "falta el archivo de figura en el campo 'archivo'")
 		return
 	}
 	defer file.Close()
@@ -47,14 +47,15 @@ func (s *Server) handleUploadFigure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(data) > store.MaxFigureBytes {
-		writeErr(w, http.StatusRequestEntityTooLarge, "la imagen excede el tamaño máximo de 10 MB")
+		writeErrCode(w, http.StatusRequestEntityTooLarge, "payload_grande", "la imagen excede el tamaño máximo de 10 MB")
 		return
 	}
 	fig, err := s.Store.SaveFigure(data, header.Filename)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeValidation(w, http.StatusUnprocessableEntity, map[string]string{"archivo": err.Error()}, err.Error())
 		return
 	}
+	w.Header().Set("Location", fig.URL())
 	writeJSON(w, http.StatusCreated, figureToES(*fig))
 }
 
@@ -110,12 +111,12 @@ func (s *Server) handleAdminAddExerciseRelation(w http.ResponseWriter, r *http.R
 	id := chiURLParam(r, "id")
 	var in relationInputES
 	if err := decodeJSON(r, &in); err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, "JSON inválido")
+		writeValidation(w, http.StatusUnprocessableEntity, nil, "JSON inválido")
 		return
 	}
 	target := strings.TrimSpace(in.DestinoID)
 	if target == "" {
-		writeErr(w, http.StatusUnprocessableEntity, "destino_id es obligatorio")
+		writeValidation(w, http.StatusUnprocessableEntity, map[string]string{"destino_id": "es obligatorio"}, "destino_id es obligatorio")
 		return
 	}
 	relationID, err := s.Store.AddManualExerciseRelation(id, target, in.Texto, in.Ocurrencia)
@@ -124,31 +125,31 @@ func (s *Server) handleAdminAddExerciseRelation(w http.ResponseWriter, r *http.R
 			writeErr(w, http.StatusNotFound, "ejercicio no encontrado")
 			return
 		}
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeValidation(w, http.StatusUnprocessableEntity, nil, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": relationID, "agregada": true})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": relationID, "origen": "manual", "destino_id": target})
 }
 
 func (s *Server) handleAdminDeleteExerciseRelation(w http.ResponseWriter, r *http.Request) {
 	id := chiURLParam(r, "id")
 	relationID, err := strconv.ParseInt(chiURLParam(r, "relationId"), 10, 64)
 	if err != nil || relationID <= 0 {
-		writeErr(w, http.StatusBadRequest, "id de relación inválido")
+		writeValidation(w, http.StatusBadRequest, map[string]string{"relationId": "inválido"}, "id de relación inválido")
 		return
 	}
 	if err := s.Store.DeleteManualExerciseRelation(id, relationID); err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"eliminada": true, "id": relationID})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleAdminAddExerciseFigure(w http.ResponseWriter, r *http.Request) {
 	id := chiURLParam(r, "id")
 	var in exerciseFigureES
 	if err := decodeJSON(r, &in); err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, "JSON inválido")
+		writeValidation(w, http.StatusUnprocessableEntity, nil, "JSON inválido")
 		return
 	}
 	ex, err := s.Store.AddExerciseFigure(id, store.ExerciseFigure{
@@ -159,7 +160,7 @@ func (s *Server) handleAdminAddExerciseFigure(w http.ResponseWriter, r *http.Req
 			writeErr(w, http.StatusNotFound, "ejercicio no encontrado")
 			return
 		}
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeValidation(w, http.StatusUnprocessableEntity, nil, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, exerciseToES(*ex))
@@ -174,7 +175,7 @@ func (s *Server) handleAdminRemoveExerciseFigure(w http.ResponseWriter, r *http.
 			writeErr(w, http.StatusNotFound, "ejercicio no encontrado")
 			return
 		}
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeValidation(w, http.StatusUnprocessableEntity, nil, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, exerciseToES(*ex))

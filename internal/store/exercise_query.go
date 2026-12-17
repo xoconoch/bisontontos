@@ -626,6 +626,14 @@ func (s *Store) TextExerciseIDs(raw string) (map[string]bool, error) {
 // actualización descendente. Si hay filtro de ejercicio, muestra primero todas
 // las coincidencias primarias y luego los ejercicios que enlazan a alguna.
 func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, bool, error) {
+	items, total, err := s.BrowseExercisesPage(opts)
+	if err != nil {
+		return nil, false, err
+	}
+	return items, total > opts.Offset+opts.Limit, nil
+}
+
+func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResult, int, error) {
 	if opts.Limit <= 0 {
 		opts.Limit = 20
 	}
@@ -640,20 +648,20 @@ func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	query += ` ORDER BY e.updated_at DESC, e.id ASC`
 	rows, err := s.DB.Query(query, args...)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	var rawIDs []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return nil, false, err
+			return nil, 0, err
 		}
 		rawIDs = append(rawIDs, id)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, false, err
+		return nil, 0, err
 	}
 	rows.Close()
 
@@ -680,13 +688,13 @@ func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 				FROM exercise_references r JOIN exercises e ON e.id = r.source_id
 				WHERE r.target_id IN (`+strings.Join(placeholders, ",")+`)`, refArgs...)
 			if err != nil {
-				return nil, false, err
+				return nil, 0, err
 			}
 			for refRows.Next() {
 				var id, updatedAt string
 				if err := refRows.Scan(&id, &updatedAt); err != nil {
 					refRows.Close()
-					return nil, false, err
+					return nil, 0, err
 				}
 				if primarySet[id] {
 					continue
@@ -695,7 +703,7 @@ func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 			}
 			if err := refRows.Err(); err != nil {
 				refRows.Close()
-				return nil, false, err
+				return nil, 0, err
 			}
 			refRows.Close()
 		}
@@ -712,7 +720,7 @@ func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 		})
 		ids = append(append([]string{}, rawIDs...), linkedIDs...)
 	}
-	hasMore := len(ids) > opts.Offset+opts.Limit
+	total := len(ids)
 	pageIDs := []string{}
 	if opts.Offset < len(ids) {
 		end := opts.Offset + opts.Limit
@@ -729,11 +737,19 @@ func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 		}
 		results = append(results, ExerciseResult{Exercise: *ex})
 	}
-	return results, hasMore, nil
+	return results, total, nil
 }
 
 // SearchExercisesLexical busca solo por léxico/fuzzy (sin servicio ML).
 func (s *Store) SearchExercisesLexical(opts ExerciseSearchOptions) ([]ExerciseResult, bool, error) {
+	items, total, err := s.SearchExercisesLexicalPage(opts)
+	if err != nil {
+		return nil, false, err
+	}
+	return items, total > opts.Offset+opts.Limit, nil
+}
+
+func (s *Store) SearchExercisesLexicalPage(opts ExerciseSearchOptions) ([]ExerciseResult, int, error) {
 	if opts.Limit <= 0 {
 		opts.Limit = 20
 	}
@@ -744,18 +760,19 @@ func (s *Store) SearchExercisesLexical(opts ExerciseSearchOptions) ([]ExerciseRe
 		opts.Offset = 0
 	}
 	if strings.TrimSpace(opts.QueryText) == "" {
-		return s.BrowseExercises(opts)
+		items, total, err := s.BrowseExercisesPage(opts)
+		return items, total, err
 	}
 	allowed, hasFilter, err := s.exercisesAllowedIDs(opts.Filters)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	if hasFilter && len(allowed) == 0 {
-		return []ExerciseResult{}, false, nil
+		return []ExerciseResult{}, 0, nil
 	}
 	hits, err := s.combinedLexicalHits(opts.QueryText, 1000)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	items := make([]ExerciseResult, 0, len(hits))
 	for _, h := range hits {
@@ -774,7 +791,7 @@ func (s *Store) SearchExercisesLexical(opts ExerciseSearchOptions) ([]ExerciseRe
 			Exercise: *ex, Distance: 1 - sim, Similarity: sim,
 		})
 	}
-	hasMore := len(items) > opts.Offset+opts.Limit
+	total := len(items)
 	end := opts.Offset + opts.Limit
 	if end > len(items) {
 		end = len(items)
@@ -783,7 +800,7 @@ func (s *Store) SearchExercisesLexical(opts ExerciseSearchOptions) ([]ExerciseRe
 	if opts.Offset < len(items) {
 		page = items[opts.Offset:end]
 	}
-	return page, hasMore, nil
+	return page, total, nil
 }
 
 // ExerciseFacets calcula conteos disyuntivos por dominio, tema, nivel, tipo e

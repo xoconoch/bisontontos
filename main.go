@@ -30,8 +30,12 @@ import (
 //go:embed all:web/build
 var embeddedWeb embed.FS
 
+// version se puede sobrescribir en compilación con -ldflags "-X main.version=...".
+var version = "1.0.0"
+
 func main() {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	showVersion := flag.Bool("version", false, "mostrar la versión y salir")
 	dbPath := flag.String("db", envOr("DB_PATH", "./data/bisontontos.db"), "ruta de la base sqlite")
 	port := flag.String("port", envOr("PORT", "8080"), "puerto http")
 	importMP := flag.Bool("import-misprofesores", false, "importar resenas de MisProfesores y salir")
@@ -44,10 +48,15 @@ func main() {
 	totpSetup := flag.Bool("totp-setup", false, "generar un secreto TOTP nuevo y mostrar la URI otpauth para el autenticador")
 	totpURI := flag.Bool("totp-uri", false, "mostrar la URI otpauth del ADMIN_TOTP_SECRET actual")
 	tokenCreate := flag.String("token-create", "", "crear un token de API con este nombre y salir")
-	tokenScopes := flag.String("token-scopes", "exercises:write", "scopes separados por espacio para -token-create")
+	tokenScopes := flag.String("token-scopes", "ejercicios:escribir", "scopes separados por espacio para -token-create")
 	tokenList := flag.Bool("token-list", false, "listar tokens de API y salir")
 	tokenRevoke := flag.Int64("token-revoke", 0, "revocar el token de API con este id y salir")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("bisontontos v%s\n", version)
+		return
+	}
 
 	if *totpSetup {
 		secret, err := totp.GenerateSecret()
@@ -165,6 +174,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("configuración inválida: %v", err)
 	}
+	srv.Version = version
 	go embedder.NewWorker(st, srv.ML).Run(context.Background())
 
 	apiHandler := srv.Routes()
@@ -200,7 +210,7 @@ func main() {
 	}()
 
 	addr := ":" + *port
-	log.Printf("Bisontontos escuchando en http://localhost%s", addr)
+	log.Printf("Bisontontos v%s escuchando en http://localhost%s", version, addr)
 	httpSrv := &http.Server{
 		Addr:              addr,
 		Handler:           securityHeaders(mux),

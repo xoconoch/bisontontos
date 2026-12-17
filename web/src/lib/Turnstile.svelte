@@ -1,16 +1,13 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { siteConfig } from './stores.js';
+  import { appState } from './stores.svelte.js';
 
-  export let onToken = () => {};
+  let { onToken = () => {} } = $props();
 
-  let container;
+  let container = $state();
   let widgetId = null;
-  let key = '';
-  let unsub = () => {};
+  let key = $derived(appState.config.clave_sitio_turnstile || '');
   let waitTimer = null;
-
-  unsub = siteConfig.subscribe((c) => { key = c.clave_sitio_turnstile || ''; });
 
   function renderWidget() {
     if (!key || !container || !window.turnstile || widgetId !== null) return;
@@ -47,10 +44,11 @@
     }
   }
 
-  $: if (key && container) ensureWidget();
+  $effect(() => {
+    if (key && container) ensureWidget();
+  });
 
   onDestroy(() => {
-    unsub();
     if (waitTimer) clearInterval(waitTimer);
     if (widgetId !== null && window.turnstile) {
       try { window.turnstile.remove(widgetId); } catch {}

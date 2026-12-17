@@ -150,7 +150,7 @@ func TestAdminSessionLoginRevocationAndPasswordRotation(t *testing.T) {
 
 	login := func(password, code string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"password": password, "totp": code})
-		req := httptest.NewRequest(http.MethodPost, "/api/admin/login", strings.NewReader(string(body)))
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/sesion", strings.NewReader(string(body)))
 		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = "127.0.0.1:5555"
 		withCSRF(req)
@@ -160,7 +160,7 @@ func TestAdminSessionLoginRevocationAndPasswordRotation(t *testing.T) {
 	}
 
 	rec := login(testAdminPassword, currentTOTP(t, srv))
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusCreated {
 		t.Fatalf("login status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var cookie *http.Cookie
@@ -177,7 +177,7 @@ func TestAdminSessionLoginRevocationAndPasswordRotation(t *testing.T) {
 	}
 
 	me := func(c *http.Cookie) int {
-		req := httptest.NewRequest(http.MethodGet, "/api/admin/me", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/sesion", nil)
 		req.RemoteAddr = "127.0.0.1:5555"
 		if c != nil {
 			req.AddCookie(c)
@@ -208,13 +208,13 @@ func TestAdminSessionLoginRevocationAndPasswordRotation(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("missing session cookie after second login")
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/logout", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/admin/sesion", nil)
 	req.RemoteAddr = "127.0.0.1:5555"
 	req.AddCookie(cookie)
 	withCSRF(req)
 	out := httptest.NewRecorder()
 	handler.ServeHTTP(out, req)
-	if out.Code != http.StatusOK {
+	if out.Code != http.StatusNoContent {
 		t.Fatalf("logout status = %d", out.Code)
 	}
 	if code := me(cookie); code != http.StatusUnauthorized {
@@ -229,7 +229,7 @@ func TestTOTPRequiredAndNoReplay(t *testing.T) {
 	srv.now = func() time.Time { return current }
 	post := func(password, code string) int {
 		body, _ := json.Marshal(map[string]string{"password": password, "totp": code})
-		req := httptest.NewRequest(http.MethodPost, "/api/admin/login", strings.NewReader(string(body)))
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/sesion", strings.NewReader(string(body)))
 		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = "127.0.0.1:5555"
 		withCSRF(req)
@@ -244,7 +244,7 @@ func TestTOTPRequiredAndNoReplay(t *testing.T) {
 		t.Fatalf("wrong TOTP status = %d, want 401", code)
 	}
 	valid := currentTOTP(t, srv)
-	if code := post(testAdminPassword, valid); code != http.StatusOK {
+	if code := post(testAdminPassword, valid); code != http.StatusCreated {
 		t.Fatalf("valid TOTP status = %d, want 200", code)
 	}
 	if code := post(testAdminPassword, valid); code != http.StatusUnauthorized {
@@ -252,7 +252,7 @@ func TestTOTPRequiredAndNoReplay(t *testing.T) {
 	}
 	// Rate limit allows 5 attempts; we already made 4, so advance time and try once more.
 	current = current.Add(30 * time.Second)
-	if code := post(testAdminPassword, currentTOTP(t, srv)); code != http.StatusOK {
+	if code := post(testAdminPassword, currentTOTP(t, srv)); code != http.StatusCreated {
 		t.Fatalf("next step TOTP status = %d, want 200", code)
 	}
 	events, err := srv.Store.ListSecurityEvents(50)
@@ -282,7 +282,7 @@ func TestAdminLoginRateLimited(t *testing.T) {
 	handler := srv.Routes()
 	body := `{"password":"incorrecta"}`
 	for i := 0; i < 5; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/admin/login", strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/sesion", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = "127.0.0.1:5555"
 		withCSRF(req)
@@ -292,7 +292,7 @@ func TestAdminLoginRateLimited(t *testing.T) {
 			t.Fatalf("attempt %d status = %d, want 401", i+1, rec.Code)
 		}
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/login", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/sesion", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "127.0.0.1:5555"
 	withCSRF(req)
@@ -311,9 +311,9 @@ func TestPublicWriteEndpointsRequireTurnstile(t *testing.T) {
 	requests := []struct {
 		name, path, body string
 	}{
-		{"review report", "/api/resenas/1/reportar", `{"motivo":"Spam"}`},
+		{"review report", "/api/resenas/1/reportes", `{"motivo":"Spam"}`},
 		{"request", "/api/solicitudes", `{"nombre":"Ana","correo":"ana@example.com","mensaje":"Hola, quiero reportar un error"}`},
-		{"aula report", "/api/aulas/reportar", `{"aula":"101","dia":1,"inicio_min":420,"fin_min":480}`},
+		{"aula report", "/api/reportes-aula", `{"aula":"101","dia":1,"inicio_min":420,"fin_min":480}`},
 	}
 	for _, tc := range requests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestPublicWriteEndpointsRequireTurnstile(t *testing.T) {
 func TestReportReviewRequiresExistingReview(t *testing.T) {
 	srv := newTestServer(t, nil)
 	handler := srv.Routes()
-	req := httptest.NewRequest(http.MethodPost, "/api/resenas/99999/reportar", strings.NewReader(`{"motivo":"Spam"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/resenas/99999/reportes", strings.NewReader(`{"motivo":"Spam"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "127.0.0.1:5555"
 	withCSRF(req)

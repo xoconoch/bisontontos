@@ -1,6 +1,7 @@
-import { writable, get } from 'svelte/store';
-
-export const toasts = writable([]);
+export const uiState = $state({
+  toasts: [],
+  confirmRequest: null
+});
 let nextToastId = 1;
 
 export function toast(message, options = {}) {
@@ -13,7 +14,7 @@ export function toast(message, options = {}) {
     action: null,
     ...options
   };
-  toasts.update((list) => [...list.slice(-2), item]);
+  uiState.toasts = [...uiState.toasts.slice(-2), item];
   if (item.duration > 0) {
     setTimeout(() => dismissToast(id), item.duration);
   }
@@ -21,7 +22,7 @@ export function toast(message, options = {}) {
 }
 
 export function dismissToast(id) {
-  toasts.update((list) => list.filter((t) => t.id !== id));
+  uiState.toasts = uiState.toasts.filter((t) => t.id !== id);
 }
 
 export function haptic(pattern = 8) {
@@ -34,11 +35,9 @@ export function haptic(pattern = 8) {
   }
 }
 
-export const confirmRequest = writable(null);
-
 export function confirmSheet(options = {}) {
   return new Promise((resolve) => {
-    confirmRequest.set({
+    uiState.confirmRequest = {
       title: '¿Continuar?',
       message: '',
       confirmLabel: 'Confirmar',
@@ -46,13 +45,13 @@ export function confirmSheet(options = {}) {
       danger: false,
       ...options,
       resolve
-    });
+    };
   });
 }
 
 export function settleConfirm(value) {
-  const current = get(confirmRequest);
-  confirmRequest.set(null);
+  const current = uiState.confirmRequest;
+  uiState.confirmRequest = null;
   if (value) haptic(8);
   if (current && typeof current.resolve === 'function') current.resolve(value);
 }
