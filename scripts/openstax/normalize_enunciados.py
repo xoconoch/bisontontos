@@ -134,6 +134,33 @@ def split_subparts(text: str) -> str:
     return result.strip()
 
 
+VAR_RE = re.compile(
+    r"(?<![A-Za-zÁÉÍÓÚáéíóúñÑ0-9_])"
+    r"(f|g|h|p|r|t|v|x|C|D|H|M|N|P|S|V)"
+    r"(?![A-Za-zÁÉÍÓÚáéíóúñÑ0-9_])"
+)
+PLACEHOLDER_SPLIT_RE = re.compile(r"(⟦m\d+⟧|\{\{[^{}]+\}\})")
+
+
+def normalize_variables(text: str) -> str:
+    """Pone variables sueltas en modo matemático con {{math:...}}."""
+    # Casos contextuales que no conviene resolver con la regla general.
+    text = re.sub(r"\bbase\s+e\b", "base {{math:e}}", text)
+    text = re.sub(r",\s*b,\s*si existe", ", {{math:b}}, si existe", text)
+    text = re.sub(r"\bmonto\s+A\b", "monto {{math:A}}", text)
+    text = re.sub(r"\bángulo recto en C\b", "ángulo recto en {{math:C}}", text)
+    text = re.sub(r"\bángulo en A\b", "ángulo en {{math:A}}", text)
+
+    parts = PLACEHOLDER_SPLIT_RE.split(text)
+    out = []
+    for part in parts:
+        if not part or PLACEHOLDER_SPLIT_RE.fullmatch(part):
+            out.append(part)
+            continue
+        out.append(VAR_RE.sub(lambda m: "{{math:" + m.group(1) + "}}", part))
+    return "".join(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -166,6 +193,7 @@ def main() -> None:
             old = e["enunciado_es"]
             new = fix_wording(sec, num, old)
             new = split_subparts(new)
+            new = normalize_variables(new)
             if new != old:
                 e["enunciado_es"] = new
                 changed += 1
