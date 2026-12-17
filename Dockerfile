@@ -13,12 +13,16 @@ RUN go mod download
 COPY . .
 COPY --from=frontend /src/web/build ./web/build
 RUN CGO_ENABLED=0 go build -buildvcs=false -ldflags="-s -w" -o /out/bisontontos . \
-    && mkdir -p /out/data && chown 10001:10001 /out/data
+    && mkdir -p /out/data /out/tmp \
+    && chown 10001:10001 /out/data \
+    && chmod 1777 /out/tmp
 
 FROM scratch
 COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=backend /out/bisontontos /usr/local/bin/bisontontos
 COPY --from=backend --chown=10001:10001 /out/data /data
+# SQLite necesita un directorio temporal escribible (ORDER BY/FTS y KNN grandes).
+COPY --from=backend --chmod=1777 /out/tmp /tmp
 USER 10001:10001
 ENV DB_PATH=/data/bisontontos.db
 ENV PORT=8080

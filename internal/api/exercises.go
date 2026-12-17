@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -98,6 +99,7 @@ func (s *Server) handleSearchExercises(w http.ResponseWriter, r *http.Request) {
 		Offset:    offset,
 	})
 	if err != nil {
+		log.Printf("búsqueda de ejercicios falló: %v", err)
 		writeErr(w, http.StatusInternalServerError, "no se pudo realizar la búsqueda")
 		return
 	}
