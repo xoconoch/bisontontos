@@ -69,6 +69,20 @@
 
   let actionSheet = null;
 
+  const emptyPedagogical = () => ({
+    dominio: '', tema: '', subtema: '', nivel: 'introductorio', tipo: 'cálculo',
+    competencias: '', prerequisitos: '', palabras_clave: '', sinonimos: ''
+  });
+  const emptyExerciseForm = () => ({
+    external_id: '', typst: '', katex: '', summary: '',
+    pedagogical: emptyPedagogical(),
+    metadata: {
+      authors: '', title: '', edition: '', publisher: '', year: '',
+      locator: '', url: '', license: '', license_url: '',
+      original_language: 'es', attribution: 'Traducción propia'
+    }
+  });
+
   let exerciseForm = emptyExerciseForm();
   let exerciseBusy = false;
   let createdExerciseId = '';
@@ -91,19 +105,6 @@
     ['tokens', 'Tokens API']
   ];
 
-  const emptyPedagogical = () => ({
-    dominio: '', tema: '', subtema: '', nivel: 'introductorio', tipo: 'cálculo',
-    competencias: '', prerequisitos: '', palabras_clave: '', sinonimos: ''
-  });
-  const emptyExerciseForm = () => ({
-    external_id: '', typst: '', katex: '', summary: '',
-    pedagogical: emptyPedagogical(),
-    metadata: {
-      authors: '', title: '', edition: '', publisher: '', year: '',
-      locator: '', url: '', license: '', license_url: '',
-      original_language: 'es', attribution: 'Traducción propia'
-    }
-  });
 
   $: mergeSource = adminSubjects.find((s) => s.id === Number(mergeSourceId)) || null;
   $: mergeTargets = adminSubjects.filter((s) => s.id !== Number(mergeSourceId));
