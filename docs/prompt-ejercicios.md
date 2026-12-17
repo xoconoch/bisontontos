@@ -69,7 +69,7 @@ Devuelve **únicamente un objeto JSON válido** con la forma `{"ejercicios": [..
 
 ### 1. Enunciados en español y fieles al original
 
-- Traduce todo enunciado al español de forma natural y precisa; conserva exactamente números, signos, variables, condiciones y unidades.
+- Traduce todo enunciado al español de forma natural y precisa; conserva exactamente los valores numéricos, signos, variables, condiciones y unidades, pero adapta la presentación de los números al formato mexicano (ver regla de formato numérico).
 - No resuelvas el ejercicio ni agregues la respuesta, pistas o pasos de solución al enunciado.
 - `katex`: conserva la sintaxis original o traduce la presentación a KaTeX válido. Usa `\(...\)` para matemáticas en línea y `\[...\]` para bloques desplegados. No envuelvas texto normal en fórmulas.
 - `typst`: debe representar **el mismo enunciado** que `katex`, con matemáticas en `$...$` (o `$ ... $`) y texto normal fuera de las fórmulas. Escapa correctamente `$` si aparece como signo monetario.
@@ -78,8 +78,13 @@ Devuelve **únicamente un objeto JSON válido** con la forma `{"ejercicios": [..
   - **Funciones hiperbólicas y trigonométricas:** usa siempre los nombres internacionales estándar. En KaTeX escribe `\sinh`, `\cosh`, `\tanh`, `\coth`, `\operatorname{sech}`, `\operatorname{csch}`; en Typst escribe `sinh`, `cosh`, `tanh`, `coth`, `sech`, `csch`. Nunca escribas `senh`, `senoh`, `\operatorname{senh}` ni `"senoh"`. Si la fuente usa «senh» o «senoh», normalízalo a `sinh` (por ejemplo, `senoh(x)` → `\sinh(x)` en KaTeX y `$sinh(x)$` en Typst).
   - **Primos y subíndices:** coloca los primos pegados a la base, antes de subíndices o superíndices. En KaTeX escribe `a'''_b` (o `a^{\prime\prime\prime}_b` si hace falta), `f''(x)` y `y'' = y`; en Typst escribe `$a'''_b$` (equivalente a `$a^'''_b$`), `$f''(x)$` y `$y'' = y$`. Nunca representes derivadas o primos con comillas rectas, comillas tipográficas ni caracteres Unicode de primo (`"`, `″`, `′`): no escribas `y"″"=y` ni `y″=y`.
   - **Pureza de sintaxis:** no uses comandos LaTeX como `\sinh`, `\frac` o `\int` dentro de `typst`, ni sintaxis o funciones de Typst dentro de `katex`. No inventes comandos exóticos si una notación estándar y sencilla comunica lo mismo.
+- **Formato numérico mexicano:** usa coma como separador de miles desde 1000 (por ejemplo `1,000`, `250,000`, `1,234,567`) y punto como separador decimal (por ejemplo `0.3`, `3.5`, `10.25`). No uses punto para miles ni coma para decimales (`250.000` y `0,3` son incorrectos).
+  - En texto normal (fuera de fórmulas) escribe `250,000` y `0.3`.
+  - En KaTeX, dentro de `\(...\)` o `\[...\]`, agrupa los miles con `{,}` para evitar el espacio de la coma matemática (`250{,}000`) y escribe los decimales con punto (`0.3`).
+  - En Typst, fuera de `$...$` escribe `250,000`; dentro de `$...$`, usa el número agrupado como contenido de texto para evitar el espacio de puntuación (`$"250,000"$`) y escribe los decimales con punto (`0.3`).
+  - Las comas de listas, coordenadas, intervalos y argumentos (por ejemplo `f(1, 2)`, `(3, 4)`, `[0, 3]`), así como secciones, versiones y números de figura o ejercicio (por ejemplo `6.9`, `1.48`), no son separadores de miles ni decimales y se conservan tal cual; usa un espacio después de la coma en listas y coordenadas para no confundirlas con decimales.
 - Ambos formatos deben compilar/renderizar sin errores.
-- Los campos `typst` y `katex` son obligatorios y no vacíos; cada uno puede tener hasta 200 000 caracteres.
+- Los campos `typst` y `katex` son obligatorios y no vacíos; cada uno puede tener hasta 200,000 caracteres.
 
 ### 1.1 Referencias entre ejercicios e instrucciones de sección
 
@@ -229,3 +234,4 @@ Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
 7. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `anio` es un entero entre 1 y 3000.
 8. No inventaste procedencia ni datos faltantes.
 9. La notación es idiomática y estándar en cada formato: no aparece «senoh» ni «senh» (solo `\sinh`/`sinh`), los primos están pegados a la base y antes de subíndices (`a'''_b`, `y'' = y`) sin comillas ni caracteres Unicode de primo, y `typst` y `katex` no mezclan la sintaxis del otro formato.
+10. Los números siguen el formato mexicano (coma para miles y punto decimal) en texto, KaTeX y Typst, con la agrupación adaptada a cada sintaxis (`250{,}000` en KaTeX y `"250,000"` dentro de matemáticas en Typst), sin confundir separadores de listas, coordenadas, intervalos, secciones o números de figura.

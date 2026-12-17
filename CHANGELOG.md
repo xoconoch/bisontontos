@@ -2,6 +2,19 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.0.1] - 2026-12-17
+
+### Contenido
+- Regla de formato numérico mexicano en `docs/prompt-ejercicios.md`: coma para miles y punto decimal en texto, KaTeX (`250{,}000`) y Typst (`"250,000"` dentro de matemáticas).
+- Los ejercicios existentes se actualizan por lotes mediante la API de administración (`POST /api/admin/ejercicios`).
+
+### Binario y pre-setup
+- Se eliminó toda la CLI del binario (`-import-*`, `-token-*`, `-totp-*`, `-version`, `-migrar-numeros`, `-db`, `-port`); ahora el proceso solo inicia el servidor leyendo `DB_PATH` y `PORT` del entorno.
+- Nuevo `scripts/pre-setup.sh` para generar `ADMIN_PASSWORD`, `SESSION_SECRET`, `ADMIN_TOTP_SECRET` y mostrar la URI TOTP.
+
+### Interfaz
+- El aviso de filtros de búsqueda se cierra al hacer clic o tap fuera de su área.
+
 ## [1.0.0] - 2026-12-17
 
 Primera versión estable de Bisontontos.

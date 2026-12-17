@@ -16,7 +16,7 @@ Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como
 
 ## Levantar con Docker
 
-1. Copia `.env.example` a `.env` y define `ADMIN_PASSWORD` (mínimo 16 caracteres), `SESSION_SECRET` (mínimo 32 caracteres) y `ADMIN_TOTP_SECRET` (genéralo con `go run . -totp-setup`). `docker-compose.yml` carga todas las variables de ambos servicios directamente desde `.env` con `env_file`, así que no hace falta duplicarlas en el compose.
+1. Ejecuta `./scripts/pre-setup.sh`: crea `.env` a partir de `.env.example` si no existe, genera `ADMIN_PASSWORD`, `SESSION_SECRET` y `ADMIN_TOTP_SECRET` (si están vacíos) y muestra la URI `otpauth://` para configurar tu aplicación TOTP. `docker-compose.yml` carga todas las variables de ambos servicios directamente desde `.env` con `env_file`, así que no hace falta duplicarlas en el compose.
 2. Configura la búsqueda semántica en `.env`: `ML_API_KEY`, `ML_URL`, `EMBEDDING_MODEL` y `EMBEDDING_DIM`. Si usas el contenedor `bisontontos-ml` incluido, deja `ML_URL=http://bisontontos-ml:8000`; si corre en otra máquina, apunta `ML_URL` a su URL. Para Intel GPU con OpenVINO se usa `PRIMARY_PROVIDER=OpenVINOExecutionProvider` y `PRIMARY_PROVIDER_OPTIONS` (ver `.env.example`); en una máquina sin `/dev/dri` elimina el bloque `devices` del servicio `bisontontos-ml` o usa `CPUExecutionProvider`.
 3. Ejecuta `docker compose --profile ml up -d` (o `docker compose up -d` si el servicio ML está en otra máquina y no quieres levantar el local). Si construyes las imágenes localmente, usa `docker build` en ambos repos antes de levantar.
 4. Espera a que el servicio ML descargue el modelo y responde `GET http://127.0.0.1:8000/health`.
@@ -24,20 +24,13 @@ Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como
 
 Desde el panel de admin puedes importar el PDF de horarios (previsualizar, aplicar y marcar el semestre activo) e iniciar la importación de reseñas de MisProfesores en segundo plano, repetible sin duplicar reseñas.
 
-También se puede importar por línea de comandos:
+### Formato numérico de ejercicios
 
-```bash
-go run . -import-horarios "<url-del-pdf>" -semester <etiqueta> -apply -activate
-go run . -import-misprofesores
-go run . -import-misprofesores -only-verified
-go run . -version
-```
-
-La opción `-only-verified` importa únicamente reseñas de profesores ya verificados en el directorio oficial.
+Los ejercicios nuevos deben usar formato numérico mexicano (coma para miles y punto decimal) según `docs/prompt-ejercicios.md`. Para corregir ejercicios existentes, actualízalos por lotes con `POST /api/admin/ejercicios` usando un token con scope `ejercicios:escribir` creado en `/admin/tokens`.
 
 ### Versiones y releases
 
-La versión actual del binario se expone con `go run . -version`, en `GET /api/configuracion` (`version`) y en `docs/openapi.yaml`. Las releases se marcan con tags semver `vMAJOR.MINOR.PATCH` (empezando en `v1.0.0`); el workflow de Docker publica la imagen con el tag de la versión además de `latest`. El historial de cambios vive en [`CHANGELOG.md`](CHANGELOG.md).
+La versión actual del binario se expone en `GET /api/configuracion` (`version`) y en `docs/openapi.yaml`. Las releases se marcan con tags semver `vMAJOR.MINOR.PATCH` (empezando en `v1.0.0`); el workflow de Docker publica la imagen con el tag de la versión además de `latest`. El historial de cambios vive en [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Desarrollo local
 
@@ -52,14 +45,7 @@ Para recarga en caliente del frontend, ejecuta `go run .` en una terminal y `cd 
 
 ### Ejercicios y búsqueda semántica
 
-Los ejercicios viven en SQLite (no hay archivos de contenido versionados). Puedes insertarlos manualmente desde `/admin/ejercicios` o cargarlos por API con un token de scope `ejercicios:escribir` creado en `/admin/tokens` (también existe el CLI para automatización):
-
-```bash
-# Crea un token (se muestra una sola vez)
-go run . -token-create pusher -token-scopes ejercicios:escribir
-go run . -token-list
-go run . -token-revoke 1
-```
+Los ejercicios viven en SQLite (no hay archivos de contenido versionados). Puedes insertarlos manualmente desde `/admin/ejercicios` o cargarlos por API con un token de scope `ejercicios:escribir` creado en `/admin/tokens`.
 
 ```bash
 curl -X POST http://localhost:8080/api/admin/ejercicios \
@@ -126,12 +112,7 @@ La tabla `exercise_vectors` es consultable directamente con SQL usando las funci
 
 Las variables disponibles y sus valores por defecto están documentadas en `.env.example`. Las obligatorias son `ADMIN_PASSWORD`, `SESSION_SECRET` y `ADMIN_TOTP_SECRET`; opcionales frecuentes: `PORT`, `DB_PATH`, `DATA_RETENTION_DAYS`, las credenciales de Turnstile y la configuración de búsqueda semántica (`ML_URL`, `ML_API_KEY`, `EMBEDDING_DIM`, `EMBEDDING_MODEL`).
 
-El panel `/admin` requiere contraseña y un código TOTP de 6 dígitos. Para configurarlo:
-
-```bash
-go run . -totp-setup   # genera un secreto nuevo y su URI otpauth://
-go run . -totp-uri     # muestra la URI del ADMIN_TOTP_SECRET actual
-```
+El panel `/admin` requiere contraseña y un código TOTP de 6 dígitos. Para generar los secretos iniciales y la URI `otpauth://` del autenticador, ejecuta `./scripts/pre-setup.sh`; si ya tienes `.env`, el script no sobrescribe secretos existentes y vuelve a mostrar la URI actual.
 
 La seguridad incluye CSRF con doble cookie y validación de `Origin`, sesiones admin hasheadas y revocables, rate limiting por IP confiable, cabeceras CSP/HSTS/COOP/CORP y registro de eventos en `security_events`.
 
