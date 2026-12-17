@@ -4,44 +4,49 @@
   import MathText from './MathText.svelte';
 
   export let exercise;
-  export let number;
-  export let subjectName;
-  export let typeName;
+  export let onSimilar = null;
 
-  $: formattedNumber = String(number).padStart(2, '0');
-  $: source = exercise.source;
-  $: typeDot = exercise.type === 'macheteo' ? 'dot-pink' : 'dot-aqua';
+  $: source = exercise.metadata;
+  $: shortRef = [source.title, source.locator].filter(Boolean).join(' · ');
 </script>
 
-<article class="ex-card" id={exercise.id} aria-label={`Ejercicio ${number} de ${subjectName}, ${typeName}`}>
+<article class="ex-card" id={exercise.id} aria-label={`Ejercicio: ${shortRef}`}>
   <header class="ex-top">
     <div class="ex-meta">
-      <h2 class="ex-number">Ejercicio {formattedNumber}</h2>
-      <span class="ex-meta-sep" aria-hidden="true">·</span>
-      <span class="ex-subject">{subjectName}</span>
-      <span class="ex-meta-sep" aria-hidden="true">·</span>
-      <span class="ex-type"><i class="type-dot {typeDot}" aria-hidden="true"></i>{typeName}</span>
+      <h2 class="ex-ref">{shortRef}</h2>
     </div>
-    <CopyMenu latex={exercise.statement.latex} typst={exercise.statement.typst} label={`el ejercicio ${number} de ${subjectName}`} />
+    <div class="ex-actions">
+      {#if onSimilar}
+        <button class="similar-btn" type="button" on:click={() => onSimilar(exercise.id)} aria-label={`Buscar ejercicios similares a ${shortRef}`}>
+          <Icon name="search" size={15} strokeWidth={2.2} />
+          <span>Similares</span>
+        </button>
+      {/if}
+      <CopyMenu latex={exercise.katex} typst={exercise.typst} label={`el ejercicio de ${source.title}`} />
+    </div>
   </header>
 
   <div class="ex-body">
-    <MathText source={exercise.statement.latex} />
+    <MathText source={exercise.katex} />
   </div>
 
   <footer class="ex-source" aria-label="Referencia bibliográfica">
     <p class="citation">
       <span class="source-word">Fuente:</span>
       {source.authors}. <em>{source.title}</em>{#if source.edition}, {source.edition}{/if}{#if source.publisher}, {source.publisher}{/if}, {source.year}. {source.locator}.
-      <a class="source-link" href={source.url} target="_blank" rel="noopener noreferrer">
-        Ver en la fuente <Icon name="external" size={12} strokeWidth={2.2} />
-      </a>
+      {#if source.url}
+        <a class="source-link" href={source.url} target="_blank" rel="noopener noreferrer">
+          Ver en la fuente <Icon name="external" size={12} strokeWidth={2.2} />
+        </a>
+      {/if}
     </p>
     <p class="license">
       <span class="license-word">Licencia:</span>
-      <a href={source.licenseUrl} target="_blank" rel="noopener noreferrer">{source.license}</a>
-      <span class="license-sep" aria-hidden="true">·</span>
-      Traducción propia
+      <a href={source.license_url} target="_blank" rel="noopener noreferrer">{source.license}</a>
+      {#if source.attribution}
+        <span class="license-sep" aria-hidden="true">·</span>
+        {source.attribution}
+      {/if}
     </p>
   </footer>
 </article>
@@ -68,57 +73,56 @@
   }
 
   .ex-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
     min-width: 0;
-    color: #6b4a56;
-    font-size: 0.75rem;
+    color: #5a1038;
+    font-size: 0.76rem;
     line-height: 1.35;
   }
 
-  .ex-number {
+  .ex-ref {
     margin: 0;
-    color: #4b2e36;
+    color: #5a1038;
     font-family: var(--font-base);
-    font-size: 0.75rem;
+    font-size: 0.78rem;
     font-weight: 700;
     letter-spacing: 0;
-    line-height: 1.35;
+    line-height: 1.4;
     text-transform: none;
+    overflow-wrap: anywhere;
   }
 
-  .ex-meta-sep {
-    color: rgba(75, 46, 54, 0.45);
+  .ex-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
-  .ex-subject,
-  .ex-type {
-    font-weight: 500;
-  }
-
-  .ex-type {
+  .similar-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
+    min-height: 34px;
+    padding: 5px 10px;
+    border: 1px solid rgba(35, 23, 28, 0.38);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.5);
+    color: #4b2e36;
+    font-family: var(--font-base);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s ease, transform 0.1s ease;
   }
 
-  .type-dot {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border: 1px solid rgba(35, 23, 28, 0.35);
-    border-radius: 50%;
-    flex: 0 0 auto;
+  .similar-btn:hover {
+    background: #fff;
   }
 
-  .dot-aqua {
-    background: #8fd8d2;
-  }
-
-  .dot-pink {
-    background: #ff9bca;
+  .similar-btn:active {
+    transform: translateY(1px);
   }
 
   .ex-body {
@@ -197,6 +201,12 @@
 
     .source-link {
       white-space: normal;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .similar-btn {
+      transition: none;
     }
   }
 </style>

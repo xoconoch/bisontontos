@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"bisontontos/internal/api"
+	"bisontontos/internal/embedder"
 	"bisontontos/internal/importer"
 	"bisontontos/internal/store"
 	"bisontontos/internal/totp"
@@ -42,6 +43,10 @@ func main() {
 	horActivate := flag.Bool("activate", false, "marcar el semestre importado como activo en aulas libres")
 	totpSetup := flag.Bool("totp-setup", false, "generar un secreto TOTP nuevo y mostrar la URI otpauth para el autenticador")
 	totpURI := flag.Bool("totp-uri", false, "mostrar la URI otpauth del ADMIN_TOTP_SECRET actual")
+	tokenCreate := flag.String("token-create", "", "crear un token de API con este nombre y salir")
+	tokenScopes := flag.String("token-scopes", "exercises:write", "scopes separados por espacio para -token-create")
+	tokenList := flag.Bool("token-list", false, "listar tokens de API y salir")
+	tokenRevoke := flag.Int64("token-revoke", 0, "revocar el token de API con este id y salir")
 	flag.Parse()
 
 	if *totpSetup {
@@ -70,6 +75,38 @@ func main() {
 		log.Fatalf("no se pudo abrir la base de datos: %v", err)
 	}
 	defer st.DB.Close()
+
+	if *tokenCreate != "" {
+		plain, tok, err := st.CreateAPIToken(*tokenCreate, *tokenScopes)
+		if err != nil {
+			log.Fatalf("no se pudo crear el token: %v", err)
+		}
+		fmt.Printf("id=%d name=%q scopes=%q\n", tok.ID, tok.Name, tok.Scopes)
+		fmt.Printf("token=%s\n", plain)
+		fmt.Println("Guarda este token: no se volverá a mostrar.")
+		return
+	}
+	if *tokenList {
+		tokens, err := st.ListAPITokens()
+		if err != nil {
+			log.Fatalf("no se pudieron listar los tokens: %v", err)
+		}
+		for _, t := range tokens {
+			status := "activo"
+			if t.RevokedAt != "" {
+				status = "revocado " + t.RevokedAt
+			}
+			fmt.Printf("%d\t%s\t%s\t%s\t%s\n", t.ID, t.Name, t.Scopes, status, t.CreatedAt)
+		}
+		return
+	}
+	if *tokenRevoke > 0 {
+		if err := st.RevokeAPIToken(*tokenRevoke); err != nil {
+			log.Fatalf("no se pudo revocar el token: %v", err)
+		}
+		fmt.Printf("token %d revocado\n", *tokenRevoke)
+		return
+	}
 
 	if *importMP {
 		client := importer.NewSafeHTTPClient(45 * time.Second)
@@ -128,6 +165,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("configuración inválida: %v", err)
 	}
+	go embedder.NewWorker(st, srv.ML).Run(context.Background())
+
 	apiHandler := srv.Routes()
 
 	webFS, _ := fs.Sub(embeddedWeb, "web/build")

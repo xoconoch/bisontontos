@@ -133,11 +133,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/ejercicios/data/')) {
-    event.respondWith(networkFirstContent(request));
-    return;
-  }
-
   if (request.mode === 'navigate') {
     event.respondWith(navigationHandler(request));
     return;

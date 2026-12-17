@@ -4,13 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node scripts/ejercicios.mjs",
     "dev": "vite dev",
-    "prebuild": "node scripts/ejercicios.mjs",
     "build": "vite build",
-    "preview": "vite preview",
-    "ejercicios:build": "node scripts/ejercicios.mjs",
-    "ejercicios:validate": "node scripts/ejercicios.mjs --validate-typst"
+    "preview": "vite preview"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.8",

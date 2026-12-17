@@ -66,6 +66,11 @@ func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
 			})
 		}
 		if isUnsafeMethod(r.Method) {
+			isMachineRoute := strings.HasPrefix(r.URL.Path, "/api/exercises")
+			if s.Store.ValidAPIToken(bearerToken(r)) || (isMachineRoute && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			header := r.Header.Get("X-CSRF-Token")
 			if !sameOriginRequest(r) || header == "" ||
 				subtle.ConstantTimeCompare([]byte(header), []byte(token)) != 1 {

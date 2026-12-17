@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"bisontontos/internal/embedder"
 	"bisontontos/internal/importer"
 	"bisontontos/internal/store"
 	"bisontontos/internal/totp"
@@ -55,6 +56,7 @@ type Server struct {
 	TOTPSecret      string
 	TOTPIssuer      string
 	TOTPAccount     string
+	ML              *embedder.Client
 
 	clientIPHeader string
 	trustedProxies []*net.IPNet
@@ -166,6 +168,7 @@ func NewServer(st *store.Store) (*Server, error) {
 		TOTPSecret:      totpSecret,
 		TOTPIssuer:      envOr("ADMIN_TOTP_ISSUER", "Bisontontos"),
 		TOTPAccount:     envOr("ADMIN_TOTP_ACCOUNT", "admin"),
+		ML:              embedder.NewClient(os.Getenv("ML_URL"), os.Getenv("ML_API_KEY")),
 		clientIPHeader:  header,
 		trustedProxies:  trusted,
 		limiter:         newRateLimiter(10000),
@@ -203,6 +206,13 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/requests", s.handleCreateRequest)
 		r.Get("/aulas", s.handleAulas)
 		r.Post("/aulas/report", s.handleCreateAulaReport)
+
+		r.Get("/exercises/search", s.handleSearchExercises)
+		r.Get("/exercises/{id}", s.handleGetExercise)
+		r.Get("/exercises/{id}/similar", s.handleSimilarExercises)
+		r.Post("/exercises", s.requireScope("exercises:write", s.handleCreateExercises))
+		r.Put("/exercises/{id}", s.requireScope("exercises:write", s.handleUpdateExercise))
+		r.Delete("/exercises/{id}", s.requireScope("exercises:write", s.handleDeleteExercise))
 
 		r.Post("/admin/login", s.handleAdminLogin)
 		r.Post("/admin/logout", s.handleAdminLogout)

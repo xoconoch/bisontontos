@@ -9,6 +9,7 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite/vec"
 )
 
 type Store struct {
@@ -203,6 +204,9 @@ func Open(path string) (*Store, error) {
 	if err := s.migrate(); err != nil {
 		return nil, err
 	}
+	if err := s.migrateExercises(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -381,6 +385,15 @@ CREATE TABLE IF NOT EXISTS security_events (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_security_events_created ON security_events(created_at);
+CREATE TABLE IF NOT EXISTS api_tokens (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	token_hash TEXT NOT NULL UNIQUE,
+	scopes TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	last_used_at TEXT,
+	revoked_at TEXT
+);
 `
 	_, err := s.DB.Exec(schema)
 	if err != nil {

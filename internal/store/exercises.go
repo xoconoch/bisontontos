@@ -1,0 +1,1423 @@
+package store
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+var ErrExerciseNotFound = errors.New("ejercicio no encontrado")
+var ErrExternalIDConflict = errors.New("external_id ya pertenece a otro ejercicio")
+
+type ExerciseMetadata struct {
+	Authors          string `json:"authors"`
+	Title            string `json:"title"`
+	Edition          string `json:"edition,omitempty"`
+	Publisher        string `json:"publisher,omitempty"`
+	Year             int    `json:"year"`
+	Locator          string `json:"locator"`
+	URL              string `json:"url,omitempty"`
+	License          string `json:"license"`
+	LicenseURL       string `json:"license_url"`
+	OriginalLanguage string `json:"original_language"`
+	Attribution      string `json:"attribution"`
+}
+
+type Exercise struct {
+	ID           string           `json:"id"`
+	ExternalID   string           `json:"external_id,omitempty"`
+	Typst        string           `json:"typst"`
+	Katex        string           `json:"katex"`
+	Summary      string           `json:"summary"`
+	Pedagogical  json.RawMessage  `json:"pedagogical"`
+	Metadata     ExerciseMetadata `json:"metadata"`
+	ContentHash  string           `json:"-"`
+	EmbeddedHash string           `json:"-"`
+	Embedded     bool             `json:"embedded"`
+	CreatedAt    string           `json:"created_at"`
+	UpdatedAt    string           `json:"updated_at"`
+}
+
+type ExerciseInput struct {
+	ExternalID  string           `json:"external_id"`
+	Typst       string           `json:"typst"`
+	Katex       string           `json:"katex"`
+	Summary     string           `json:"summary"`
+	Pedagogical json.RawMessage  `json:"pedagogical"`
+	Metadata    ExerciseMetadata `json:"metadata"`
+}
+
+type PendingEmbedding struct {
+	ExerciseID  string `json:"id"`
+	ContentHash string `json:"content_hash"`
+	Text        string `json:"text"`
+}
+
+type ExerciseSearchOptions struct {
+	Query     []float32
+	QueryText string // texto original para el ranking léxico (FTS5 + RRF)
+	Mode      string
+	Limit     int
+	Offset    int
+	SeedID    string // para similares: excluye este ejercicio
+}
+
+type ExerciseResult struct {
+	Exercise
+	Distance   float64 `json:"distance"`
+	Similarity float64 `json:"similarity"`
+}
+
+const (
+	minCountForCentering = 8
+	hubnessRefCount      = 64
+	minVectorNorm        = 1e-4
+	hubnessAlpha         = 0.15
+)
+
+func embeddingConfig() (int, string, error) {
+	dim := 768
+	if raw := strings.TrimSpace(os.Getenv("EMBEDDING_DIM")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 || n > 8192 {
+			return 0, "", fmt.Errorf("EMBEDDING_DIM inválida: %q", raw)
+		}
+		dim = n
+	}
+	model := strings.TrimSpace(os.Getenv("EMBEDDING_MODEL"))
+	if model == "" {
+		model = "intfloat/multilingual-e5-base"
+	}
+	return dim, model, nil
+}
+
+func (s *Store) migrateExercises() error {
+	dim, model, err := embeddingConfig()
+	if err != nil {
+		return err
+	}
+	schema := `
+CREATE TABLE IF NOT EXISTS exercises (
+	id TEXT PRIMARY KEY,
+	external_id TEXT UNIQUE,
+	typst TEXT NOT NULL,
+	katex TEXT NOT NULL,
+	summary TEXT NOT NULL DEFAULT '',
+	pedagogical_json TEXT NOT NULL DEFAULT '{}',
+	authors TEXT NOT NULL,
+	title TEXT NOT NULL,
+	edition TEXT NOT NULL DEFAULT '',
+	publisher TEXT NOT NULL DEFAULT '',
+	year INTEGER NOT NULL,
+	locator TEXT NOT NULL,
+	url TEXT NOT NULL DEFAULT '',
+	license TEXT NOT NULL,
+	license_url TEXT NOT NULL,
+	original_language TEXT NOT NULL,
+	attribution TEXT NOT NULL,
+	content_hash TEXT NOT NULL,
+	embedded_hash TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exercises_external ON exercises(external_id);
+CREATE TABLE IF NOT EXISTS embedding_settings (
+	id INTEGER PRIMARY KEY CHECK(id=1),
+	model TEXT NOT NULL,
+	dim INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS embedding_stats (
+	id INTEGER PRIMARY KEY CHECK(id=1),
+	count INTEGER NOT NULL DEFAULT 0,
+	sum BLOB NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS exercise_fts USING fts5(
+	text,
+	tokenize='unicode61 remove_diacritics 2'
+);
+`
+	if _, err := s.DB.Exec(schema); err != nil {
+		return err
+	}
+	if err := s.ensureExerciseColumns(); err != nil {
+		return err
+	}
+
+	var storedModel string
+	var storedDim int
+	err = s.DB.QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&storedModel, &storedDim)
+	needReset := false
+	if errors.Is(err, sql.ErrNoRows) {
+		needReset = true
+	} else if err != nil {
+		return err
+	} else if storedModel != model || storedDim != dim {
+		// Cambió el modelo o la dimensión: se invalidan todos los vectores.
+		needReset = true
+	}
+
+	if needReset {
+		if err := s.resetEmbeddingIndex(dim, model); err != nil {
+			return err
+		}
+		if err := s.ensureVectorTable(dim); err != nil {
+			return err
+		}
+		return s.syncExerciseFTS()
+	}
+
+	if _, err := s.DB.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS exercise_vectors USING vec0(embedding float[` + strconv.Itoa(dim) + `])`); err != nil {
+		return err
+	}
+	// Asegura la fila de estadísticas.
+	var cnt int
+	err = s.DB.QueryRow(`SELECT count(*) FROM embedding_stats WHERE id=1`).Scan(&cnt)
+	if err == nil && cnt == 0 {
+		if err := s.writeStats(0, make([]float64, dim)); err != nil {
+			return err
+		}
+	}
+	return s.syncExerciseFTS()
+}
+
+func (s *Store) ensureVectorTable(dim int) error {
+	_, err := s.DB.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS exercise_vectors USING vec0(embedding float[` + strconv.Itoa(dim) + `])`)
+	return err
+}
+
+func (s *Store) resetEmbeddingIndex(dim int, model string) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DROP TABLE IF EXISTS exercise_vectors`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO embedding_settings (id, model, dim) VALUES (1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET model=excluded.model, dim=excluded.dim`, model, dim); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE exercises SET embedded_hash='' WHERE embedded_hash != ''`); err != nil {
+		return err
+	}
+	sum := make([]byte, dim*8)
+	if _, err := tx.Exec(`INSERT INTO embedding_stats (id, count, sum) VALUES (1, 0, ?)
+		ON CONFLICT(id) DO UPDATE SET count=0, sum=excluded.sum`, sum); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// EmbeddingModel devuelve el modelo y dimensión activos.
+func (s *Store) EmbeddingModel() (string, int, error) {
+	var model string
+	var dim int
+	err := s.DB.QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&model, &dim)
+	return model, dim, err
+}
+
+// EmbeddingText deriva una representación textual plana y determinista del
+// enunciado en KaTeX para el modelo de embeddings.
+func EmbeddingText(katex string) string {
+	text := katex
+	// Quita delimitadores matemáticos de KaTeX.
+	text = strings.NewReplacer(`\[`, " ", `\]`, " ", `\(`, " ", `\)`, " ", `$$`, " ", `$`, " ").Replace(text)
+
+	// Construcciones comunes de LaTeX a texto legible.
+	replacements := []struct{ re, repl string }{
+		{`\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}`, ` $1 / $2 `},
+		{`\\dfrac\s*\{([^{}]*)\}\s*\{([^{}]*)\}`, ` $1 / $2 `},
+		{`\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}`, ` raíz $1 de $2 `},
+		{`\\sqrt\s*\{([^{}]*)\}`, ` raíz de $1 `},
+		{`\\(?:text|mathrm|mathbf|mathit|textbf|textit|operatorname)\s*\{([^{}]*)\}`, ` $1 `},
+		{`\\begin\s*\{[^{}]*\}`, ` `},
+		{`\\end\s*\{[^{}]*\}`, ` `},
+		{`\\\\`, ` `},
+		{`\\[,;:!]`, ` `},
+	}
+	for _, r := range replacements {
+		re := regexp.MustCompile(r.re)
+		for re.MatchString(text) {
+			next := re.ReplaceAllString(text, r.repl)
+			if next == text {
+				break
+			}
+			text = next
+		}
+	}
+	// Símbolos y letras griegas frecuentes.
+	words := map[string]string{
+		`\alpha`: "alfa", `\beta`: "beta", `\gamma`: "gamma", `\delta`: "delta",
+		`\theta`: "theta", `\lambda`: "lambda", `\mu`: "mu", `\pi`: "pi",
+		`\sigma`: "sigma", `\omega`: "omega", `\infty`: "infinito",
+		`\leq`: "<=", `\geq`: ">=", `\neq`: "!=", `\approx`: "aproximadamente",
+		`\times`: " por ", `\cdot`: " por ", `\div`: " entre ", `\pm`: " más menos ",
+		`\to`: " tiende a ", `\rightarrow`: " tiende a ", `\Rightarrow`: " implica ",
+		`\in`: " pertenece a ", `\sum`: " suma ", `\int`: " integral ",
+		`\lim`: " límite ", `\sin`: " sen ", `\cos`: " cos ", `\tan`: " tan ",
+		`\log`: " log ", `\ln`: " ln ", `\left`: " ", `\right`: " ",
+		`\quad`: " ", `\qquad`: " ",
+	}
+	cmdRe := regexp.MustCompile(`\\[A-Za-z]+`)
+	text = cmdRe.ReplaceAllStringFunc(text, func(cmd string) string {
+		if word, ok := words[cmd]; ok {
+			return word
+		}
+		return " "
+	})
+	// Llaves restantes.
+	text = strings.NewReplacer(`{`, " ", `}`, " ", `^`, " elevado a ", `_`, " sub ", `&`, " ", `~`, " ").Replace(text)
+	// Operadores y signos que no aportan al embedding.
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) || strings.ContainsRune("áéíóúüñÁÉÍÓÚÜÑ.,;:¿?¡!+-=()/%<>", r) {
+			return r
+		}
+		return ' '
+	}, text)
+	text = strings.Join(strings.Fields(text), " ")
+	return text
+}
+
+// ExerciseSearchText arma el texto que se embebe: el resumen aportado por el
+// pusher (si existe) seguido del enunciado normalizado desde KaTeX.
+func ExerciseSearchText(katex, summary string) string {
+	base := EmbeddingText(katex)
+	summary = strings.TrimSpace(summary)
+	if summary == "" {
+		return base
+	}
+	return summary + "\n" + base
+}
+
+func normalizePedagogical(raw json.RawMessage) (string, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "{}", nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+		return "", errors.New("pedagogical debe ser un objeto JSON")
+	}
+	buf, err := json.Marshal(obj)
+	if err != nil {
+		return "", err
+	}
+	return string(buf), nil
+}
+
+func flattenJSONText(v any, b *strings.Builder) {
+	switch t := v.(type) {
+	case string:
+		b.WriteString(" ")
+		b.WriteString(t)
+	case float64:
+		b.WriteString(" ")
+		b.WriteString(strconv.FormatFloat(t, 'f', -1, 64))
+	case bool:
+		if t {
+			b.WriteString(" true")
+		} else {
+			b.WriteString(" false")
+		}
+	case []any:
+		for _, item := range t {
+			flattenJSONText(item, b)
+		}
+	case map[string]any:
+		for _, item := range t {
+			flattenJSONText(item, b)
+		}
+	}
+}
+
+func pedagogicalSearchText(pedJSON string) string {
+	if strings.TrimSpace(pedJSON) == "" || pedJSON == "{}" {
+		return ""
+	}
+	var obj any
+	if err := json.Unmarshal([]byte(pedJSON), &obj); err != nil {
+		return ""
+	}
+	var b strings.Builder
+	flattenJSONText(obj, &b)
+	return b.String()
+}
+
+func exerciseIndexText(katex, summary, pedJSON string) string {
+	text := ExerciseSearchText(katex, summary)
+	if extra := strings.TrimSpace(pedagogicalSearchText(pedJSON)); extra != "" {
+		text += " " + extra
+	}
+	return text
+}
+
+func (s *Store) ensureExerciseColumns() error {
+	rows, err := s.DB.Query(`PRAGMA table_info(exercises)`)
+	if err != nil {
+		return err
+	}
+	cols := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		cols[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if !cols["summary"] {
+		if _, err := s.DB.Exec(`ALTER TABLE exercises ADD COLUMN summary TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if !cols["pedagogical_json"] {
+		if _, err := s.DB.Exec(`ALTER TABLE exercises ADD COLUMN pedagogical_json TEXT NOT NULL DEFAULT '{}'`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func contentHashOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+func newExerciseID() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return "ex_" + hex.EncodeToString(buf), nil
+}
+
+func validateExerciseInput(in ExerciseInput) error {
+	if strings.TrimSpace(in.Typst) == "" {
+		return errors.New("typst es obligatorio")
+	}
+	if strings.TrimSpace(in.Katex) == "" {
+		return errors.New("katex es obligatorio")
+	}
+	if len(in.Typst) > 200000 || len(in.Katex) > 200000 {
+		return errors.New("las fuentes exceden el tamaño máximo")
+	}
+	if len([]rune(strings.TrimSpace(in.Summary))) > 4000 {
+		return errors.New("summary excede el tamaño máximo (4000 caracteres)")
+	}
+	m := in.Metadata
+	required := map[string]string{
+		"authors":           m.Authors,
+		"title":             m.Title,
+		"locator":           m.Locator,
+		"license":           m.License,
+		"license_url":       m.LicenseURL,
+		"original_language": m.OriginalLanguage,
+		"attribution":       m.Attribution,
+	}
+	for name, val := range required {
+		if strings.TrimSpace(val) == "" {
+			return fmt.Errorf("metadata.%s es obligatorio", name)
+		}
+	}
+	if m.Year < 1 || m.Year > 3000 {
+		return errors.New("metadata.year debe ser un año válido")
+	}
+	langRe := regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+	if !langRe.MatchString(m.OriginalLanguage) {
+		return errors.New("metadata.original_language debe ser un código BCP 47")
+	}
+	if !isHTTPURL(m.LicenseURL) {
+		return errors.New("metadata.license_url debe ser una URL http(s)")
+	}
+	if m.URL != "" && !isHTTPURL(m.URL) {
+		return errors.New("metadata.url debe ser una URL http(s)")
+	}
+	if len(in.ExternalID) > 256 {
+		return errors.New("external_id demasiado largo")
+	}
+	return nil
+}
+
+func isHTTPURL(v string) bool {
+	if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
+		return false
+	}
+	rest := v[strings.Index(v, "://")+3:]
+	return rest != "" && !strings.ContainsAny(rest, " \t\r\n")
+}
+
+// CreateExercise crea un ejercicio nuevo y le asigna un id opaco.
+func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
+	if err := validateExerciseInput(in); err != nil {
+		return nil, err
+	}
+	id, err := newExerciseID()
+	if err != nil {
+		return nil, err
+	}
+	pedJSON, err := normalizePedagogical(in.Pedagogical)
+	if err != nil {
+		return nil, err
+	}
+	summary := strings.TrimSpace(in.Summary)
+	text := ExerciseSearchText(in.Katex, summary)
+	hash := contentHashOf(text)
+	now := time.Now().UTC().Format(time.RFC3339)
+	m := in.Metadata
+	var external any
+	if in.ExternalID != "" {
+		external = in.ExternalID
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO exercises (
+		id, external_id, typst, katex, summary, pedagogical_json, authors, title, edition, publisher, year, locator, url,
+		license, license_url, original_language, attribution, content_hash, embedded_hash, created_at, updated_at
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?)`,
+		id, external, in.Typst, in.Katex, summary, pedJSON, m.Authors, m.Title, m.Edition, m.Publisher, m.Year, m.Locator, m.URL,
+		m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution, hash, now, now)
+	if err != nil {
+		if IsUniqueErr(err) {
+			return nil, ErrExternalIDConflict
+		}
+		return nil, err
+	}
+	rowid, _ := res.LastInsertId()
+	if err := insertFTS(tx, rowid, exerciseIndexText(in.Katex, summary, pedJSON)); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetExercise(id)
+}
+
+// UpsertByExternalID crea o actualiza según external_id.
+func (s *Store) UpsertByExternalID(in ExerciseInput) (*Exercise, bool, error) {
+	if strings.TrimSpace(in.ExternalID) == "" {
+		ex, err := s.CreateExercise(in)
+		return ex, true, err
+	}
+	var id string
+	err := s.DB.QueryRow(`SELECT id FROM exercises WHERE external_id=?`, in.ExternalID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		ex, err := s.CreateExercise(in)
+		return ex, true, err
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	ex, err := s.UpdateExercise(id, in)
+	return ex, false, err
+}
+
+func (s *Store) GetExercise(id string) (*Exercise, error) {
+	row := s.DB.QueryRow(`SELECT id, COALESCE(external_id,''), typst, katex, summary, pedagogical_json,
+		authors, title, edition, publisher, year, locator, url, license, license_url, original_language, attribution,
+		content_hash, embedded_hash, created_at, updated_at FROM exercises WHERE id=?`, id)
+	var ex Exercise
+	var m ExerciseMetadata
+	var pedJSON string
+	err := row.Scan(&ex.ID, &ex.ExternalID, &ex.Typst, &ex.Katex, &ex.Summary, &pedJSON,
+		&m.Authors, &m.Title, &m.Edition, &m.Publisher,
+		&m.Year, &m.Locator, &m.URL, &m.License, &m.LicenseURL, &m.OriginalLanguage, &m.Attribution,
+		&ex.ContentHash, &ex.EmbeddedHash, &ex.CreatedAt, &ex.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrExerciseNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	ex.Metadata = m
+	if strings.TrimSpace(pedJSON) == "" {
+		pedJSON = "{}"
+	}
+	ex.Pedagogical = json.RawMessage(pedJSON)
+	ex.Embedded = ex.EmbeddedHash != "" && ex.EmbeddedHash == ex.ContentHash
+	return &ex, nil
+}
+
+// UpdateExercise actualiza un ejercicio conservando su id. Si cambia el texto
+// a embeber, elimina el vector vigente y lo deja pendiente.
+func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
+	if err := validateExerciseInput(in); err != nil {
+		return nil, err
+	}
+	current, err := s.GetExercise(id)
+	if err != nil {
+		return nil, err
+	}
+	pedJSON, err := normalizePedagogical(in.Pedagogical)
+	if err != nil {
+		return nil, err
+	}
+	summary := strings.TrimSpace(in.Summary)
+	text := ExerciseSearchText(in.Katex, summary)
+	hash := contentHashOf(text)
+	m := in.Metadata
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	var external any
+	if in.ExternalID != "" {
+		external = in.ExternalID
+	} else {
+		// Si no se envía external_id en un update, conserva el existente.
+		if current.ExternalID != "" {
+			external = current.ExternalID
+		}
+	}
+
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	if hash != current.ContentHash {
+		if err := s.deleteVectorTx(tx, id, dim); err != nil {
+			return nil, err
+		}
+	}
+	res, err := tx.Exec(`UPDATE exercises SET external_id=?, typst=?, katex=?, summary=?, pedagogical_json=?,
+		authors=?, title=?, edition=?, publisher=?,
+		year=?, locator=?, url=?, license=?, license_url=?, original_language=?, attribution=?,
+		content_hash=?, updated_at=? WHERE id=?`,
+		external, in.Typst, in.Katex, summary, pedJSON, m.Authors, m.Title, m.Edition, m.Publisher,
+		m.Year, m.Locator, m.URL, m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution,
+		hash, now, id)
+	if err != nil {
+		if IsUniqueErr(err) {
+			return nil, ErrExternalIDConflict
+		}
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrExerciseNotFound
+	}
+	if err := refreshFTS(tx, id, exerciseIndexText(in.Katex, summary, pedJSON)); err != nil {
+		return nil, err
+	}
+	if hash != current.ContentHash {
+		if _, err := tx.Exec(`UPDATE exercises SET embedded_hash='' WHERE id=?`, id); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetExercise(id)
+}
+
+func (s *Store) DeleteExercise(id string) error {
+	if _, err := s.GetExercise(id); err != nil {
+		return err
+	}
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var rowid int64
+	if err := tx.QueryRow(`SELECT rowid FROM exercises WHERE id=?`, id).Scan(&rowid); err != nil {
+		return err
+	}
+	if err := s.deleteVectorTx(tx, id, dim); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM exercise_fts WHERE rowid=?`, rowid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM exercises WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ListPendingEmbeddings devuelve ejercicios sin vector vigente.
+func (s *Store) ListPendingEmbeddings(limit int) ([]PendingEmbedding, error) {
+	if limit <= 0 || limit > 256 {
+		limit = 16
+	}
+	rows, err := s.DB.Query(`SELECT id, content_hash, katex, summary FROM exercises
+		WHERE embedded_hash = '' OR embedded_hash != content_hash
+		ORDER BY updated_at LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PendingEmbedding{}
+	for rows.Next() {
+		var p PendingEmbedding
+		var katex, summary string
+		if err := rows.Scan(&p.ExerciseID, &p.ContentHash, &katex, &summary); err != nil {
+			return nil, err
+		}
+		p.Text = ExerciseSearchText(katex, summary)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SetExerciseEmbedding guarda el vector normalizado si el hash sigue vigente.
+func (s *Store) SetExerciseEmbedding(id, contentHash string, vec []float32) error {
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return err
+	}
+	if len(vec) != dim {
+		return fmt.Errorf("el embedding debe tener dimensión %d, recibido %d", dim, len(vec))
+	}
+	normalized := normalizeF32(vec)
+	blob := encodeF32(normalized)
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var currentHash string
+	var rowid int64
+	err = tx.QueryRow(`SELECT rowid, content_hash FROM exercises WHERE id=?`, id).Scan(&rowid, &currentHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrExerciseNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if currentHash != contentHash {
+		// El ejercicio cambió mientras se calculaba el embedding; se descarta.
+		return nil
+	}
+
+	stats, err := readStatsTx(tx, dim)
+	if err != nil {
+		return err
+	}
+	oldVec, err := getVectorTx(tx, rowid, dim)
+	if err != nil {
+		return err
+	}
+	if oldVec != nil {
+		stats.add(oldVec, -1)
+		if _, err := tx.Exec(`DELETE FROM exercise_vectors WHERE rowid=?`, rowid); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO exercise_vectors (rowid, embedding) VALUES (?, ?)`, rowid, blob); err != nil {
+		return err
+	}
+	stats.add(normalized, 1)
+	if err := writeStatsTx(tx, stats); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE exercises SET embedded_hash=? WHERE id=?`, contentHash, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) embeddingConfigFromDB() (int, string, error) {
+	var model string
+	var dim int
+	err := s.DB.QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&model, &dim)
+	return dim, model, err
+}
+
+func (s *Store) deleteVectorTx(tx *sql.Tx, id string, dim int) error {
+	var rowid int64
+	var embeddedHash string
+	err := tx.QueryRow(`SELECT rowid, embedded_hash FROM exercises WHERE id=?`, id).Scan(&rowid, &embeddedHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if embeddedHash == "" {
+		return nil
+	}
+	oldVec, err := getVectorTx(tx, rowid, dim)
+	if err != nil {
+		return err
+	}
+	if oldVec != nil {
+		stats, err := readStatsTx(tx, dim)
+		if err != nil {
+			return err
+		}
+		stats.add(oldVec, -1)
+		if err := writeStatsTx(tx, stats); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM exercise_vectors WHERE rowid=?`, rowid); err != nil {
+		return err
+	}
+	return nil
+}
+
+type embeddingStats struct {
+	count int64
+	sum   []float64
+}
+
+func (s embeddingStats) clone() embeddingStats {
+	out := embeddingStats{count: s.count, sum: make([]float64, len(s.sum))}
+	copy(out.sum, s.sum)
+	return out
+}
+
+func (s *embeddingStats) add(vec []float32, delta int64) {
+	for i := range s.sum {
+		if i < len(vec) {
+			s.sum[i] += float64(vec[i]) * float64(delta)
+		}
+	}
+	s.count += delta
+}
+
+func (s embeddingStats) mean(dim int) []float64 {
+	mean := make([]float64, dim)
+	if s.count <= 0 {
+		return mean
+	}
+	inv := 1.0 / float64(s.count)
+	for i := 0; i < dim && i < len(s.sum); i++ {
+		mean[i] = s.sum[i] * inv
+	}
+	return mean
+}
+
+func readStatsTx(tx *sql.Tx, dim int) (embeddingStats, error) {
+	var count int64
+	var blob []byte
+	err := tx.QueryRow(`SELECT count, sum FROM embedding_stats WHERE id=1`).Scan(&count, &blob)
+	if err != nil {
+		return embeddingStats{}, err
+	}
+	sum := make([]float64, dim)
+	n := len(blob) / 8
+	for i := 0; i < n && i < dim; i++ {
+		sum[i] = math.Float64frombits(binary.LittleEndian.Uint64(blob[i*8:]))
+	}
+	return embeddingStats{count: count, sum: sum}, nil
+}
+
+func writeStatsTx(tx *sql.Tx, stats embeddingStats) error {
+	blob := make([]byte, len(stats.sum)*8)
+	for i, v := range stats.sum {
+		binary.LittleEndian.PutUint64(blob[i*8:], math.Float64bits(v))
+	}
+	_, err := tx.Exec(`INSERT INTO embedding_stats (id, count, sum) VALUES (1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET count=excluded.count, sum=excluded.sum`, stats.count, blob)
+	return err
+}
+
+func (s *Store) writeStats(count int64, sum []float64) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := writeStatsTx(tx, embeddingStats{count: count, sum: sum}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func getVectorTx(tx *sql.Tx, rowid int64, dim int) ([]float32, error) {
+	var blob []byte
+	err := tx.QueryRow(`SELECT embedding FROM exercise_vectors WHERE rowid=?`, rowid).Scan(&blob)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return decodeF32(blob), nil
+}
+
+func encodeF32(vec []float32) []byte {
+	blob := make([]byte, len(vec)*4)
+	for i, v := range vec {
+		binary.LittleEndian.PutUint32(blob[i*4:], math.Float32bits(v))
+	}
+	return blob
+}
+
+func decodeF32(blob []byte) []float32 {
+	n := len(blob) / 4
+	out := make([]float32, n)
+	for i := 0; i < n; i++ {
+		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
+	}
+	return out
+}
+
+func normalizeF32(vec []float32) []float32 {
+	var sum float64
+	for _, v := range vec {
+		sum += float64(v) * float64(v)
+	}
+	norm := math.Sqrt(sum)
+	out := make([]float32, len(vec))
+	if norm < minVectorNorm {
+		copy(out, vec)
+		return out
+	}
+	for i, v := range vec {
+		out[i] = float32(float64(v) / norm)
+	}
+	return out
+}
+
+func decodeF32ToF64(blob []byte) []float64 {
+	n := len(blob) / 4
+	out := make([]float64, n)
+	for i := 0; i < n; i++ {
+		out[i] = float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
+	}
+	return out
+}
+
+func l2norm(v []float64) float64 {
+	var sum float64
+	for _, x := range v {
+		sum += x * x
+	}
+	return math.Sqrt(sum)
+}
+
+func dot(a, b []float64) float64 {
+	n := len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	var sum float64
+	for i := 0; i < n; i++ {
+		sum += a[i] * b[i]
+	}
+	return sum
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+type vectorCandidate struct {
+	rowid       int64
+	id          string
+	distance    float64
+	raw         []float64
+	centered    []float64
+	norm        float64
+	rawCos      float64
+	centeredCos float64
+	relevance   float64
+	similarity  float64
+	outDist     float64
+}
+
+// SearchExercises consulta primero sqlite-vec por los candidatos más cercanos
+// y luego aplica el ranking (coseno crudo, centrado o híbrido con penalización
+// de hubness, como en abspitch).
+func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, bool, error) {
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return nil, false, err
+	}
+	if len(opts.Query) != dim {
+		return nil, false, fmt.Errorf("el embedding de consulta debe tener dimensión %d, recibido %d", dim, len(opts.Query))
+	}
+	if opts.Limit <= 0 {
+		opts.Limit = 20
+	}
+	if opts.Limit > 100 {
+		opts.Limit = 100
+	}
+	if opts.Offset < 0 {
+		opts.Offset = 0
+	}
+	switch opts.Mode {
+	case "raw", "centered", "hybrid":
+	default:
+		opts.Mode = "raw"
+	}
+	queryVec := normalizeF32(opts.Query)
+	queryBlob := encodeF32(queryVec)
+
+	needed := opts.Offset + opts.Limit
+	k := needed * 8
+	if k < 128 {
+		k = 128
+	}
+	if k > 1000 {
+		k = 1000
+	}
+
+	rows, err := s.DB.Query(`SELECT rowid, distance, embedding FROM exercise_vectors
+		WHERE embedding MATCH ? AND k = ?`, queryBlob, k)
+	if err != nil {
+		return nil, false, err
+	}
+	var candidates []vectorCandidate
+	for rows.Next() {
+		var c vectorCandidate
+		var blob []byte
+		if err := rows.Scan(&c.rowid, &c.distance, &blob); err != nil {
+			rows.Close()
+			return nil, false, err
+		}
+		c.raw = decodeF32ToF64(blob)
+		c.rawCos = clamp01(1 - c.distance/2)
+		candidates = append(candidates, c)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, false, err
+	}
+	rows.Close()
+
+	if len(candidates) == 0 {
+		return []ExerciseResult{}, false, nil
+	}
+
+	// Mapa rowid -> id del ejercicio (y exclusión del seed).
+	idRows, err := s.DB.Query(`SELECT rowid, id FROM exercises`)
+	if err != nil {
+		return nil, false, err
+	}
+	rowidToID := map[int64]string{}
+	for idRows.Next() {
+		var rid int64
+		var id string
+		if err := idRows.Scan(&rid, &id); err != nil {
+			idRows.Close()
+			return nil, false, err
+		}
+		rowidToID[rid] = id
+	}
+	if err := idRows.Err(); err != nil {
+		idRows.Close()
+		return nil, false, err
+	}
+	idRows.Close()
+
+	filtered := candidates[:0]
+	for _, c := range candidates {
+		id, ok := rowidToID[c.rowid]
+		if !ok {
+			continue
+		}
+		if opts.SeedID != "" && id == opts.SeedID {
+			continue
+		}
+		c.id = id
+		filtered = append(filtered, c)
+	}
+	candidates = filtered
+	if len(candidates) == 0 {
+		return []ExerciseResult{}, false, nil
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, false, err
+	}
+	stats, err := readStatsTx(tx, dim)
+	if err != nil {
+		tx.Rollback()
+		return nil, false, err
+	}
+	var refs [][]float64
+	useCentered := opts.Mode != "raw" && stats.count >= minCountForCentering
+	mean := stats.mean(dim)
+	seedCentered := make([]float64, dim)
+	seedNorm := 0.0
+	if useCentered {
+		for i := 0; i < dim; i++ {
+			seedCentered[i] = float64(queryVec[i]) - mean[i]
+		}
+		seedNorm = l2norm(seedCentered)
+		if seedNorm < minVectorNorm {
+			useCentered = false
+		} else {
+			for i := range seedCentered {
+				seedCentered[i] /= seedNorm
+			}
+			refs, err = loadHubnessRefsTx(tx, dim, mean)
+			if err != nil {
+				tx.Rollback()
+				return nil, false, err
+			}
+		}
+	}
+	for i := range candidates {
+		c := &candidates[i]
+		if useCentered {
+			c.centered = make([]float64, dim)
+			for j := 0; j < dim; j++ {
+				c.centered[j] = c.raw[j] - mean[j]
+			}
+			c.norm = l2norm(c.centered)
+			if c.norm >= minVectorNorm {
+				c.centeredCos = dot(seedCentered, c.centered) / c.norm
+				if opts.Mode == "hybrid" && len(refs) > 0 {
+					var sum float64
+					for _, ref := range refs {
+						sum += dot(c.centered, ref) / c.norm
+					}
+					c.centeredCos -= hubnessAlpha * (sum / float64(len(refs)))
+				}
+			} else {
+				c.centeredCos = -1
+			}
+			c.relevance = c.centeredCos
+			c.similarity = clamp01((c.relevance + 1) / 2)
+			c.outDist = 1 - c.similarity
+		} else {
+			c.relevance = c.rawCos
+			c.similarity = c.rawCos
+			c.outDist = c.distance
+		}
+	}
+	tx.Rollback()
+
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].relevance == candidates[j].relevance {
+			return candidates[i].rowid < candidates[j].rowid
+		}
+		return candidates[i].relevance > candidates[j].relevance
+	})
+
+	if opts.QueryText != "" {
+		return s.hybridTextSearch(opts, queryVec, candidates)
+	}
+
+	hasMore := len(candidates) > opts.Offset+opts.Limit
+	end := opts.Offset + opts.Limit
+	if end > len(candidates) {
+		end = len(candidates)
+	}
+	page := candidates[:0]
+	if opts.Offset < len(candidates) {
+		page = candidates[opts.Offset:end]
+	}
+	results := make([]ExerciseResult, 0, len(page))
+	for _, c := range page {
+		ex, err := s.GetExercise(c.id)
+		if err != nil {
+			continue
+		}
+		results = append(results, ExerciseResult{
+			Exercise:   *ex,
+			Distance:   c.outDist,
+			Similarity: c.similarity,
+		})
+	}
+	return results, hasMore, nil
+}
+
+// hybridTextSearch combina el ranking vectorial y el léxico (BM25) mediante
+// Reciprocal Rank Fusion. El vector conserva el peso semántico principal y el
+// léxico asegura que un término exacto ("induccion") no se pierda entre
+// resultados semánticamente cercanos pero de otro tema.
+func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32, candidates []vectorCandidate) ([]ExerciseResult, bool, error) {
+	const (
+		rrfK      = 60.0
+		lexWeight = 0.4
+		cutRatio  = 0.70
+	)
+	type hybridItem struct {
+		id         string
+		similarity float64
+		distance   float64
+		vecRank    int
+		lexRank    int
+		rrf        float64
+	}
+	items := make([]hybridItem, 0, len(candidates))
+	byID := map[string]int{}
+	for i, c := range candidates {
+		byID[c.id] = len(items)
+		items = append(items, hybridItem{
+			id: c.id, similarity: c.similarity, distance: c.outDist, vecRank: i + 1,
+		})
+	}
+
+	lexHits, err := s.searchLexicalHits(opts.QueryText, 1000)
+	if err != nil {
+		return nil, false, err
+	}
+	coverageByID := map[string]float64{}
+	for i, hit := range lexHits {
+		id := hit.ID
+		if opts.SeedID != "" && id == opts.SeedID {
+			continue
+		}
+		coverageByID[id] = hit.Coverage
+		if idx, ok := byID[id]; ok {
+			if items[idx].lexRank == 0 {
+				items[idx].lexRank = i + 1
+			}
+			continue
+		}
+		// Resultado léxico fuera del top vectorial: calcula su similitud cruda.
+		vec, err := s.GetExerciseVector(id)
+		if err != nil || vec == nil {
+			continue
+		}
+		var sim float64
+		for j := 0; j < len(queryVec) && j < len(vec); j++ {
+			sim += float64(queryVec[j]) * float64(vec[j])
+		}
+		sim = clamp01(sim)
+		byID[id] = len(items)
+		items = append(items, hybridItem{
+			id: id, similarity: sim, distance: 1 - sim, lexRank: i + 1,
+		})
+	}
+
+	for i := range items {
+		it := &items[i]
+		if it.vecRank > 0 {
+			it.rrf += 1.0 / (rrfK + float64(it.vecRank))
+		}
+		if it.lexRank > 0 {
+			it.rrf += lexWeight * coverageByID[it.id] / (rrfK + float64(it.lexRank))
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].rrf == items[j].rrf {
+			if items[i].vecRank == 0 {
+				return false
+			}
+			if items[j].vecRank == 0 {
+				return true
+			}
+			return items[i].vecRank < items[j].vecRank
+		}
+		return items[i].rrf > items[j].rrf
+	})
+
+	if len(items) > 0 {
+		threshold := items[0].rrf * cutRatio
+		kept := items[:0]
+		for _, it := range items {
+			if it.rrf >= threshold {
+				kept = append(kept, it)
+			}
+		}
+		items = kept
+	}
+
+	hasMore := len(items) > opts.Offset+opts.Limit
+	end := opts.Offset + opts.Limit
+	if end > len(items) {
+		end = len(items)
+	}
+	page := items[:0]
+	if opts.Offset < len(items) {
+		page = items[opts.Offset:end]
+	}
+	results := make([]ExerciseResult, 0, len(page))
+	for _, it := range page {
+		ex, err := s.GetExercise(it.id)
+		if err != nil {
+			continue
+		}
+		results = append(results, ExerciseResult{
+			Exercise:   *ex,
+			Distance:   it.distance,
+			Similarity: it.similarity,
+		})
+	}
+	return results, hasMore, nil
+}
+
+func loadHubnessRefsTx(tx *sql.Tx, dim int, mean []float64) ([][]float64, error) {
+	rows, err := tx.Query(`SELECT rowid FROM exercise_vectors ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	var rowids []int64
+	for rows.Next() {
+		var rid int64
+		if err := rows.Scan(&rid); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rowids = append(rowids, rid)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(rowids) == 0 {
+		return nil, nil
+	}
+	step := len(rowids) / hubnessRefCount
+	if step < 1 {
+		step = 1
+	}
+	refs := [][]float64{}
+	for i := 0; i < len(rowids) && len(refs) < hubnessRefCount; i += step {
+		blob, err := getVectorByRowidTx(tx, rowids[i])
+		if err != nil {
+			return nil, err
+		}
+		if blob == nil {
+			continue
+		}
+		v := decodeF32ToF64(blob)
+		centered := make([]float64, dim)
+		for j := 0; j < dim; j++ {
+			centered[j] = v[j] - mean[j]
+		}
+		norm := l2norm(centered)
+		if norm < minVectorNorm {
+			continue
+		}
+		for j := range centered {
+			centered[j] /= norm
+		}
+		refs = append(refs, centered)
+	}
+	return refs, nil
+}
+
+func getVectorByRowidTx(tx *sql.Tx, rowid int64) ([]byte, error) {
+	var blob []byte
+	err := tx.QueryRow(`SELECT embedding FROM exercise_vectors WHERE rowid=?`, rowid).Scan(&blob)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return blob, nil
+}
+
+// GetExerciseVector devuelve el vector vigente del ejercicio si existe.
+func (s *Store) GetExerciseVector(id string) ([]float32, error) {
+	var rowid int64
+	var embeddedHash, contentHash string
+	err := s.DB.QueryRow(`SELECT rowid, embedded_hash, content_hash FROM exercises WHERE id=?`, id).Scan(&rowid, &embeddedHash, &contentHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrExerciseNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if embeddedHash == "" || embeddedHash != contentHash {
+		return nil, nil
+	}
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	vec, err := getVectorTx(tx, rowid, dim)
+	if err != nil {
+		return nil, err
+	}
+	return vec, nil
+}
+
+// SearchSimilar busca vecinos de un ejercicio usando su vector almacenado.
+func (s *Store) SearchSimilar(id, mode string, limit, offset int) ([]ExerciseResult, bool, error) {
+	vec, err := s.GetExerciseVector(id)
+	if err != nil {
+		return nil, false, err
+	}
+	if vec == nil {
+		return nil, false, nil
+	}
+	return s.SearchExercises(ExerciseSearchOptions{
+		Query:  vec,
+		Mode:   mode,
+		Limit:  limit,
+		Offset: offset,
+		SeedID: id,
+	})
+}
+
+// RebuildEmbeddingStats recalcula las estadísticas del centro desde los vectores.
+func (s *Store) RebuildEmbeddingStats() error {
+	dim, _, err := s.embeddingConfigFromDB()
+	if err != nil {
+		return err
+	}
+	rows, err := s.DB.Query(`SELECT embedding FROM exercise_vectors`)
+	if err != nil {
+		return err
+	}
+	stats := embeddingStats{sum: make([]float64, dim)}
+	for rows.Next() {
+		var blob []byte
+		if err := rows.Scan(&blob); err != nil {
+			rows.Close()
+			return err
+		}
+		stats.add(decodeF32(blob), 1)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	return s.writeStats(stats.count, stats.sum)
+}
+
+// CountEmbedded devuelve cuántos ejercicios tienen vector vigente.
+func (s *Store) CountEmbedded() (int, error) {
+	var n int
+	err := s.DB.QueryRow(`SELECT COUNT(*) FROM exercises WHERE embedded_hash != '' AND embedded_hash = content_hash`).Scan(&n)
+	return n, err
+}

@@ -8,7 +8,7 @@ Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como
 
 - **Directorio y reseñas:** búsqueda y filtros de profesores, perfiles con materias y horarios oficiales, reseñas anónimas con calificación, dificultad, recomendación, etiquetas y comentarios.
 - **Aulas libres (`/aulas`):** consulta de aulas presenciales disponibles por día y horario según el PDF oficial de horarios, con reportes de ocupación y lectura offline de la última consulta.
-- **Ejercicios (`/ejercicios`):** catálogo de enunciados de matemáticas de primer semestre, filtrable por materia y tipo (Demostraciones y Macheteo), con copiado a LaTeX o Typst y referencia a la fuente abierta de cada ejercicio.
+- **Ejercicios (`/ejercicios`):** banco de ejercicios sin materia, nivel ni etiquetas fijas. Cada ejercicio guarda su fuente Typst, su fuente KaTeX y metadata de procedencia; la clasificación vive en un espacio vectorial (SQLite + `sqlite-vec`) y se consulta con búsqueda semántica en lenguaje natural y por ejercicios similares. Cada tarjeta permite copiar LaTeX o Typst y enlaza a la fuente y licencia originales.
 - **Agregar profesores:** formulario para registrar profesores que no aparecen en el directorio, con búsqueda previa para detectar duplicados.
 - **Importaciones:** PDF oficial de horarios desde el panel de admin (con previsualización y semestre activo) y reseñas de MisProfesores.com marcadas como importadas y con enlace a la fuente.
 - **Administración:** edición y fusión de profesores, vínculos pendientes, administración de materias, moderación de reseñas, reportes y solicitudes.
@@ -17,8 +17,15 @@ Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como
 ## Levantar con Docker
 
 1. Copia `.env.example` a `.env` y define `ADMIN_PASSWORD` (mínimo 16 caracteres), `SESSION_SECRET` (mínimo 32 caracteres) y `ADMIN_TOTP_SECRET` (genéralo con `go run . -totp-setup`).
-2. Ejecuta `docker compose up -d --build`.
-3. Abre `http://localhost:8080`; el panel de admin está en `/admin`.
+2. Configura la búsqueda semántica en `.env`: `ML_API_KEY`, `ML_URL`, `EMBEDDING_MODEL` y `EMBEDDING_DIM`. Si usas el contenedor `bisontontos-ml` incluido, deja `ML_URL=http://bisontontos-ml:8000`; si corre en otra máquina, apunta `ML_URL` a su URL. Para Intel GPU con OpenVINO se usa `PRIMARY_PROVIDER=OpenVINOExecutionProvider` y `PRIMARY_PROVIDER_OPTIONS` (ver `.env.example`); en una máquina sin `/dev/dri` elimina el bloque `devices` del servicio `bisontontos-ml` o usa `CPUExecutionProvider`.
+3. Ejecuta `docker compose --profile ml up -d` (o `docker compose up -d` si el servicio ML está en otra máquina y no quieres levantar el local). Si construyes las imágenes localmente, usa `docker build` en ambos repos antes de levantar.
+4. Espera a que el servicio ML descargue el modelo y responde `GET http://127.0.0.1:8000/health`; luego crea un token para el pusher de ejercicios:
+
+   ```bash
+   docker compose exec bisontontos /usr/local/bin/bisontontos -token-create pusher -token-scopes exercises:write
+   ```
+
+5. Abre `http://localhost:8080`; el panel de admin está en `/admin` y el banco de ejercicios en `/ejercicios`.
 
 Desde el panel de admin puedes importar el PDF de horarios (previsualizar, aplicar y marcar el semestre activo) e iniciar la importación de reseñas de MisProfesores en segundo plano, repetible sin duplicar reseñas.
 
@@ -43,21 +50,65 @@ cd .. && go run .
 
 Para recarga en caliente del frontend, ejecuta `go run .` en una terminal y `cd web && npm run dev` en otra; Vite hace proxy de `/api` a `http://localhost:8080`.
 
-### Ejercicios
+### Ejercicios y búsqueda semántica
 
-El contenido vive versionado en `web/content/ejercicios/`: `catalog.json` define materias, tipos y datos bibliográficos de las fuentes, y cada materia tiene su propio archivo de ejercicios con el enunciado en español, su versión LaTeX y su versión Typst. Cada materia numera sus ejercicios de forma consecutiva desde 1 en el campo `number`; el identificador estable del ejercicio se forma como `<materia>-<número>` (por ejemplo, `algebra-1`). Los archivos que consume el sitio (`web/static/ejercicios/data/`) y los recursos de KaTeX (`web/static/katex/`) se generan en cada build y no se versionan.
+Los ejercicios viven en SQLite (no hay archivos de contenido versionados) y se cargan por API con un token de scope `exercises:write`:
 
 ```bash
-cd web
-npm run ejercicios:build      # valida esquema y LaTeX, genera datos y sincroniza KaTeX
-npm run ejercicios:validate   # además compila cada enunciado Typst (requiere el binario typst)
+# Crea un token (se muestra una sola vez)
+go run . -token-create pusher -token-scopes exercises:write
+go run . -token-list
+go run . -token-revoke 1
 ```
 
-Las validaciones comprueban el esquema, los campos bibliográficos obligatorios, que cada bloque matemático de LaTeX renderice con KaTeX y que cada enunciado de Typst compile. El precache del service worker excluye la página de Ejercicios, sus datos y KaTeX; esos recursos solo se guardan cuando el usuario los descarga.
+```bash
+curl -X POST http://localhost:8080/api/exercises \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '[{
+    "external_id": "algebra-1",
+    "typst": "Resuelve $2x^2 + 9x - 5 = 0$.",
+    "katex": "Resuelve \\(2x^2 + 9x - 5 = 0\\).",
+    "summary": "Ejercicio sobre ecuaciones cuadráticas: resolver por factorización un trinomio con coeficientes enteros.",
+    "pedagogical": {
+      "tema": "ecuaciones cuadráticas", "nivel": "universidad",
+      "competencias": ["factorizar", "resolver ecuaciones"]
+    },
+    "metadata": {
+      "authors": "OpenStax", "title": "Algebra", "edition": "2e",
+      "publisher": "OpenStax", "year": 2020, "locator": "§2.5 ej. 8",
+      "url": "https://openstax.org/books/algebra", "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "original_language": "en", "attribution": "Traducción propia"
+    }
+  }]'
+```
+
+- `POST /api/exercises` acepta un ejercicio, un arreglo o `{"exercises": [...]}`; crea o actualiza por `external_id` (si se envía) y devuelve el `id` asignado.
+- `GET /api/exercises/{id}`, `PUT /api/exercises/{id}` y `DELETE /api/exercises/{id}` (escritura con token scope `exercises:write`).
+- `GET /api/exercises/search?q=...` y `GET /api/exercises/{id}/similar` son públicos (con rate limit por IP). Aceptan `limit`, `offset` y `mode=raw|centered|hybrid` (por defecto `raw`). La búsqueda por texto combina el ranking vectorial con un índice léxico FTS5 (BM25, sin acentos y con prefijos) mediante Reciprocal Rank Fusion, y corta la cola de resultados poco relevantes; «similares» usa solo el vector almacenado.
+- Al cambiar `katex` de un ejercicio su vector se invalida y queda pendiente; queda excluido de resultados vectoriales hasta que se recalcule. `DELETE` es duro.
+- El texto que se embebe se deriva de forma determinista desde KaTeX (se quitan comandos LaTeX) y la metadata de procedencia no entra al vector.
+- Para generar payloads enriquecidos de forma consistente (resumen, metadata pedagógica, Typst con `dif`, KaTeX y procedencia) puedes usar el prompt de `docs/prompt-ejercicios.md`.
+- Dos campos **opcionales aportados por el pusher** (no los genera el servidor):
+  - `summary`: resumen en lenguaje natural del ejercicio; se antepone al texto que se embebe y se indexa en FTS5. Cambiarlo invalida el vector para recalcularlo.
+  - `pedagogical`: objeto JSON libre con metadata pedagógica (tema, nivel, competencias, etc.); se guarda, se devuelve en la API y se indexa en FTS5 para búsqueda léxica, pero no entra al embedding. Debe ser un objeto JSON (máximo 4000 caracteres en `summary`).
+
+#### Servicio ML (`bisontontos-ml`)
+
+Bisontontos no ejecuta el modelo de embeddings: llama por HTTP a un servicio externo (estilo Immich) configurado con `ML_URL` y opcional `ML_API_KEY`. El contrato es:
+
+- `POST {ML_URL}/embed` con `{"texts": ["..."], "input_type": "query"|"passage"}` y encabezado opcional `Authorization: Bearer {ML_API_KEY}`; responde `{"embeddings": [[...]], "model": "...", "dim": N}`. Bisontontos manda `query` al buscar y `passage` al embeber ejercicios.
+- `GET {ML_URL}/health` para verificar disponibilidad.
+
+El servicio `bisontontos-ml` usa ONNX Runtime en CPU por defecto (<1 GB de RAM con `intfloat/multilingual-e5-base` cuantizado a int8, ~700 MB de RSS) y puede acelerarse con OpenVINO (Intel GPU/CPU/NPU) o CUDA usando `PRIMARY_PROVIDER`/`PRIMARY_PROVIDER_OPTIONS`; su imagen OpenVINO se compila con `--build-arg DEVICE=openvino` y `--device /dev/dri`. Consulta `../bisontontos-ml/README.md`.
+
+Un worker interno en Bisontontos revisa cada pocos segundos los ejercicios pendientes, los manda en lotes al servicio y guarda los vectores normalizados en la tabla virtual `exercise_vectors` de `sqlite-vec` (la dimensión fija se configura con `EMBEDDING_DIM`, por defecto 768, y `EMBEDDING_MODEL`, por defecto `intfloat/multilingual-e5-base`). Si cambia el modelo o la dimensión, todos los vectores se invalidan y se reembeben. Si el servicio no está disponible, la búsqueda por texto devuelve 503 controlado y «similares» por id sigue funcionando con el vector almacenado.
+
+La tabla `exercise_vectors` es consultable directamente con SQL usando las funciones de `sqlite-vec` (`MATCH`, `k`, `distance`). Por defecto el ranking vectorial usa la similitud cruda (`mode=raw`); `mode=centered` y `mode=hybrid` (coseno centrado + penalización de hubness, como abspitch) quedan disponibles como parámetros opcionales.
 
 ## Configuración, TOTP y seguridad
 
-Las variables disponibles y sus valores por defecto están documentadas en `.env.example`. Las obligatorias son `ADMIN_PASSWORD`, `SESSION_SECRET` y `ADMIN_TOTP_SECRET`; opcionales frecuentes: `PORT`, `DB_PATH`, `DATA_RETENTION_DAYS` y las credenciales de Turnstile.
+Las variables disponibles y sus valores por defecto están documentadas en `.env.example`. Las obligatorias son `ADMIN_PASSWORD`, `SESSION_SECRET` y `ADMIN_TOTP_SECRET`; opcionales frecuentes: `PORT`, `DB_PATH`, `DATA_RETENTION_DAYS`, las credenciales de Turnstile y la configuración de búsqueda semántica (`ML_URL`, `ML_API_KEY`, `EMBEDDING_DIM`, `EMBEDDING_MODEL`).
 
 El panel `/admin` requiere contraseña y un código TOTP de 6 dígitos. Para configurarlo:
 

@@ -1,166 +1,139 @@
 <script>
-  import { afterUpdate, onMount, tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
+  import { api } from '$lib/api.js';
   import Icon from '$lib/Icon.svelte';
   import ExerciseCard from '$lib/ejercicios/ExerciseCard.svelte';
   import { haptic } from '$lib/ui.js';
 
-  const PAGE_SIZE = 12;
-  const DATA_BASE = '/ejercicios/data';
+  const PAGE_SIZE = 20;
+  const MAX_INPUT = 500;
 
-  let index = null;
-  let indexState = 'loading';
-  let subjectState = {};
-  let activeSubject = 'all';
-  let activeType = 'all';
-  let visibleCount = PAGE_SIZE;
-  let lastHash = '';
+  let mounted = false;
+  let lastUrlKey = '';
+  let searchText = '';
+  let activeQuery = '';
+  let activeSimilar = '';
+  let items = [];
+  let hasMore = false;
+  let loading = false;
+  let loadingMore = false;
+  let error = '';
+  let pendingEmbedding = false;
+  let seed = null;
+  let debounceTimer = null;
+  let requestSeq = 0;
 
-  $: urlSubject = $page.url.searchParams.get('materia') || 'all';
-  $: urlType = $page.url.searchParams.get('tipo') || 'all';
-
-  $: if (urlSubject !== activeSubject || urlType !== activeType) {
-    activeSubject = urlSubject;
-    activeType = urlType;
-    visibleCount = PAGE_SIZE;
-  }
-
-  $: neededSubjectIds = index
-    ? activeSubject === 'all'
-      ? index.subjects.map((subject) => subject.id)
-      : index.subjects.some((subject) => subject.id === activeSubject)
-        ? [activeSubject]
-        : []
-    : [];
-
-  $: if (index) {
-    for (const id of neededSubjectIds) {
-      if (!subjectState[id]) loadSubject(id);
-    }
-  }
-
-  $: loadingNeeded =
-    indexState === 'ready' &&
-    neededSubjectIds.some((id) => !subjectState[id] || subjectState[id].status === 'loading');
-  $: failedNeeded = neededSubjectIds.find((id) => subjectState[id]?.status === 'error') || null;
-  $: isLoading = indexState === 'loading' || loadingNeeded;
-
-  $: subjectIndex = index
-    ? Object.fromEntries(index.subjects.map((subject, order) => [subject.id, { ...subject, order }]))
-    : {};
-  $: typeIndex = index
-    ? Object.fromEntries(index.types.map((type, order) => [type.id, { ...type, order }]))
-    : {};
-
-  $: loadedExercises = index
-    ? index.subjects.flatMap((subject) => {
-        const state = subjectState[subject.id];
-        if (!state || state.status !== 'ready') return [];
-        return state.exercises.map((exercise) => ({
-          ...exercise,
-          subjectId: subject.id,
-          _subjectOrder: subjectIndex[subject.id].order
-        }));
-      })
-    : [];
-
-  $: filtered = loadedExercises
-    .filter((exercise) => activeSubject === 'all' || exercise.subjectId === activeSubject)
-    .filter((exercise) => activeType === 'all' || exercise.type === activeType)
-    .sort((a, b) => a._subjectOrder - b._subjectOrder || a.number - b.number);
-
-  $: visibleExercises = filtered.slice(0, visibleCount);
-  $: hasMore = visibleCount < filtered.length;
-
-  $: countAllSubjects = index
-    ? activeType === 'all'
-      ? index.total
-      : index.types.find((type) => type.id === activeType)?.count ?? 0
-    : 0;
-  $: countAllTypes = index
-    ? activeSubject === 'all'
-      ? index.total
-      : index.subjects.find((subject) => subject.id === activeSubject)?.count ?? 0
-    : 0;
-  $: subjectOptions = index
-    ? index.subjects.map((subject) => ({
-        ...subject,
-        count: activeType === 'all' ? subject.count : index.counts?.[subject.id]?.[activeType] ?? 0
-      }))
-    : [];
-  $: typeOptions = index
-    ? index.types.map((type) => ({
-        ...type,
-        count: activeSubject === 'all' ? type.count : index.counts?.[activeSubject]?.[type.id] ?? 0
-      }))
-    : [];
-  $: hasActiveFilters = activeSubject !== 'all' || activeType !== 'all';
-  $: unknownSubject =
-    index && activeSubject !== 'all' && !index.subjects.some((subject) => subject.id === activeSubject);
-  $: unknownType =
-    index && activeType !== 'all' && !index.types.some((type) => type.id === activeType);
-
-  afterUpdate(() => {
-    scrollToHash();
-  });
+  $: seedRef = seed
+    ? [seed.metadata?.title, seed.metadata?.locator].filter(Boolean).join(' · ')
+    : activeSimilar;
 
   onMount(() => {
-    loadIndex();
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    mounted = true;
+    syncFromURL();
+    return () => clearTimeout(debounceTimer);
   });
 
-  async function loadIndex() {
-    indexState = 'loading';
+  $: if (mounted) {
+    const key = $page.url.search;
+    if (key !== lastUrlKey) {
+      lastUrlKey = key;
+      clearTimeout(debounceTimer);
+      syncFromURL();
+    }
+  }
+
+  function syncFromURL() {
+    const params = $page.url.searchParams;
+    const q = (params.get('q') || '').trim();
+    const similar = (params.get('similar') || '').trim();
+    activeQuery = q;
+    activeSimilar = similar;
+    if (q && searchText !== q) searchText = q;
+    if (!q && !similar) searchText = '';
+    if (similar) {
+      seed = null;
+      loadSeed(similar);
+      runSearch('', similar, false);
+    } else if (q) {
+      seed = null;
+      runSearch(q, '', false);
+    } else {
+      requestSeq++;
+      seed = null;
+      items = [];
+      hasMore = false;
+      loading = false;
+      error = '';
+      pendingEmbedding = false;
+    }
+  }
+
+  async function loadSeed(id) {
     try {
-      const response = await fetch(`${DATA_BASE}/index.json`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      if (!data || !Array.isArray(data.subjects) || !Array.isArray(data.types)) {
-        throw new Error('Formato de catálogo inválido');
+      const data = await api(`/exercises/${encodeURIComponent(id)}`);
+      if (activeSimilar === id) seed = data;
+    } catch {
+      // El encabezado usa el id como respaldo.
+    }
+  }
+
+  function errorMessage(err) {
+    if (err && err.status === 503) {
+      return 'El servicio de búsqueda semántica no está disponible. Intenta de nuevo en unos minutos.';
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return 'Sin conexión. Revisa tu red e inténtalo de nuevo.';
+    }
+    return (err && err.message) || 'No se pudo completar la búsqueda.';
+  }
+
+  async function runSearch(q, similar, append) {
+    const seq = ++requestSeq;
+    if (append) {
+      loadingMore = true;
+    } else {
+      loading = true;
+      error = '';
+      pendingEmbedding = false;
+      if (!similar) hasMore = false;
+    }
+    try {
+      const params = new URLSearchParams();
+      params.set('limit', String(PAGE_SIZE));
+      params.set('offset', String(append ? items.length : 0));
+      let data;
+      if (similar) {
+        data = await api(`/exercises/${encodeURIComponent(similar)}/similar?${params}`);
+      } else {
+        params.set('q', q);
+        data = await api(`/exercises/search?${params}`);
       }
-      index = data;
-      indexState = 'ready';
-    } catch {
-      indexState = 'error';
+      if (seq !== requestSeq) return;
+      const incoming = Array.isArray(data.items) ? data.items : [];
+      items = append ? [...items, ...incoming] : incoming;
+      hasMore = Boolean(data.has_more);
+      pendingEmbedding = Boolean(similar) && data.embedded === false;
+      error = '';
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      if (!append) {
+        items = [];
+        hasMore = false;
+        pendingEmbedding = false;
+      }
+      error = errorMessage(err);
+    } finally {
+      if (seq === requestSeq) {
+        loading = false;
+        loadingMore = false;
+      }
     }
   }
 
-  async function loadSubject(id) {
-    subjectState = { ...subjectState, [id]: { status: 'loading', exercises: [] } };
-    try {
-      const response = await fetch(`${DATA_BASE}/${encodeURIComponent(id)}.json`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      if (!data || !Array.isArray(data.exercises)) throw new Error('Formato de materia inválido');
-      subjectState = { ...subjectState, [id]: { status: 'ready', exercises: data.exercises } };
-    } catch {
-      subjectState = { ...subjectState, [id]: { status: 'error', exercises: [] } };
-    }
-  }
-
-  function retryLoad() {
-    if (indexState === 'error' || !index) {
-      loadIndex();
-      return;
-    }
-    const next = { ...subjectState };
-    for (const id of neededSubjectIds) {
-      if (next[id]?.status === 'error') delete next[id];
-    }
-    subjectState = next;
-    haptic(6);
-  }
-
-  function setFilter(name, value) {
-    const current = name === 'materia' ? activeSubject : activeType;
-    if (current === value) return;
-    const params = new URLSearchParams($page.url.searchParams);
-    if (value === 'all') params.delete(name);
-    else params.set(name, value);
+  function navigate(params) {
     const query = params.toString();
-    haptic(6);
     goto(query ? `/ejercicios?${query}` : '/ejercicios', {
       replaceState: true,
       noScroll: true,
@@ -168,169 +141,154 @@
     });
   }
 
-  function clearFilters() {
-    if (activeSubject === 'all' && activeType === 'all') return;
+  function onInput(event) {
+    searchText = event.currentTarget.value;
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => submitSearch(false), 400);
+  }
+
+  function submitSearch(immediate = true) {
+    clearTimeout(debounceTimer);
+    const q = searchText.trim().slice(0, MAX_INPUT);
+    haptic(4);
+    if (!q) {
+      navigate(new URLSearchParams());
+      return;
+    }
+    if (q === activeQuery && !activeSimilar) {
+      if (immediate) runSearch(q, '', false);
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set('q', q);
+    navigate(params);
+  }
+
+  function clearSearch() {
+    searchText = '';
+    clearTimeout(debounceTimer);
     haptic(6);
-    goto('/ejercicios', { replaceState: true, noScroll: true, keepFocus: true });
+    navigate(new URLSearchParams());
+  }
+
+  function showSimilar(id) {
+    haptic(6);
+    const params = new URLSearchParams();
+    params.set('similar', id);
+    navigate(params);
+    tick().then(() => window.scrollTo({ top: 0, behavior: 'auto' }));
+  }
+
+  function backToSearch() {
+    haptic(4);
+    navigate(new URLSearchParams());
   }
 
   function loadMore() {
-    visibleCount = Math.min(filtered.length, visibleCount + PAGE_SIZE);
+    if (loadingMore) return;
     haptic(4);
-    tick().then(() => {
-      if (!hasMore) document.getElementById('result-summary')?.focus({ preventScroll: true });
-    });
-  }
-
-  function scrollToHash() {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash.slice(1);
-    if (!raw) return;
-    let hash;
-    try {
-      hash = decodeURIComponent(raw);
-    } catch {
-      hash = raw;
-    }
-    if (!hash || hash === lastHash) return;
-
-    const position = filtered.findIndex((exercise) => exercise.id === hash);
-    if (position === -1) return;
-
-    // Si el ejercicio está más allá del bloque visible, ampliamos la página
-    // hasta incluirlo antes de intentar desplazarnos a su ancla.
-    if (position >= visibleCount) {
-      visibleCount = Math.max(visibleCount, Math.ceil((position + 1) / PAGE_SIZE) * PAGE_SIZE);
-      return;
-    }
-
-    tick().then(() => {
-      const target = document.getElementById(hash);
-      if (!target) return;
-      lastHash = hash;
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-    });
-  }
-
-  function handleHashChange() {
-    lastHash = '';
-    scrollToHash();
+    runSearch(activeQuery, activeSimilar, true);
   }
 </script>
 
 <svelte:head>
   <title>Ejercicios | Bisontontos</title>
-  <link rel="stylesheet" href="/katex/katex.min.css" />
 </svelte:head>
 
 <div class="ex-page">
   <h1 class="sr-only">Ejercicios</h1>
 
-  {#if index}
-    <section class="filter-panel" aria-label="Filtros de ejercicios">
-      <label class="filter-field" for="filter-materia">
-        <span class="filter-label">Materia</span>
-        <select
-          id="filter-materia"
-          class="filter-select"
-          value={activeSubject}
-          on:change={(event) => setFilter('materia', event.currentTarget.value)}
-        >
-          <option value="all">Todas las materias ({countAllSubjects})</option>
-          {#if unknownSubject}
-            <option value={activeSubject}>Selección no disponible</option>
-          {/if}
-          {#each subjectOptions as subject (subject.id)}
-            <option value={subject.id}>{subject.name} ({subject.count})</option>
-          {/each}
-        </select>
-      </label>
+  <form class="search-panel" role="search" on:submit|preventDefault={() => submitSearch(true)}>
+    <label class="sr-only" for="exercise-search">Buscar ejercicios</label>
+    <span class="search-icon" aria-hidden="true"><Icon name="search" size={18} strokeWidth={2.2} /></span>
+    <input
+      id="exercise-search"
+      class="search-input"
+      type="search"
+      placeholder="Busca por tema o concepto, por ejemplo: ejercicios de inducción matemática"
+      autocomplete="off"
+      maxlength={MAX_INPUT}
+      bind:value={searchText}
+      on:input={onInput}
+    />
+    {#if searchText}
+      <button class="search-clear" type="button" aria-label="Limpiar búsqueda" on:click={clearSearch}>
+        <Icon name="close" size={16} strokeWidth={2.4} />
+      </button>
+    {/if}
+  </form>
 
-      <label class="filter-field" for="filter-tipo">
-        <span class="filter-label">Tipo</span>
-        <select
-          id="filter-tipo"
-          class="filter-select"
-          value={activeType}
-          on:change={(event) => setFilter('tipo', event.currentTarget.value)}
-        >
-          <option value="all">Todos los tipos ({countAllTypes})</option>
-          {#if unknownType}
-            <option value={activeType}>Selección no disponible</option>
-          {/if}
-          {#each typeOptions as type (type.id)}
-            <option value={type.id}>{type.name} ({type.count})</option>
-          {/each}
-        </select>
-      </label>
-
-      {#if hasActiveFilters}
-        <button class="clear-filters" type="button" on:click={clearFilters}>
-          <Icon name="close" size={14} strokeWidth={2.4} /> Limpiar filtros
-        </button>
-      {/if}
-    </section>
+  {#if activeSimilar}
+    <div class="similar-banner">
+      <p class="similar-label">
+        <span class="similar-kicker">Similares a</span>
+        <strong>{seedRef}</strong>
+      </p>
+      <button class="back-btn" type="button" on:click={backToSearch}>
+        <Icon name="back" size={14} strokeWidth={2.2} /> Volver
+      </button>
+    </div>
   {/if}
 
-  {#if indexState === 'loading'}
+  {#if loading}
     <div class="state-panel" role="status" aria-live="polite">
       <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <p>Cargando ejercicios…</p>
+      <p>Buscando ejercicios…</p>
     </div>
-  {:else if indexState === 'error'}
+  {:else if error && items.length === 0}
     <div class="state-panel" role="alert">
       <span class="state-icon"><Icon name="alert" size={24} /></span>
-      <strong>No se pudo cargar el catálogo</strong>
-      <p>Revisa tu conexión e inténtalo de nuevo.</p>
-      <button class="btn dark small" type="button" on:click={retryLoad}>
+      <strong>No se pudo completar la búsqueda</strong>
+      <p>{error}</p>
+      <button class="btn dark small" type="button" on:click={() => runSearch(activeQuery, activeSimilar, false)}>
         <Icon name="refresh" size={16} /> Reintentar
       </button>
     </div>
-  {:else if failedNeeded}
-    <div class="state-panel" role="alert">
-      <span class="state-icon"><Icon name="alert" size={24} /></span>
-      <strong>No se pudieron cargar los ejercicios</strong>
-      <p>Puede que no tengas conexión o que el archivo aún no esté disponible.</p>
-      <button class="btn dark small" type="button" on:click={retryLoad}>
-        <Icon name="refresh" size={16} /> Reintentar
-      </button>
+  {:else if !activeQuery && !activeSimilar}
+    <div class="state-panel">
+      <span class="state-icon"><Icon name="search" size={24} /></span>
+      <strong>Busca un ejercicio</strong>
+      <p>Escribe un tema o concepto, por ejemplo: «ejercicios de inducción matemática».</p>
     </div>
-  {:else if isLoading}
-    <div class="state-panel" role="status" aria-live="polite">
-      <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <p>Cargando ejercicios…</p>
-    </div>
-  {:else if filtered.length === 0}
+  {:else if items.length === 0}
     <div class="state-panel">
       <span class="state-icon"><Icon name="search" size={24} /></span>
       <strong>Sin resultados</strong>
-      <p>No hay ejercicios con esa combinación de filtros.</p>
-      <button class="btn small" type="button" on:click={clearFilters}>Limpiar filtros</button>
+      <p>
+        {#if pendingEmbedding}
+          Este ejercicio todavía no tiene un vector de búsqueda asignado. Intenta de nuevo más tarde.
+        {:else}
+          No encontramos ejercicios parecidos a tu búsqueda. Prueba con otras palabras.
+        {/if}
+      </p>
     </div>
   {:else}
     <p class="result-summary" id="result-summary" tabindex="-1" aria-live="polite">
-      {#if filtered.length <= PAGE_SIZE}
-        {filtered.length} {filtered.length === 1 ? 'ejercicio' : 'ejercicios'}
+      {#if items.length === 1}
+        1 resultado
       {:else}
-        Mostrando {visibleExercises.length} de {filtered.length} ejercicios
+        Mostrando {items.length} {hasMore ? 'resultados' : 'resultados'}
       {/if}
     </p>
 
     <div class="exercise-list">
-      {#each visibleExercises as exercise (exercise.id)}
-        <ExerciseCard
-          exercise={exercise}
-          number={exercise.number}
-          subjectName={subjectIndex[exercise.subjectId]?.name || ''}
-          typeName={typeIndex[exercise.type]?.name || ''}
-        />
+      {#each items as exercise (exercise.id)}
+        <ExerciseCard {exercise} onSimilar={showSimilar} />
       {/each}
     </div>
 
-    {#if hasMore}
+    {#if error}
+      <div class="state-panel compact" role="alert">
+        <p>{error}</p>
+        <button class="btn dark small" type="button" on:click={loadMore}>
+          <Icon name="refresh" size={16} /> Reintentar
+        </button>
+      </div>
+    {:else if hasMore}
       <div class="more-wrap">
-        <button class="btn aqua" type="button" on:click={loadMore}>Cargar más</button>
+        <button class="btn aqua" type="button" disabled={loadingMore} on:click={loadMore}>
+          {loadingMore ? 'Cargando…' : 'Cargar más'}
+        </button>
       </div>
     {/if}
 
@@ -348,82 +306,118 @@
     min-width: 0;
   }
 
-  .filter-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-    align-items: end;
-    gap: 12px;
-    padding: 14px 16px;
+  .search-panel {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
     border: 1.5px solid rgba(60, 32, 42, 0.35);
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.34);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
   }
 
-  .filter-field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .filter-label {
-    color: #5a1038;
-    font-family: var(--font-display);
-    font-size: 0.58rem;
-    letter-spacing: 0.07em;
-    line-height: 1.2;
-    text-transform: uppercase;
-  }
-
-  .filter-select {
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    padding: 9px 36px 9px 12px;
-    border: 1.5px solid #2a1820;
-    border-radius: 10px;
-    background-color: #fff8f4;
-    color: #2a1820;
-    font-family: var(--font-base);
-    font-size: 0.92rem;
-    font-weight: 600;
-    line-height: 1.25;
-    text-overflow: ellipsis;
-    cursor: pointer;
-    box-shadow: 0 2px 0 rgba(42, 24, 32, 0.45);
-    transition: background-color 0.12s ease;
-  }
-
-  .filter-select:hover {
-    background-color: #fff;
-  }
-
-  .clear-filters {
+  .search-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 1px solid rgba(35, 23, 28, 0.38);
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.5);
-    color: #4b2e36;
-    font-family: var(--font-base);
-    font-size: 0.8rem;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.12s ease, transform 0.1s ease;
+    flex: 0 0 auto;
+    color: #5a1038;
   }
 
-  .clear-filters:hover {
+  .search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 6px;
+    border: 0;
+    background: transparent;
+    color: #2a1820;
+    font-family: var(--font-base);
+    font-size: 0.95rem;
+    font-weight: 500;
+    line-height: 1.3;
+    outline: none;
+  }
+
+  .search-input::placeholder {
+    color: #7a5f69;
+    font-weight: 400;
+  }
+
+  .search-input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(35, 23, 28, 0.25);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.55);
+    color: #4b2e36;
+    cursor: pointer;
+  }
+
+  .search-clear:hover {
     background: #fff;
   }
 
-  .clear-filters:active {
-    transform: translateY(1px);
+  .similar-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border: 1.5px solid rgba(90, 16, 56, 0.35);
+    border-radius: 12px;
+    background: rgba(255, 225, 239, 0.45);
+  }
+
+  .similar-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    min-width: 0;
+    color: #3b242c;
+    font-size: 0.86rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .similar-kicker {
+    color: #7a1046;
+    font-family: var(--font-display);
+    font-size: 0.56rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+
+  .back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 0 11px;
+    border: 1px solid rgba(35, 23, 28, 0.38);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.6);
+    color: #4b2e36;
+    font-family: var(--font-base);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .back-btn:hover {
+    background: #fff;
   }
 
   .result-summary {
@@ -455,6 +449,10 @@
     background: rgba(255, 255, 255, 0.32);
     color: #3b242c;
     text-align: center;
+  }
+
+  .state-panel.compact {
+    padding: 16px;
   }
 
   .state-panel p {
@@ -527,6 +525,11 @@
     margin-top: 2px;
   }
 
+  .more-wrap .btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
   .ex-footnote {
     margin: 0 2px;
     color: #4b2e36;
@@ -534,34 +537,17 @@
     line-height: 1.5;
   }
 
-  @media (max-width: 700px) {
-    .filter-panel {
-      grid-template-columns: 1fr;
-      align-items: stretch;
-      gap: 10px;
-    }
-
-    .filter-select {
-      font-size: 1rem;
-    }
-
-    .clear-filters {
-      justify-self: start;
-    }
-  }
-
   @media (max-width: 520px) {
-    .filter-panel {
-      padding: 12px;
+    .search-panel {
+      padding: 8px 10px;
+    }
+
+    .search-input {
+      font-size: 1rem;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .filter-select,
-    .clear-filters {
-      transition: none;
-    }
-
     .loading-dots i {
       animation: none;
       opacity: 0.7;

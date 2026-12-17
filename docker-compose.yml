@@ -17,7 +17,34 @@ services:
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-127.0.0.0/8,::1/128,172.16.0.0/12}
       IMPORT_ALLOWED_HOSTS: ${IMPORT_ALLOWED_HOSTS:-www.fcfm.uanl.mx,fcfm.uanl.mx,www.uanl.mx,uanl.mx}
       DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-180}
+      ML_URL: ${ML_URL:-}
+      ML_API_KEY: ${ML_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-base}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-768}
     volumes:
       - ./bisontontos_data:/data
+  bisontontos-ml:
+    image: ghcr.io/xoconoch/bisontontos-ml:latest
+    restart: unless-stopped
+    profiles: ["ml"]
+    environment:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-base}
+      ONNX_MODEL_REPO: ${ONNX_MODEL_REPO:-Xenova/multilingual-e5-base}
+      ONNX_MODEL_FILE: ${ONNX_MODEL_FILE:-onnx/model_quantized.onnx}
+      ML_API_KEY: ${ML_API_KEY:-}
+      PRIMARY_PROVIDER: ${PRIMARY_PROVIDER:-CPUExecutionProvider}
+      PRIMARY_PROVIDER_OPTIONS: ${PRIMARY_PROVIDER_OPTIONS:-}
+      CPU_PROVIDER: ${CPU_PROVIDER:-CPUExecutionProvider}
+      CPU_PROVIDER_OPTIONS: ${CPU_PROVIDER_OPTIONS:-}
+      CPU_FALLBACK_TTL: ${CPU_FALLBACK_TTL:-300}
+    ports:
+      - "127.0.0.1:8000:8000"
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - bisontontos_ml_hf:/root/.cache/huggingface
+      - bisontontos_ml_ov:/root/.cache/onnx-openvino
 volumes:
   bisontontos_data:
+  bisontontos_ml_hf:
+  bisontontos_ml_ov:

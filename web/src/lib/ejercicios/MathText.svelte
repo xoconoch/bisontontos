@@ -1,5 +1,6 @@
 <script>
   import renderMathInElement from 'katex/contrib/auto-render';
+  import 'katex/dist/katex.min.css';
 
   export let source = '';
 

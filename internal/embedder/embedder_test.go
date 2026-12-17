@@ -1,0 +1,69 @@
+package embedder
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"bisontontos/internal/store"
+)
+
+func TestWorkerEmbedsPendingExercises(t *testing.T) {
+	t.Setenv("EMBEDDING_DIM", "4")
+	t.Setenv("EMBEDDING_MODEL", "test")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Texts []string `json:"texts"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		embs := make([][]float32, len(body.Texts))
+		for i := range embs {
+			embs[i] = []float32{1, 0, 0, 0}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": embs})
+	}))
+	defer srv.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.DB.Close()
+	ex, err := st.CreateExercise(store.ExerciseInput{
+		Typst: "Resuelve $x$",
+		Katex: "Resuelve \\(x\\).",
+		Metadata: store.ExerciseMetadata{
+			Authors: "A", Title: "T", Year: 2020, Locator: "1",
+			License: "CC", LicenseURL: "https://example.com/l",
+			OriginalLanguage: "en", Attribution: "Traducción propia",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := NewWorker(st, NewClient(srv.URL, ""))
+	n, err := worker.ProcessOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("procesados = %d, quiero 1", n)
+	}
+	got, err := st.GetExercise(ex.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Embedded {
+		t.Fatal("el ejercicio debe quedar embebido")
+	}
+	pending, err := st.ListPendingEmbeddings(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("quedaron pendientes: %+v", pending)
+	}
+}
