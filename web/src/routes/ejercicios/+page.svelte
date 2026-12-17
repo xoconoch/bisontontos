@@ -13,7 +13,7 @@
   const MAX_INPUT = 500;
 
   const FILTER_KEYS = [
-    'dominio', 'tema', 'subtema', 'nivel', 'tipo', 'competencia', 'palabra_clave',
+    'dominio', 'tema', 'subtema', 'nivel', 'tipo', 'competencia', 'palabra_clave', 'etiqueta',
     'autor', 'titulo', 'editorial', 'licencia', 'idioma', 'anio',
     'ejercicio', 'seccion', 'capitulo'
   ];
@@ -27,6 +27,7 @@
     palabra_clave: 'palabra_clave', palabras_clave: 'palabra_clave',
     'palabra-clave': 'palabra_clave', 'palabras-clave': 'palabra_clave',
     'palabra clave': 'palabra_clave', 'palabras clave': 'palabra_clave',
+    etiqueta: 'etiqueta', etiquetas: 'etiqueta',
     autor: 'autor', autores: 'autor',
     titulo: 'titulo', titulos: 'titulo',
     editorial: 'editorial',
@@ -433,6 +434,7 @@
           <li><code>tipo:</code> problema verbal</li>
           <li><code>competencia:</code> derivar</li>
           <li><code>palabra_clave:</code> antiderivada</li>
+          <li><code>etiqueta:</code> usar calculadora</li>
           <li><code>autor:</code> OpenStax</li>
           <li><code>titulo:</code> College Algebra</li>
           <li><code>editorial:</code> OpenStax</li>

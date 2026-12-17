@@ -2,6 +2,23 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.1.0] - 2026-12-17
+
+### Etiquetas de ejercicios y calculadora
+- Nuevo campo opcional `pedagogico.etiquetas` (arreglo de textos) para etiquetas visibles en la UI.
+- Nueva columna `exercise_meta.etiquetas` con migración automática al arrancar y filtro `etiqueta` / `etiquetas` en `GET /api/ejercicios` (normalizado sin acentos ni mayúsculas).
+- La tarjeta muestra las etiquetas adicionales junto a los chips existentes; `Usar calculadora` se destaca con ícono y color propios.
+- El formulario de alta del admin incluye el campo **Etiquetas (coma)** y valida la lista opcional.
+- `build_payload.py` migra automáticamente cualquier `[T]` de OpenStax al construir un payload: lo quita del enunciado y agrega `etiquetas: ["Usar calculadora"]` en `pedagogico`. `validate_payload.py` valida las etiquetas.
+- `docs/prompt-ejercicios.md`, `docs/openapi.yaml` y la especificación de curación del capítulo 4 documentan la nueva etiqueta y la prohibición de dejar `[T]` en el enunciado.
+
+### Pipeline de contenido
+- `scripts/openstax/extract.py` incluye los rangos explícitos de instrucciones compartidas del capítulo 4 (Aplicaciones de la derivada).
+- Nuevo `scripts/openstax/postprocess_ch4.py` para limpiar fórmulas del capítulo 4 (signos de interrogación de extracción, palabras en inglés dentro de fórmulas, primos y unidades).
+
+### Versión
+- Versión `1.1.0`.
+
 ## [1.0.5] - 2026-12-17
 
 ### Identificación de ejercicios con varios números

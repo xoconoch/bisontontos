@@ -37,6 +37,41 @@ def extract_marks(text: str) -> list[str]:
     return sorted(MARK_RE.findall(text))
 
 
+def strip_calculator_tag(text: str) -> str:
+    """Quita [T] del enunciado conservando limpios los saltos de línea."""
+    if "[T]" not in text:
+        return text
+    out: list[str] = []
+    for line in text.split("\n"):
+        if "[T]" not in line:
+            out.append(line)
+            continue
+        leading = line.lstrip().startswith("[T]")
+        updated = line.replace("[T]", "")
+        updated = updated.lstrip() if leading else re.sub(r"  +", " ", updated)
+        if updated.strip():
+            out.append(updated)
+    result = "\n".join(out)
+    result = re.sub(r"\n{3,}", "\n\n", result)
+    return result.strip()
+
+
+def migrate_calculator_tag(cur: dict[str, Any]) -> None:
+    enun = cur.get("enunciado_es")
+    if not isinstance(enun, str) or "[T]" not in enun:
+        return
+    cur["enunciado_es"] = strip_calculator_tag(enun)
+    ped = cur.get("pedagogico")
+    if isinstance(ped, dict):
+        tags = ped.get("etiquetas")
+        if not isinstance(tags, list):
+            tags = []
+        clean = [str(tag).strip() for tag in tags if str(tag).strip()]
+        if "Usar calculadora" not in clean:
+            clean.append("Usar calculadora")
+        ped["etiquetas"] = clean
+
+
 def validate_entry(
     src_ex: dict[str, Any],
     statement_en: str,
@@ -85,6 +120,12 @@ def validate_entry(
     if not isinstance(ped, dict):
         err("pedagogico faltante")
     else:
+        if "etiquetas" in ped:
+            tags = ped.get("etiquetas")
+            if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
+                err("pedagogico.etiquetas debe ser lista de textos no vacíos")
+            else:
+                ped["etiquetas"] = [t.strip() for t in tags]
         for key in REQUIRED_PED:
             if key not in ped:
                 err(f"pedagogico.{key} faltante")
@@ -188,6 +229,8 @@ def main() -> None:
                 continue
             if eid in curated:
                 errors.append(f"{os.path.basename(path)}: id_externo duplicado {eid}")
+            else:
+                migrate_calculator_tag(item)
             curated[eid] = item
 
     missing = [eid for eid in by_id if eid not in curated]

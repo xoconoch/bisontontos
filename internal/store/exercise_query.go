@@ -19,6 +19,7 @@ type ExerciseFilters struct {
 	Tipo         []string
 	Competencia  []string
 	PalabraClave []string
+	Etiqueta     []string
 	Autor        []string
 	Titulo       []string
 	Editorial    []string
@@ -32,7 +33,7 @@ type ExerciseFilters struct {
 
 func (f ExerciseFilters) hasAny() bool {
 	for _, list := range [][]string{
-		f.Dominio, f.Tema, f.Subtema, f.Nivel, f.Tipo, f.Competencia, f.PalabraClave,
+		f.Dominio, f.Tema, f.Subtema, f.Nivel, f.Tipo, f.Competencia, f.PalabraClave, f.Etiqueta,
 		f.Autor, f.Titulo, f.Editorial, f.Licencia, f.Idioma, f.Anio,
 		f.Ejercicio, f.Seccion, f.Capitulo,
 	} {
@@ -127,6 +128,7 @@ type exerciseMeta struct {
 	PalabrasClave string
 	Sinonimos     string
 	Prerequisitos string
+	Etiquetas     string
 	Autores       string
 	Titulo        string
 	Editorial     string
@@ -159,6 +161,7 @@ func buildExerciseMeta(pedJSON string, m ExerciseMetadata, ident ExerciseIdentif
 		PalabrasClave: extractPedList(ped, "palabras_clave"),
 		Sinonimos:     extractPedList(ped, "sinonimos"),
 		Prerequisitos: extractPedList(ped, "prerequisitos"),
+		Etiquetas:     extractPedList(ped, "etiquetas"),
 		Autores:       normalizeFilterValue(m.Authors),
 		Titulo:        normalizeFilterValue(m.Title),
 		Editorial:     normalizeFilterValue(m.Publisher),
@@ -182,10 +185,10 @@ func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, p
 	if _, err := tx.Exec(`INSERT INTO exercise_meta (
 		exercise_id, dominio, dominio_label, tema, tema_label, subtema,
 		nivel, nivel_label, tipo, tipo_label, competencias, palabras_clave,
-		sinonimos, prerequisitos, autores, titulo, editorial, licencia,
+		sinonimos, prerequisitos, etiquetas, autores, titulo, editorial, licencia,
 		idioma, idioma_label, anio,
 		seccion, capitulo, tipo_ejercicio
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 	ON CONFLICT(exercise_id) DO UPDATE SET
 		dominio=excluded.dominio, dominio_label=excluded.dominio_label,
 		tema=excluded.tema, tema_label=excluded.tema_label, subtema=excluded.subtema,
@@ -193,6 +196,7 @@ func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, p
 		tipo=excluded.tipo, tipo_label=excluded.tipo_label,
 		competencias=excluded.competencias, palabras_clave=excluded.palabras_clave,
 		sinonimos=excluded.sinonimos, prerequisitos=excluded.prerequisitos,
+		etiquetas=excluded.etiquetas,
 		autores=excluded.autores, titulo=excluded.titulo, editorial=excluded.editorial,
 		licencia=excluded.licencia, idioma=excluded.idioma,
 		idioma_label=excluded.idioma_label, anio=excluded.anio,
@@ -201,7 +205,7 @@ func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, p
 		id, meta.Dominio, meta.DominioLabel, meta.Tema, meta.TemaLabel, meta.Subtema,
 		meta.Nivel, meta.NivelLabel, meta.Tipo, meta.TipoLabel,
 		meta.Competencias, meta.PalabrasClave, meta.Sinonimos, meta.Prerequisitos,
-		meta.Autores, meta.Titulo, meta.Editorial, meta.Licencia,
+		meta.Etiquetas, meta.Autores, meta.Titulo, meta.Editorial, meta.Licencia,
 		meta.Idioma, meta.IdiomaLabel, meta.Anio,
 		meta.Seccion, meta.Capitulo, meta.TipoEjercicio); err != nil {
 		return err
@@ -342,6 +346,7 @@ func buildExerciseFilterWhere(f ExerciseFilters, exclude string) (string, []any)
 	addMultiExact("m.tipo", "tipo", f.Tipo)
 	addListContains("m.competencias", "competencia", f.Competencia)
 	addListContains("m.palabras_clave || m.sinonimos", "palabra_clave", f.PalabraClave)
+	addListContains("m.etiquetas", "etiqueta", f.Etiqueta)
 	addLike("m.autores", "autor", f.Autor)
 	addLike("m.titulo", "titulo", f.Titulo)
 	addLike("m.editorial", "editorial", f.Editorial)

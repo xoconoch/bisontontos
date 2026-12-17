@@ -228,7 +228,8 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 		"dominio":"Razonamiento matemático","tema":"Inducción matemática","subtema":"Sucesiones",
 		"nivel":"intermedio","tipo":"demostración",
 		"competencias":["demostrar por inducción"],"palabras_clave":["inducción"],
-		"sinonimos":["induccion matematica"]
+		"sinonimos":["induccion matematica"],
+		"etiquetas":["Usar calculadora"]
 	}`)
 	calc.Metadata.Title = "Discrete Math"
 	calc.Metadata.Authors = "Rosen"
@@ -272,6 +273,19 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
 	if len(filtered.Elementos) != 1 || filtered.Elementos[0].ID != ex2.ID {
 		t.Fatalf("filtro bibliográfico inesperado: %s", rec.Body.String())
+	}
+
+	// Filtro por etiqueta normalizada (sin acentos ni mayúsculas).
+	for _, query := range []string{"/api/ejercicios?etiqueta=usar+calculadora", "/api/ejercicios?etiquetas=USAR+CALCULADORA"} {
+		rec = get(query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("filtro etiqueta status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		filtered.Elementos = nil
+		_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
+		if len(filtered.Elementos) != 1 || filtered.Elementos[0].ID != ex2.ID {
+			t.Fatalf("filtro etiqueta inesperado: %s", rec.Body.String())
+		}
 	}
 
 	// Sin servicio ML: búsqueda léxica/fuzzy degradada, tolera "inducion".

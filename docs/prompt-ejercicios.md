@@ -28,7 +28,8 @@ Devuelve **solo** JSON válido `{"ejercicios":[...]}` (sin markdown ni texto ext
     "competencias": ["1–4 acciones en infinitivo"],
     "prerequisitos": ["1–4 conocimientos previos"],
     "palabras_clave": ["3–8 términos"],
-    "sinonimos": ["1–5 formas alternativas"]
+    "sinonimos": ["1–5 formas alternativas"],
+    "etiquetas": ["Usar calculadora"]
   },
   "metadatos": {
     "autores": "...", "titulo": "...", "edicion": "...", "editorial": "...",
@@ -42,10 +43,11 @@ Devuelve **solo** JSON válido `{"ejercicios":[...]}` (sin markdown ni texto ext
 - `figuras` es opcional (máx. 8): cada figura requiere `id` local único, `alt` obligatorio y exactamente una fuente (`figura_id` o `url`). Inserta `{{figura:fig-1}}` en `katex` y `typst` donde corresponda; sin marcador se muestra al final. No inventes URLs ni figuras.
 - `metadatos`: todos los campos son obligatorios para la API; `anio` es entero 1–3000; `url` y `url_licencia` son HTTP(S); `idioma_original` es BCP 47 del original. `ubicacion` usa singular (`§2.5, ejercicio 8`) o plural con rango/lista en conjuntos (`§2.2, ejercicios 46–49`; `Review Exercises, capítulo 2, ejercicios 208–211`).
 - `id_externo`: conserva el de origen si es ejercicio individual; si falta o es conjunto colapsado, usa slug estable con rango (`openstax-calculus-volume-1-2-2-ej-46-49`).
+- `pedagogico.etiquetas` es opcional: arreglo de etiquetas visibles en la UI. Cuando el original traiga `[T]` (tecnología), agrega `"etiquetas": ["Usar calculadora"]` y **no** escribas `[T]` en el enunciado.
 
 ## 1. Traducción y notación
 
-- Español natural de México, imperativo tú («Determina», «Halla», «Evalúa», «Simplifica», «Traza», «Explica», «Justifica», «Demuestra»). Conserva valores, signos, variables, condiciones, unidades y etiquetas `[T]`, `a.`, `i.`; no resuelvas ni agregues respuestas, pistas o pasos.
+- Español natural de México, imperativo tú («Determina», «Halla», «Evalúa», «Simplifica», «Traza», «Explica», «Justifica», «Demuestra»). Conserva valores, signos, variables, condiciones, unidades e incisos `a.`, `i.`; no resuelvas ni agregues respuestas, pistas o pasos. **No escribas `[T]` en el enunciado:** si el original lo trae, elimínalo del texto (incluidos `katex` y `typst`) y registra `"etiquetas": ["Usar calculadora"]` en `pedagogico`.
 - `katex` y `typst` dicen exactamente lo mismo y compilan sin errores. En KaTeX: `\(...\)` en línea y `\[...\]` desplegado. En Typst: `$...$` o `$ ... $`; escapa `$` monetario.
 - **Diferenciales:** en Typst usa siempre `dif` (`$integral_0^1 x^2 dif x$`, `$frac(dif y, dif x)$`); nunca `d x`. En KaTeX usa `\,dx`, `\frac{dy}{dx}`.
 - **Pureza de sintaxis:** no mezcles LaTeX dentro de `typst` ni Typst dentro de `katex`; no uses comandos exóticos. Funciones estándar: `\sinh,\cosh,\tanh,\coth,\operatorname{sech},\operatorname{csch}` en KaTeX y `sinh,cosh,tanh,coth,sech,csch` en Typst; nunca `senh`/`senoh`.
@@ -107,7 +109,7 @@ Ejemplo mínimo agrupado (verdadero/falso):
 ## 4. Resumen, pedagogico y procedencia
 
 - `resumen`: 1–2 frases en español, **120–350 caracteres**, específicas del ejercicio (varía redacción). Describe qué pide y conceptos/sinónimos de búsqueda; sin LaTeX, comandos, fórmulas, marcadores, respuestas ni pasos.
-- `pedagogico`: obligatorios los 9 campos. `dominio` amplio («Cálculo», «Álgebra»…); `tema`/`subtema` concretos; `nivel` y `tipo` exactamente de los enums; `competencias` 1–4 en infinitivo; `prerequisitos` 1–4; `palabras_clave` 3–8 (incluye variantes sin acentos); `sinonimos` 1–5. Sin etiquetas vacías («matemáticas», «ejercicio») ni datos inventados.
+- `pedagogico`: obligatorios los 9 campos. `dominio` amplio («Cálculo», «Álgebra»…); `tema`/`subtema` concretos; `nivel` y `tipo` exactamente de los enums; `competencias` 1–4 en infinitivo; `prerequisitos` 1–4; `palabras_clave` 3–8 (incluye variantes sin acentos); `sinonimos` 1–5. Opcionalmente `etiquetas` (arreglo de textos visibles en la UI; usa `["Usar calculadora"]` para ejercicios de origen `[T]`). Sin etiquetas vacías («matemáticas», «ejercicio») ni datos inventados.
 - `tipo`: `cálculo` para cálculos simbólicos/numéricos; `demostración` para probar/verificar; `problema verbal` para aplicaciones contextualizadas; `conceptual` para verdadero/falso, justificar, clasificar o razonar sobre gráficas/propiedades.
 - No inventes autores, URLs, años, licencias, editorial ni datos faltantes.
 
@@ -119,4 +121,4 @@ Ejemplo mínimo agrupado (verdadero/falso):
 4. Fórmulas solas en bloque desplegado; incisos y elementos numerados en líneas separadas; ninguna abreviatura o referencia partida.
 5. Instrucciones de conjunto integradas; referencias enlazables conservadas; sin referencias vagas ni contexto externo faltante.
 6. Agrupación revisada: si los números comparten objeto/contexto y son elementos de una misma tarea, hay **un solo** elemento con todos los números, contexto/figura/banco una vez, todos los elementos numerados y figuras correspondientes; si son objetos, demostraciones, problemas aplicativos o secuenciales independientes, siguen separados.
-7. `resumen` 120–350 caracteres sin LaTeX ni respuestas; `pedagogico` coherente y completo; metadatos e `id_externo` coherentes con `numeros_ejercicio` y `ubicacion`.
+7. `resumen` 120–350 caracteres sin LaTeX ni respuestas; `pedagogico` coherente y completo (con `etiquetas: ["Usar calculadora"]` si el original tenía `[T]`); sin `[T]` en `katex` ni `typst`; metadatos e `id_externo` coherentes con `numeros_ejercicio` y `ubicacion`.

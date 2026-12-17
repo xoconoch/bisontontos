@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS exercise_meta (
 	palabras_clave TEXT NOT NULL DEFAULT '',
 	sinonimos TEXT NOT NULL DEFAULT '',
 	prerequisitos TEXT NOT NULL DEFAULT '',
+	etiquetas TEXT NOT NULL DEFAULT '',
 	autores TEXT NOT NULL DEFAULT '',
 	titulo TEXT NOT NULL DEFAULT '',
 	editorial TEXT NOT NULL DEFAULT '',
@@ -520,6 +521,7 @@ func (s *Store) ensureExerciseColumns() error {
 		{"seccion", "TEXT NOT NULL DEFAULT ''"},
 		{"capitulo", "TEXT NOT NULL DEFAULT ''"},
 		{"tipo_ejercicio", "TEXT NOT NULL DEFAULT ''"},
+		{"etiquetas", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
 		return err
 	}

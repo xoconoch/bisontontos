@@ -9,7 +9,7 @@
 
   const emptyPedagogico = () => ({
     dominio: '', tema: '', subtema: '', nivel: 'introductorio', tipo: 'cálculo',
-    competencias: '', prerequisitos: '', palabras_clave: '', sinonimos: ''
+    competencias: '', prerequisitos: '', palabras_clave: '', sinonimos: '', etiquetas: ''
   });
   const emptyForm = () => ({
     id_externo: '', typst: '', katex: '', resumen: '',
@@ -96,6 +96,7 @@
       palabras_clave: splitList(p.palabras_clave),
       sinonimos: splitList(p.sinonimos)
     };
+    const etiquetas = splitList(p.etiquetas);
     const obligatorios = {
       typst: f.typst, katex: f.katex, resumen: f.resumen,
       numeros_ejercicio: i.numeros_ejercicio, seccion: i.seccion,
@@ -131,7 +132,8 @@
       })),
       pedagogico: {
         dominio: p.dominio.trim(), tema: p.tema.trim(), subtema: p.subtema.trim(),
-        nivel: p.nivel, tipo: p.tipo, ...listas
+        nivel: p.nivel, tipo: p.tipo, ...listas,
+        ...(etiquetas.length ? { etiquetas } : {})
       },
       metadatos: {
         autores: m.autores.trim(), titulo: m.titulo.trim(), edicion: m.edicion.trim(),
@@ -305,6 +307,7 @@
     <label class="admin-field">Prerrequisitos (coma)<input bind:value={form.pedagogico.prerequisitos} /></label>
     <label class="admin-field">Palabras clave (coma)<input bind:value={form.pedagogico.palabras_clave} /></label>
     <label class="admin-field">Sinónimos (coma)<input bind:value={form.pedagogico.sinonimos} /></label>
+    <label class="admin-field">Etiquetas (coma)<input bind:value={form.pedagogico.etiquetas} placeholder="Usar calculadora" /></label>
   </div>
 
   <h3>Metadatos</h3>

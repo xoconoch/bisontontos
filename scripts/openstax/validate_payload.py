@@ -133,6 +133,10 @@ def main() -> None:
         for key in ("dominio", "tema", "subtema"):
             if not str(ped.get(key, "")).strip():
                 errors.append(f"{eid}: pedagogico.{key} vacío")
+        if "etiquetas" in ped:
+            tags = ped.get("etiquetas")
+            if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
+                errors.append(f"{eid}: pedagogico.etiquetas inválido")
         for key, lo, hi in (
             ("competencias", 1, 4),
             ("prerequisitos", 1, 4),

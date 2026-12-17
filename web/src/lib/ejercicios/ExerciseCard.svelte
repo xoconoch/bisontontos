@@ -16,6 +16,11 @@
   let shortRef = $derived([source.titulo, source.ubicacion].filter(Boolean).join(' · '));
   let ped = $derived(exercise.pedagogico || {});
   let tags = $derived([ped.dominio, ped.nivel, ped.tipo].filter(Boolean));
+  let extraTags = $derived(
+    (Array.isArray(ped.etiquetas) ? ped.etiquetas : [])
+      .map((tag) => String(tag || '').trim())
+      .filter(Boolean)
+  );
   let related = $derived(exercise.relacionados || []);
   let figures = $derived(exercise.figuras || []);
 
@@ -44,9 +49,16 @@
   <header class="ex-top">
     <div class="ex-meta">
       <h2 class="ex-ref">{shortRef}</h2>
-      {#if tags.length}
+      {#if tags.length || extraTags.length}
         <div class="ex-tags">
           {#each tags as tag}<span class="ex-tag">{tag}</span>{/each}
+          {#each extraTags as tag}
+            {@const calculator = tag.toLocaleLowerCase('es') === 'usar calculadora'}
+            <span class="ex-tag" class:calculator-tag={calculator}>
+              {#if calculator}<Icon name="calculator" size={11} strokeWidth={2.2} />{/if}
+              {tag}
+            </span>
+          {/each}
         </div>
       {/if}
     </div>
@@ -160,6 +172,17 @@
     font-size: 0.66rem;
     font-weight: 600;
     color: #5a1038;
+  }
+
+  .ex-tag.calculator-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-color: rgba(146, 86, 10, 0.38);
+    background: #fff1c7;
+    color: #6b4300;
+    font-weight: 700;
   }
 
   .ex-actions {

@@ -49,6 +49,7 @@ func parseExerciseFilters(r *http.Request) store.ExerciseFilters {
 		Tipo:         parseListParam(q["tipo"]),
 		Competencia:  parseListParam(q["competencia"]),
 		PalabraClave: parseListParam(q["palabra_clave"]),
+		Etiqueta:     append(parseListParam(q["etiqueta"]), parseListParam(q["etiquetas"])...),
 		Autor:        parseListParam(q["autor"]),
 		Titulo:       parseListParam(q["titulo"]),
 		Editorial:    parseListParam(q["editorial"]),

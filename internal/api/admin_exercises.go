@@ -76,6 +76,17 @@ func validateManualExercise(in store.ExerciseInput) error {
 			}
 		}
 	}
+	if raw, ok := ped["etiquetas"]; ok {
+		arr, ok := raw.([]any)
+		if !ok {
+			return errors.New("pedagogico.etiquetas debe ser una lista")
+		}
+		for _, item := range arr {
+			if s, ok := item.(string); !ok || strings.TrimSpace(s) == "" {
+				return errors.New("pedagogico.etiquetas contiene elementos vacíos o inválidos")
+			}
+		}
+	}
 	return nil
 }
 

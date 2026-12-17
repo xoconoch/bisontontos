@@ -78,6 +78,10 @@
     <path d="m9 6 6 6-6 6" />
   {:else if name === 'chevron-down'}
     <path d="m6 9 6 6 6-6" />
+  {:else if name === 'calculator'}
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <rect x="8" y="6" width="8" height="3" rx="0.7" />
+    <path d="M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01" />
   {:else if name === 'wifi-off'}
     <path d="M3 3l18 18M8.5 14.5a5 5 0 0 1 7 0M5.5 11.5a9.5 9.5 0 0 1 3.2-2.2M14.8 9.7a9.6 9.6 0 0 1 3.7 1.8M2.5 8.5a14 14 0 0 1 4-2.6M10.8 5.1A14 14 0 0 1 21.5 8.5M12 18.5h.01" />
   {:else if name === 'lock'}
