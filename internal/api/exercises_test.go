@@ -422,3 +422,54 @@ func TestExerciseIdentificationFiltersAndReferences(t *testing.T) {
 		t.Fatalf("sin identificación status=%d body=%s", postRec.Code, postRec.Body.String())
 	}
 }
+
+func TestExerciseStatsCountCollapsedNumbers(t *testing.T) {
+	srv := newTestServer(t, func() {
+		t.Setenv("ML_URL", "")
+	})
+	handler := srv.Routes()
+	makeInput := func(nums []string) store.ExerciseInput {
+		return store.ExerciseInput{
+			Typst:   "Enunciado",
+			Katex:   `Enunciado \(x\).`,
+			Summary: "Ejercicio de cálculo sobre conteo de números.",
+			Identification: store.ExerciseIdentification{
+				NumerosEjercicio: nums, Seccion: "2.2", Capitulo: "2", TipoEjercicio: "regular",
+			},
+			Pedagogical: json.RawMessage(`{
+				"dominio":"Cálculo","tema":"Límites","subtema":"Conteo",
+				"nivel":"introductorio","tipo":"cálculo",
+				"competencias":["contar"],"palabras_clave":["límites"],
+				"sinonimos":["límite"]
+			}`),
+			Metadata: store.ExerciseMetadata{
+				Authors: "OpenStax", Title: "Calculus Volume 1", Year: 2020,
+				Locator: "§2.2", License: "CC BY 4.0",
+				LicenseURL:       "https://creativecommons.org/licenses/by/4.0/",
+				OriginalLanguage: "en", Attribution: "Traducción propia",
+			},
+		}
+	}
+	if _, err := srv.Store.CreateExercise(makeInput([]string{"45", "46", "47", "48", "49", "50"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Store.CreateExercise(makeInput([]string{"51"})); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/ejercicios/estadisticas", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Ejercicios int `json:"ejercicios"`
+		Tarjetas   int `json:"tarjetas"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Ejercicios != 7 || out.Tarjetas != 2 {
+		t.Fatalf("conteo inesperado: %+v (%s)", out, rec.Body.String())
+	}
+}

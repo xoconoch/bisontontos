@@ -181,6 +181,7 @@
   let pendingEmbedding = $state(false);
   let degraded = $state(false);
   let seed = $state(null);
+  let totalEjercicios = $state(null);
   let searchInput = $state(null);
   let highlightEl = $state(null);
   let helpEl = $state(null);
@@ -194,9 +195,20 @@
     }
   }
 
+  async function loadExerciseTotal() {
+    try {
+      const data = await api('/ejercicios/estadisticas');
+      const total = Number(data?.ejercicios);
+      if (Number.isFinite(total) && total >= 0) totalEjercicios = total;
+    } catch {
+      // Si falla la consulta, la leyenda simplemente no se muestra.
+    }
+  }
+
   onMount(() => {
     mounted = true;
     syncFromURL();
+    loadExerciseTotal();
     document.addEventListener('pointerdown', onDocumentPointerDown);
     return () => {
       clearTimeout(debounceTimer);
@@ -366,6 +378,9 @@
   let seedRef = $derived(seed
     ? [seed.metadatos?.titulo, seed.metadatos?.ubicacion].filter(Boolean).join(' · ')
     : activeSimilar);
+  let totalEjerciciosTexto = $derived(
+    totalEjercicios === null ? '' : Number(totalEjercicios).toLocaleString('es-MX')
+  );
   let hasFilters = $derived(FILTER_KEYS.some((key) => Boolean(selectedFilters[key])));
   run(() => {
     if (mounted) {
@@ -386,6 +401,10 @@
 <div class="ex-page">
   <h1 class="sr-only">Ejercicios</h1>
 
+  {#if totalEjercicios !== null}
+    <p class="search-legend">¡Busca entre {totalEjerciciosTexto} ejercicios!</p>
+  {/if}
+
   <form class="search-panel" class:has-filters={hasFilters} role="search" onsubmit={preventDefault(() => submitSearch(true))}>
     <label class="sr-only" for="exercise-search">Buscar ejercicios</label>
     <span class="search-icon" aria-hidden="true"><Icon name="search" size={18} strokeWidth={2.2} /></span>
@@ -405,7 +424,7 @@
         id="exercise-search"
         class="search-input"
         type="search"
-        placeholder="Busca o filtra: dominio: Cálculo nivel: avanzado"
+        placeholder="Integral por partes trigonométrica..."
         autocomplete="off"
         maxlength={MAX_INPUT}
         bind:this={searchInput}
@@ -533,6 +552,16 @@
     flex-direction: column;
     gap: 16px;
     min-width: 0;
+  }
+
+  .search-legend {
+    margin: 0 0 -8px;
+    color: #5a1038;
+    font-family: var(--font-display);
+    font-size: clamp(1.15rem, 2vw, 1.45rem);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
   }
 
   .search-panel {

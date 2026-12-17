@@ -58,7 +58,15 @@ Devuelve **solo** JSON válido `{"ejercicios":[...]}` (sin markdown ni texto ext
 - **Incisos:** cada `a.`, `b.`, `c.`… en su propia línea en ambos formatos; conserva orden, etiquetas y puntuación. No partas «inciso a.», «parte b.» ni «a. m.»/«p. m.». En conjuntos numerados conserva la numeración original (`46. …`) en líneas separadas, no la cambies a `a.`, `b.`.
 - Limpia artefactos de extracción y variantes ortográficas ambiguas; si el símbolo no es claro, reporta contexto faltante en vez de adivinar.
 
-## 2. Agrupación de ejercicios numerados (regla clave)
+## 2. Reglas de formato de leyes, fórmulas y sugerencias
+
+- **Ley o fórmula principal:** si el ejercicio pide demostrar, aplicar o usar una ley, identidad, ecuación o fórmula principal, preséntala en bloque desplegado (`\[...\]` / `$ ... $` con espacios) en su propio párrafo. No la mezcles en la misma línea con condiciones («para cualquier constante real…»), texto introductorio ni sugerencias.
+- **Condiciones y aclaraciones:** las condiciones de la premisa van en prosa fuera del bloque desplegado, antes o después de la fórmula (p. ej. «para cualquier constante real \(c\).»), no incrustadas dentro de la fórmula.
+- **Sugerencias:** escribe «Sugerencia:» como texto en español en su propio párrafo; nunca dentro de una fórmula, entre paréntesis pegada a la ecuación ni con la fórmula principal en la misma línea.
+- **Cadenas largas:** si una sugerencia incluye una cadena larga de igualdades o desigualdades, divídela en dos o más bloques desplegados que continúen la cadena (`=`, `≤`, etc.), cuidando que cada línea sea legible y no se desborde; no dejes una fórmula larga partida o amontonada en una sola línea.
+- **Concordancia:** adapta singular/plural de la instrucción al número de leyes, fórmulas u objetos («la ley indicada» / «las leyes indicadas»).
+
+## 3. Agrupación de ejercicios numerados (regla clave)
 
 **Colapsa en UNA tarjeta** varios números de la fuente cuando comparten un mismo enunciado, instrucción, contexto, gráfica, tabla, figura, función o datos dados, y cada número aporta solo una afirmación, inciso, límite, valor, definición, gráfica por emparejar o elemento de una misma tarea. Patrones confirmados:
 
@@ -98,7 +106,7 @@ Ejemplo mínimo agrupado (verdadero/falso):
 }
 ```
 
-## 3. Referencias e instrucciones de sección
+## 4. Referencias e instrucciones de sección
 
 - Conserva las referencias enlazables a otros ejercicios: «el ejercicio anterior», «la expresión anterior», «el resultado anterior», «la función anterior», «el inciso anterior», «el ejercicio 12», «el ejercicio 21(A)». No las sustituyas ni amplíes; no dejes referencias vagas no enlazables («como se vio arriba», «la figura anterior», «el mismo procedimiento»).
 - «Los ejercicios anteriores» (plural) no se enlaza automáticamente: si es imprescindible y el antecedente está en la entrada, intégralo explícitamente; si no, reporta contexto faltante.
@@ -106,7 +114,7 @@ Ejemplo mínimo agrupado (verdadero/falso):
 - Si una referencia no enlazable tiene su antecedente en la entrada, intégralo explícitamente; si no está, no lo inventes: reporta el ejercicio y el contexto faltante.
 - Concordancia singular/plural: adapta la instrucción al número real de objetos de la tarjeta (una sola gráfica → «la gráfica dada»; un solo valor → «Evalúa la expresión…»; varios incisos/objetos → plural). Evita calcos como «Evalúa los valores funcionales dados en \(\sin(-\frac{3\pi}{4})\)».
 
-## 4. Resumen, pedagogico y procedencia
+## 5. Resumen, pedagogico y procedencia
 
 - `resumen`: 1–2 frases en español, **120–350 caracteres**, específicas del ejercicio (varía redacción). Describe qué pide y conceptos/sinónimos de búsqueda; sin LaTeX, comandos, fórmulas, marcadores, respuestas ni pasos.
 - `pedagogico`: obligatorios los 9 campos. `dominio` amplio («Cálculo», «Álgebra»…); `tema`/`subtema` concretos; `nivel` y `tipo` exactamente de los enums; `competencias` 1–4 en infinitivo; `prerequisitos` 1–4; `palabras_clave` 3–8 (incluye variantes sin acentos); `sinonimos` 1–5. Opcionalmente `etiquetas` (arreglo de textos visibles en la UI; usa `["Usar calculadora"]` para ejercicios de origen `[T]`). Sin etiquetas vacías («matemáticas», «ejercicio») ni datos inventados.
@@ -118,7 +126,7 @@ Ejemplo mínimo agrupado (verdadero/falso):
 1. JSON parseable con todos los elementos, campos, enums y listas válidos; `identificacion.numeros_ejercicio` es arreglo no vacío de cadenas (sin `numero_ejercicio`).
 2. `katex` y `typst` equivalentes, compilables, con notación idiomática pura, `dif` en Typst, primos correctos y sin `senh`/`senoh`.
 3. Números en formato mexicano en texto, KaTeX y Typst; variables, ejes, constantes y funciones en modo matemático.
-4. Fórmulas solas en bloque desplegado; incisos y elementos numerados en líneas separadas; ninguna abreviatura o referencia partida.
+4. Fórmulas solas en bloque desplegado; leyes o fórmulas principales en su propio bloque y condiciones y sugerencias en prosa separada (nunca «Sugerencia» dentro de la fórmula); cadenas largas divididas en bloques legibles; incisos y elementos numerados en líneas separadas; ninguna abreviatura o referencia partida.
 5. Instrucciones de conjunto integradas; referencias enlazables conservadas; sin referencias vagas ni contexto externo faltante.
 6. Agrupación revisada: si los números comparten objeto/contexto y son elementos de una misma tarea, hay **un solo** elemento con todos los números, contexto/figura/banco una vez, todos los elementos numerados y figuras correspondientes; si son objetos, demostraciones, problemas aplicativos o secuenciales independientes, siguen separados.
 7. `resumen` 120–350 caracteres sin LaTeX ni respuestas; `pedagogico` coherente y completo (con `etiquetas: ["Usar calculadora"]` si el original tenía `[T]`); sin `[T]` en `katex` ni `typst`; metadatos e `id_externo` coherentes con `numeros_ejercicio` y `ubicacion`.

@@ -209,6 +209,7 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/reportes-aula", s.handleCreateAulaReport)
 
 		r.Get("/ejercicios", s.handleListExercises)
+		r.Get("/ejercicios/estadisticas", s.handleExerciseStats)
 		r.Get("/ejercicios/facetas", s.handleExerciseFacets)
 		r.Get("/ejercicios/{id}", s.handleGetExercise)
 		r.Get("/ejercicios/{id}/similares", s.handleSimilarExercises)

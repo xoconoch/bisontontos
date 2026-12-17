@@ -811,6 +811,15 @@ func (s *Store) SearchExercisesLexicalPage(opts ExerciseSearchOptions) ([]Exerci
 	return page, total, nil
 }
 
+// ExerciseCounts devuelve el total de números de ejercicio (contando cada
+// número dentro de tarjetas colapsadas) y el total de tarjetas.
+func (s *Store) ExerciseCounts() (ejercicios, tarjetas int, err error) {
+	err = s.DB.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM exercise_numbers),
+		(SELECT COUNT(*) FROM exercises)`).Scan(&ejercicios, &tarjetas)
+	return ejercicios, tarjetas, err
+}
+
 // ExerciseFacets calcula conteos disyuntivos por dominio, tema, nivel, tipo e
 // idioma aplicando los demás filtros activos.
 func (s *Store) ExerciseFacets(filters ExerciseFilters, texto string) (map[string]map[string]int, error) {

@@ -2,6 +2,19 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.1.1] - 2026-12-17
+
+### Interfaz de ejercicios
+- Nueva leyenda arriba de la barra de búsqueda con el total de ejercicios disponible (contando cada número dentro de tarjetas colapsadas): «¡Busca entre 1,511 ejercicios!» en los datos actuales.
+- El campo de búsqueda ahora sugiere «Integral por partes trigonométrica...».
+- Nuevo endpoint público `GET /api/ejercicios/estadisticas` con los totales de ejercicios y tarjetas.
+
+### Documentación
+- `docs/prompt-ejercicios.md` añade el apartado de reglas de formato para leyes, fórmulas principales y sugerencias.
+
+### Versión
+- Versión `1.1.1`.
+
 ## [1.1.0] - 2026-12-17
 
 ### Etiquetas de ejercicios y calculadora

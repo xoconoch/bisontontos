@@ -118,6 +118,23 @@ func (s *Server) handleListExercises(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleExerciseStats(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(s.clientIP(r), "ejercicios-consulta", 180, time.Minute) {
+		writeErr(w, http.StatusTooManyRequests, "demasiadas consultas, espera un momento")
+		return
+	}
+	ejercicios, tarjetas, err := s.Store.ExerciseCounts()
+	if err != nil {
+		log.Printf("conteo de ejercicios falló: %v", err)
+		writeErr(w, http.StatusInternalServerError, "no se pudo contar los ejercicios")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ejercicios": ejercicios,
+		"tarjetas":   tarjetas,
+	})
+}
+
 func (s *Server) handleExerciseFacets(w http.ResponseWriter, r *http.Request) {
 	texto := searchParam(r)
 	if len([]rune(texto)) > 500 {
