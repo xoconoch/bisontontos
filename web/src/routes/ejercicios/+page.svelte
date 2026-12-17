@@ -90,6 +90,41 @@
     return { texto: freeParts.join(' ').replace(/\s+/g, ' ').trim(), filters };
   }
 
+  function highlightSegments(raw) {
+    const text = String(raw || '');
+    if (!text) return [];
+    const matches = [];
+    FILTER_KEY_PATTERN.lastIndex = 0;
+    let match;
+    while ((match = FILTER_KEY_PATTERN.exec(text)) !== null) {
+      const keyStart = match.index + match[0].indexOf(match[1]);
+      matches.push({
+        keyStart,
+        keyEnd: match.index + match[0].length
+      });
+    }
+    if (!matches.length) return [{ text, kind: 'text' }];
+    const segments = [];
+    if (matches[0].keyStart > 0) {
+      segments.push({ text: text.slice(0, matches[0].keyStart), kind: 'text' });
+    }
+    for (let i = 0; i < matches.length; i++) {
+      const end = i + 1 < matches.length ? matches[i + 1].keyStart : text.length;
+      const keyEnd = matches[i].keyEnd;
+      segments.push({ text: text.slice(matches[i].keyStart, keyEnd), kind: 'key' });
+      if (end > keyEnd) {
+        const rawValue = text.slice(keyEnd, end);
+        const value = rawValue.trim().replace(/^["']|["']$/g, '');
+        segments.push({ text: rawValue, kind: value ? 'value' : 'empty' });
+      }
+    }
+    return segments;
+  }
+
+  function syncSearchScroll() {
+    if (highlightEl && searchInput) highlightEl.scrollLeft = searchInput.scrollLeft;
+  }
+
   function filtersToSyntax(texto, filters) {
     const parts = [];
     if (texto) parts.push(texto);
@@ -120,6 +155,8 @@
   let pendingEmbedding = false;
   let degraded = false;
   let seed = null;
+  let searchInput = null;
+  let highlightEl = null;
   let debounceTimer = null;
   let requestSeq = 0;
 
@@ -261,6 +298,7 @@
 
   function onInput(event) {
     searchText = event.currentTarget.value;
+    tick().then(syncSearchScroll);
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => submitSearch(false), 400);
   }
@@ -308,24 +346,63 @@
 <div class="ex-page">
   <h1 class="sr-only">Ejercicios</h1>
 
-  <form class="search-panel" role="search" on:submit|preventDefault={() => submitSearch(true)}>
+  <form class="search-panel" class:has-filters={hasFilters} role="search" on:submit|preventDefault={() => submitSearch(true)}>
     <label class="sr-only" for="exercise-search">Buscar ejercicios</label>
     <span class="search-icon" aria-hidden="true"><Icon name="search" size={18} strokeWidth={2.2} /></span>
-    <input
-      id="exercise-search"
-      class="search-input"
-      type="search"
-      placeholder="Busca o filtra: dominio: Cálculo nivel: avanzado"
-      autocomplete="off"
-      maxlength={MAX_INPUT}
-      bind:value={searchText}
-      on:input={onInput}
-    />
+    <div class="search-field">
+      <div class="search-highlight" aria-hidden="true" bind:this={highlightEl}>
+        {#each highlightSegments(searchText) as segment}
+          {#if segment.kind === 'key'}
+            <span class="hl-key">{segment.text}</span>
+          {:else if segment.kind === 'value'}
+            <span class="hl-value">{segment.text}</span>
+          {:else if segment.kind === 'empty'}
+            <span class="hl-empty">{segment.text}</span>
+          {:else}{segment.text}{/if}
+        {/each}
+      </div>
+      <input
+        id="exercise-search"
+        class="search-input"
+        type="search"
+        placeholder="Busca o filtra: dominio: Cálculo nivel: avanzado"
+        autocomplete="off"
+        maxlength={MAX_INPUT}
+        bind:this={searchInput}
+        bind:value={searchText}
+        on:input={onInput}
+        on:scroll={syncSearchScroll}
+      />
+    </div>
     {#if searchText}
       <button class="search-clear" type="button" aria-label="Limpiar búsqueda" on:click={clearSearch}>
         <Icon name="close" size={16} strokeWidth={2.4} />
       </button>
     {/if}
+    <details class="search-help">
+      <summary class="search-help-toggle" aria-label="Ver filtros de búsqueda disponibles">
+        <span aria-hidden="true">?</span>
+      </summary>
+      <div class="search-cheatsheet">
+        <p class="cheatsheet-title">Filtros de búsqueda</p>
+        <p>Combina texto libre con <code>clave: valor</code>. Para valores con espacios usa comillas: <code>tema: "Ecuaciones cuadráticas"</code>.</p>
+        <ul class="cheatsheet-list">
+          <li><code>dominio:</code> Cálculo</li>
+          <li><code>tema:</code> Integrales definidas</li>
+          <li><code>subtema:</code> Regla de la cadena</li>
+          <li><code>nivel:</code> avanzado</li>
+          <li><code>tipo:</code> problema verbal</li>
+          <li><code>competencia:</code> derivar</li>
+          <li><code>palabra_clave:</code> antiderivada</li>
+          <li><code>autor:</code> OpenStax</li>
+          <li><code>titulo:</code> College Algebra</li>
+          <li><code>editorial:</code> OpenStax</li>
+          <li><code>licencia:</code> CC BY 4.0</li>
+          <li><code>idioma:</code> en</li>
+          <li><code>anio:</code> 2021</li>
+        </ul>
+      </div>
+    </details>
   </form>
 
   {#if activeSimilar}
@@ -424,6 +501,13 @@
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.34);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+  }
+
+  .search-panel.has-filters {
+    border-color: #7a1046;
+    background: rgba(255, 225, 239, 0.5);
+    box-shadow: 0 0 0 2px rgba(122, 16, 70, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.65);
   }
 
   .search-icon {
@@ -434,28 +518,167 @@
     color: #5a1038;
   }
 
-  .search-input {
+  .search-panel.has-filters .search-icon {
+    color: #7a1046;
+  }
+
+  .search-field {
+    position: relative;
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 44px;
-    padding: 8px 6px;
-    border: 0;
-    background: transparent;
-    color: #2a1820;
+    height: 44px;
+  }
+
+  .search-highlight,
+  .search-panel input.search-input[type="search"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 44px;
+    min-height: 0;
+    margin: 0;
+    padding: 0 6px;
     font-family: var(--font-base);
     font-size: 0.95rem;
     font-weight: 500;
-    line-height: 1.3;
+    line-height: 44px;
+  }
+
+  .search-highlight {
+    overflow: hidden;
+    white-space: pre;
+    pointer-events: none;
+    color: #2a1820;
+  }
+
+  .hl-key {
+    color: #7a1046;
+    font-weight: 700;
+  }
+
+  .hl-value {
+    background: rgba(122, 16, 70, 0.11);
+    color: #23171c;
+    border-radius: 3px;
+  }
+
+  .hl-empty {
+    color: #b07a90;
+  }
+
+  .search-panel input.search-input[type="search"] {
+    z-index: 1;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: transparent;
+    caret-color: #2a1820;
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-text-fill-color: transparent;
     outline: none;
   }
 
-  .search-input::placeholder {
-    color: #7a5f69;
-    font-weight: 400;
+  .search-panel input.search-input[type="search"]:focus {
+    outline: none;
   }
 
-  .search-input::-webkit-search-cancel-button {
+  .search-panel input.search-input[type="search"]::placeholder {
+    color: #7a5f69;
+    font-weight: 400;
+    -webkit-text-fill-color: #7a5f69;
+  }
+
+  .search-panel input.search-input[type="search"]::selection {
+    background: rgba(122, 16, 70, 0.22);
+  }
+
+  .search-panel input.search-input[type="search"]::-webkit-search-cancel-button {
     display: none;
+  }
+
+  .search-help {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  .search-help-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(35, 23, 28, 0.25);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.55);
+    color: #5a1038;
+    font-family: var(--font-base);
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .search-help-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .search-help-toggle:hover {
+    background: #fff;
+  }
+
+  .search-help[open] .search-help-toggle {
+    border-color: #7a1046;
+    background: #ffe1ef;
+    color: #4b0e2f;
+  }
+
+  .search-cheatsheet {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 30;
+    width: min(340px, calc(100vw - 32px));
+    padding: 14px;
+    border: 1.5px solid rgba(35, 23, 28, 0.32);
+    border-radius: 12px;
+    background: #fffaf6;
+    box-shadow: 4px 4px 0 rgba(35, 23, 28, 0.16);
+    color: #3b242c;
+    font-size: 0.78rem;
+    line-height: 1.45;
+  }
+
+  .cheatsheet-title {
+    margin: 0 0 6px;
+    color: #5a1038;
+    font-family: var(--font-display);
+    font-size: 0.64rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .search-cheatsheet p {
+    margin: 0 0 9px;
+  }
+
+  .cheatsheet-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .search-cheatsheet code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(122, 16, 70, 0.09);
+    color: #5a1038;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.7rem;
   }
 
   .search-clear {
@@ -650,8 +873,13 @@
       padding: 8px 10px;
     }
 
-    .search-input {
+    .search-highlight,
+    .search-panel input.search-input[type="search"] {
       font-size: 1rem;
+    }
+
+    .cheatsheet-list {
+      grid-template-columns: 1fr;
     }
   }
 
