@@ -251,6 +251,7 @@ type exerciseReferenceES struct {
 	Texto                  string `json:"texto"`
 	Inicio                 int    `json:"inicio"`
 	Fin                    int    `json:"fin"`
+	Origen                 string `json:"origen"`
 	DestinoID              string `json:"destino_id,omitempty"`
 	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
 	DestinoTitulo          string `json:"destino_titulo,omitempty"`
@@ -258,6 +259,44 @@ type exerciseReferenceES struct {
 	DestinoSeccion         string `json:"destino_seccion,omitempty"`
 	DestinoCapitulo        string `json:"destino_capitulo,omitempty"`
 	DestinoTipoEjercicio   string `json:"destino_tipo_ejercicio,omitempty"`
+}
+
+type exerciseRelatedES struct {
+	ID              string `json:"id"`
+	IDExterno       string `json:"id_externo,omitempty"`
+	Titulo          string `json:"titulo"`
+	NumeroEjercicio string `json:"numero_ejercicio"`
+	Seccion         string `json:"seccion"`
+	Capitulo        string `json:"capitulo"`
+	TipoEjercicio   string `json:"tipo_ejercicio"`
+}
+
+type exerciseFigureES struct {
+	ID       string `json:"id"`
+	FiguraID string `json:"figura_id,omitempty"`
+	URL      string `json:"url"`
+	Alt      string `json:"alt"`
+	Leyenda  string `json:"leyenda,omitempty"`
+}
+
+func figuresToES(figs []store.ExerciseFigure) []exerciseFigureES {
+	out := make([]exerciseFigureES, 0, len(figs))
+	for _, f := range figs {
+		out = append(out, exerciseFigureES{
+			ID: f.ID, FiguraID: f.FigureID, URL: f.URL, Alt: f.Alt, Leyenda: f.Caption,
+		})
+	}
+	return out
+}
+
+func figuresFromES(figs []exerciseFigureES) []store.ExerciseFigure {
+	out := make([]store.ExerciseFigure, 0, len(figs))
+	for _, f := range figs {
+		out = append(out, store.ExerciseFigure{
+			ID: f.ID, FigureID: f.FiguraID, URL: f.URL, Alt: f.Alt, Caption: f.Leyenda,
+		})
+	}
+	return out
 }
 
 type exerciseES struct {
@@ -270,6 +309,8 @@ type exerciseES struct {
 	Identificacion exerciseIdentificationES `json:"identificacion"`
 	Metadatos      exerciseMetadataES       `json:"metadatos"`
 	Referencias    []exerciseReferenceES    `json:"referencias"`
+	Relacionados   []exerciseRelatedES      `json:"relacionados"`
+	Figuras        []exerciseFigureES       `json:"figuras"`
 	Embebido       bool                     `json:"embebido"`
 	CreadoEn       string                   `json:"creado_en"`
 	ActualizadoEn  string                   `json:"actualizado_en"`
@@ -289,11 +330,19 @@ func exerciseToES(ex store.Exercise) exerciseES {
 	refs := make([]exerciseReferenceES, 0, len(ex.References))
 	for _, r := range ex.References {
 		refs = append(refs, exerciseReferenceES{
-			Texto: r.Texto, Inicio: r.Inicio, Fin: r.Fin,
+			Texto: r.Texto, Inicio: r.Inicio, Fin: r.Fin, Origen: r.Origen,
 			DestinoID: r.DestinoID, DestinoIDExterno: r.DestinoIDExterno,
 			DestinoTitulo: r.DestinoTitulo, DestinoNumeroEjercicio: r.DestinoNumeroEjercicio,
 			DestinoSeccion: r.DestinoSeccion, DestinoCapitulo: r.DestinoCapitulo,
 			DestinoTipoEjercicio: r.DestinoTipoEjercicio,
+		})
+	}
+	related := make([]exerciseRelatedES, 0, len(ex.Related))
+	for _, r := range ex.Related {
+		related = append(related, exerciseRelatedES{
+			ID: r.ID, IDExterno: r.ExternalID, Titulo: r.Title,
+			NumeroEjercicio: r.NumeroEjercicio, Seccion: r.Seccion,
+			Capitulo: r.Capitulo, TipoEjercicio: r.TipoEjercicio,
 		})
 	}
 	return exerciseES{
@@ -301,6 +350,7 @@ func exerciseToES(ex store.Exercise) exerciseES {
 		Resumen: ex.Summary, Pedagogico: ped,
 		Identificacion: identificationToES(ex.Identification),
 		Metadatos:      metadataToES(ex.Metadata), Referencias: refs,
+		Relacionados: related, Figuras: figuresToES(ex.Figures),
 		Embebido: ex.Embedded, CreadoEn: ex.CreatedAt, ActualizadoEn: ex.UpdatedAt,
 	}
 }
@@ -341,6 +391,7 @@ type exerciseInputES struct {
 	Resumen        string                   `json:"resumen"`
 	Pedagogico     json.RawMessage          `json:"pedagogico"`
 	Identificacion exerciseIdentificationES `json:"identificacion"`
+	Figuras        []exerciseFigureES       `json:"figuras"`
 	Metadatos      exerciseMetadataInputES  `json:"metadatos"`
 }
 
@@ -349,6 +400,7 @@ func exerciseInputFromES(in exerciseInputES) store.ExerciseInput {
 		ExternalID: in.IDExterno, Typst: in.Typst, Katex: in.Katex, Summary: in.Resumen,
 		Pedagogical:    in.Pedagogico,
 		Identification: identificationFromES(in.Identificacion),
+		Figures:        figuresFromES(in.Figuras),
 		Metadata: metadataFromES(exerciseMetadataES{
 			Autores: in.Metadatos.Autores, Titulo: in.Metadatos.Titulo,
 			Edicion: in.Metadatos.Edicion, Editorial: in.Metadatos.Editorial,

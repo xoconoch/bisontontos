@@ -28,6 +28,15 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
   },
   "typst": "enunciado completo en Typst",
   "katex": "enunciado completo en KaTeX/LaTeX",
+  "figuras": [
+    {
+      "id": "fig-1",
+      "figura_id": "id de una figura ya subida (opcional)",
+      "url": "https://url-publica-de-la-figura (o usar figura_id)",
+      "alt": "Descripción alternativa obligatoria",
+      "leyenda": "Pie de figura opcional"
+    }
+  ],
   "resumen": "resumen natural en español para búsqueda",
   "pedagogico": {
     "dominio": "Álgebra",
@@ -97,6 +106,8 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
   La instrucción común se integra en cada `typst` y `katex`; la referencia «21(A)», «21(B)», «21(C)» se conserva para la procedencia (`metadatos.ubicacion` y, si aplica, `id_externo`), no como una instrucción que dependa de la sección.
 - Si el enunciado de origen contiene una referencia no enlazable a una expresión, figura, tabla o resultado previo **y ese antecedente sí está incluido en el material de entrada**, intégralo explícitamente en el enunciado (tanto en `typst` como en `katex`) para hacerlo autocontenido, sin resolver el ejercicio ni agregar información que no esté en la fuente. Si el antecedente **no** está en el material de entrada, no lo reconstruyas por suposición ni inventes una expresión: detente y reporta el ejercicio afectado y el contexto faltante.
 - Limpia artefactos de extracción como expresiones o frases duplicadas (por ejemplo `senoh(2x).senoh(2x)`) y normaliza variantes ortográficas de funciones a su nombre estándar (por ejemplo «senoh» o «senh» → `sinh`) sin cambiar el significado matemático. Si la intención no es clara o el símbolo es ambiguo, repórtalo como contexto faltante en lugar de adivinar.
+
+- **Figuras opcionales:** si el ejercicio incluye figuras y la fuente proporciona una URL pública o una figura ya subida, decláralas en `figuras` (máximo 8) con `id` local único, `alt` obligatorio, `leyenda` opcional y exactamente una fuente (`figura_id` o `url`). No inventes URLs ni figuras. Si quieres que una figura aparezca dentro del enunciado, inserta el marcador `{{figura:fig-1}}` en `typst` y `katex`; si no hay marcador, la figura se mostrará después del enunciado. Los campos `typst` y `katex` siguen siendo el enunciado copiable.
 
 ### 1.2 Identificación estructurada (obligatoria)
 

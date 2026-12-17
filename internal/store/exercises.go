@@ -46,6 +46,8 @@ type Exercise struct {
 	Identification ExerciseIdentification `json:"identification"`
 	Metadata       ExerciseMetadata       `json:"metadata"`
 	References     []ExerciseReference    `json:"references,omitempty"`
+	Related        []RelatedExercise      `json:"related,omitempty"`
+	Figures        []ExerciseFigure       `json:"figures,omitempty"`
 	ContentHash    string                 `json:"-"`
 	EmbeddedHash   string                 `json:"-"`
 	Embedded       bool                   `json:"embedded"`
@@ -60,7 +62,26 @@ type ExerciseInput struct {
 	Summary        string                 `json:"summary"`
 	Pedagogical    json.RawMessage        `json:"pedagogical"`
 	Identification ExerciseIdentification `json:"identification"`
+	Figures        []ExerciseFigure       `json:"figures"`
 	Metadata       ExerciseMetadata       `json:"metadata"`
+}
+
+type ExerciseFigure struct {
+	ID       string `json:"id"`
+	FigureID string `json:"figura_id,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Alt      string `json:"alt"`
+	Caption  string `json:"leyenda,omitempty"`
+}
+
+type RelatedExercise struct {
+	ID              string `json:"id"`
+	ExternalID      string `json:"id_externo,omitempty"`
+	Title           string `json:"titulo"`
+	NumeroEjercicio string `json:"numero_ejercicio"`
+	Seccion         string `json:"seccion"`
+	Capitulo        string `json:"capitulo"`
+	TipoEjercicio   string `json:"tipo_ejercicio"`
 }
 
 type PendingEmbedding struct {
@@ -136,6 +157,7 @@ CREATE TABLE IF NOT EXISTS exercises (
 	seccion TEXT NOT NULL DEFAULT '',
 	capitulo TEXT NOT NULL DEFAULT '',
 	tipo_ejercicio TEXT NOT NULL DEFAULT '',
+	figures_json TEXT NOT NULL DEFAULT '[]',
 	content_hash TEXT NOT NULL,
 	embedded_hash TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL,
@@ -186,6 +208,16 @@ CREATE TABLE IF NOT EXISTS exercise_meta (
 	seccion TEXT NOT NULL DEFAULT '',
 	capitulo TEXT NOT NULL DEFAULT '',
 	tipo_ejercicio TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS figures (
+	id TEXT PRIMARY KEY,
+	file_name TEXT NOT NULL,
+	mime TEXT NOT NULL,
+	width INTEGER NOT NULL,
+	height INTEGER NOT NULL,
+	bytes INTEGER NOT NULL,
+	original_name TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS exercise_references (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -472,6 +504,7 @@ func (s *Store) ensureExerciseColumns() error {
 		{"seccion", "TEXT NOT NULL DEFAULT ''"},
 		{"capitulo", "TEXT NOT NULL DEFAULT ''"},
 		{"tipo_ejercicio", "TEXT NOT NULL DEFAULT ''"},
+		{"figures_json", "TEXT NOT NULL DEFAULT '[]'"},
 	}); err != nil {
 		return err
 	}
@@ -562,6 +595,9 @@ func validateExerciseInput(in ExerciseInput) error {
 	if len(in.ExternalID) > 256 {
 		return errors.New("id_externo demasiado largo")
 	}
+	if err := validateExerciseFiguresBasic(in.Figures); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -583,6 +619,11 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 	if err := validateExerciseInput(in); err != nil {
 		return nil, err
 	}
+	figs, figuresJSON, err := s.normalizeExerciseFigures(in.Figures)
+	if err != nil {
+		return nil, err
+	}
+	in.Figures = figs
 	id, err := newExerciseID()
 	if err != nil {
 		return nil, err
@@ -608,12 +649,12 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 	res, err := tx.Exec(`INSERT INTO exercises (
 		id, external_id, typst, katex, summary, pedagogical_json, authors, title, edition, publisher, year, locator, url,
 		license, license_url, original_language, attribution,
-		numero_ejercicio, seccion, capitulo, tipo_ejercicio,
+		numero_ejercicio, seccion, capitulo, tipo_ejercicio, figures_json,
 		content_hash, embedded_hash, created_at, updated_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?)`,
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?)`,
 		id, external, in.Typst, in.Katex, summary, pedJSON, m.Authors, m.Title, m.Edition, m.Publisher, m.Year, m.Locator, m.URL,
 		m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution,
-		ident.NumeroEjercicio, ident.Seccion, ident.Capitulo, ident.TipoEjercicio,
+		ident.NumeroEjercicio, ident.Seccion, ident.Capitulo, ident.TipoEjercicio, figuresJSON,
 		hash, now, now)
 	if err != nil {
 		if IsUniqueErr(err) {
@@ -665,16 +706,16 @@ func (s *Store) UpsertByExternalID(in ExerciseInput) (*Exercise, bool, error) {
 func (s *Store) GetExercise(id string) (*Exercise, error) {
 	row := s.DB.QueryRow(`SELECT id, COALESCE(external_id,''), typst, katex, summary, pedagogical_json,
 		authors, title, edition, publisher, year, locator, url, license, license_url, original_language, attribution,
-		numero_ejercicio, seccion, capitulo, tipo_ejercicio,
+		numero_ejercicio, seccion, capitulo, tipo_ejercicio, figures_json,
 		content_hash, embedded_hash, created_at, updated_at FROM exercises WHERE id=?`, id)
 	var ex Exercise
 	var m ExerciseMetadata
-	var pedJSON string
+	var pedJSON, figuresJSON string
 	err := row.Scan(&ex.ID, &ex.ExternalID, &ex.Typst, &ex.Katex, &ex.Summary, &pedJSON,
 		&m.Authors, &m.Title, &m.Edition, &m.Publisher,
 		&m.Year, &m.Locator, &m.URL, &m.License, &m.LicenseURL, &m.OriginalLanguage, &m.Attribution,
 		&ex.Identification.NumeroEjercicio, &ex.Identification.Seccion,
-		&ex.Identification.Capitulo, &ex.Identification.TipoEjercicio,
+		&ex.Identification.Capitulo, &ex.Identification.TipoEjercicio, &figuresJSON,
 		&ex.ContentHash, &ex.EmbeddedHash, &ex.CreatedAt, &ex.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrExerciseNotFound
@@ -687,11 +728,13 @@ func (s *Store) GetExercise(id string) (*Exercise, error) {
 		pedJSON = "{}"
 	}
 	ex.Pedagogical = json.RawMessage(pedJSON)
-	refs, err := s.loadExerciseReferences(id)
+	ex.Figures = parseExerciseFigures(figuresJSON)
+	refs, related, err := s.loadExerciseReferences(id)
 	if err != nil {
 		return nil, err
 	}
 	ex.References = refs
+	ex.Related = related
 	ex.Embedded = ex.EmbeddedHash != "" && ex.EmbeddedHash == ex.ContentHash
 	return &ex, nil
 }
@@ -707,6 +750,11 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	if err := validateExerciseInput(in); err != nil {
 		return nil, err
 	}
+	figs, figuresJSON, err := s.normalizeExerciseFigures(in.Figures)
+	if err != nil {
+		return nil, err
+	}
+	in.Figures = figs
 	current, err := s.GetExercise(id)
 	if err != nil {
 		return nil, err
@@ -750,11 +798,11 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	res, err := tx.Exec(`UPDATE exercises SET external_id=?, typst=?, katex=?, summary=?, pedagogical_json=?,
 		authors=?, title=?, edition=?, publisher=?,
 		year=?, locator=?, url=?, license=?, license_url=?, original_language=?, attribution=?,
-		numero_ejercicio=?, seccion=?, capitulo=?, tipo_ejercicio=?,
+		numero_ejercicio=?, seccion=?, capitulo=?, tipo_ejercicio=?, figures_json=?,
 		content_hash=?, updated_at=? WHERE id=?`,
 		external, in.Typst, in.Katex, summary, pedJSON, m.Authors, m.Title, m.Edition, m.Publisher,
 		m.Year, m.Locator, m.URL, m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution,
-		ident.NumeroEjercicio, ident.Seccion, ident.Capitulo, ident.TipoEjercicio,
+		ident.NumeroEjercicio, ident.Seccion, ident.Capitulo, ident.TipoEjercicio, figuresJSON,
 		hash, now, id)
 	if err != nil {
 		if IsUniqueErr(err) {
@@ -789,6 +837,9 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 		keys[oldKey] = true
 	}
 	if err := s.resolveReferenceKeysTx(tx, keys); err != nil {
+		return nil, err
+	}
+	if err := s.reanchorManualReferencesTx(tx, id, in.Katex); err != nil {
 		return nil, err
 	}
 	if hash != current.ContentHash {

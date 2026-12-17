@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/web/build ./web/build
-RUN CGO_ENABLED=0 go build -buildvcs=false -ldflags="-s -w" -o /out/bisontontos . \
+RUN CGO_ENABLED=0 go build -tags nodynamic -buildvcs=false -ldflags="-s -w" -o /out/bisontontos . \
     && mkdir -p /out/data /out/tmp \
     && chown 10001:10001 /out/data \
     && chmod 1777 /out/tmp

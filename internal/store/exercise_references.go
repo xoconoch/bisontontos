@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,6 +21,23 @@ type ExerciseReference struct {
 	Texto                  string `json:"texto"`
 	Inicio                 int    `json:"inicio"`
 	Fin                    int    `json:"fin"`
+	Origen                 string `json:"origen"`
+	DestinoID              string `json:"destino_id,omitempty"`
+	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
+	DestinoTitulo          string `json:"destino_titulo,omitempty"`
+	DestinoNumeroEjercicio string `json:"destino_numero_ejercicio,omitempty"`
+	DestinoSeccion         string `json:"destino_seccion,omitempty"`
+	DestinoCapitulo        string `json:"destino_capitulo,omitempty"`
+	DestinoTipoEjercicio   string `json:"destino_tipo_ejercicio,omitempty"`
+}
+
+type ExerciseRelation struct {
+	ID                     int64  `json:"id"`
+	Origen                 string `json:"origen"`
+	Texto                  string `json:"texto"`
+	Inicio                 int    `json:"inicio"`
+	Fin                    int    `json:"fin"`
+	Resuelta               bool   `json:"resuelta"`
 	DestinoID              string `json:"destino_id,omitempty"`
 	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
 	DestinoTitulo          string `json:"destino_titulo,omitempty"`
@@ -125,7 +143,7 @@ func parseExerciseReferences(katex, title string, ident ExerciseIdentification) 
 }
 
 func replaceExerciseReferencesTx(tx *sql.Tx, exerciseID, katex, title string, ident ExerciseIdentification) (map[referenceKey]bool, error) {
-	if _, err := tx.Exec(`DELETE FROM exercise_references WHERE source_id=?`, exerciseID); err != nil {
+	if _, err := tx.Exec(`DELETE FROM exercise_references WHERE source_id=? AND kind != 'manual'`, exerciseID); err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -203,8 +221,23 @@ func clearMismatchedTargetReferencesTx(tx *sql.Tx, targetID string, key referenc
 	return err
 }
 
-func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, error) {
-	rows, err := s.DB.Query(`SELECT r.raw_text, r.start_pos, r.end_pos,
+type rawReferenceRow struct {
+	ID                     int64
+	Kind                   string
+	Texto                  string
+	Inicio                 int
+	Fin                    int
+	DestinoID              string
+	DestinoIDExterno       string
+	DestinoTitulo          string
+	DestinoNumeroEjercicio string
+	DestinoSeccion         string
+	DestinoCapitulo        string
+	DestinoTipoEjercicio   string
+}
+
+func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []RelatedExercise, error) {
+	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos,
 		e.id, COALESCE(e.external_id,''), e.title,
 		e.numero_ejercicio, e.seccion, e.capitulo, e.tipo_ejercicio
 		FROM exercise_references r
@@ -212,20 +245,259 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, error) {
 		WHERE r.source_id=? AND r.target_id IS NOT NULL
 		ORDER BY r.start_pos ASC, r.id ASC`, id)
 	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var all []rawReferenceRow
+	for rows.Next() {
+		var r rawReferenceRow
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Texto, &r.Inicio, &r.Fin,
+			&r.DestinoID, &r.DestinoIDExterno, &r.DestinoTitulo,
+			&r.DestinoNumeroEjercicio, &r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
+			return nil, nil, err
+		}
+		all = append(all, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	rows.Close()
+
+	type span struct{ start, end int }
+	var manualInline []span
+	for _, r := range all {
+		if r.Kind == "manual" && r.Fin > r.Inicio && r.Texto != "" {
+			manualInline = append(manualInline, span{r.Inicio, r.Fin})
+		}
+	}
+	overlapsManual := func(r rawReferenceRow) bool {
+		if r.Kind == "manual" {
+			return false
+		}
+		for _, m := range manualInline {
+			if r.Inicio < m.end && m.start < r.Fin {
+				return true
+			}
+		}
+		return false
+	}
+	refs := []ExerciseReference{}
+	related := []RelatedExercise{}
+	inlineTargets := map[string]bool{}
+	relatedSeen := map[string]bool{}
+	for _, r := range all {
+		inline := r.Texto != "" && r.Fin > r.Inicio
+		if r.Kind == "manual" && inline {
+			// La manual reemplaza cualquier automática solapada.
+		} else if !inline || overlapsManual(r) {
+			if r.Kind == "manual" && r.DestinoID != "" && !relatedSeen[r.DestinoID] {
+				relatedSeen[r.DestinoID] = true
+				related = append(related, RelatedExercise{
+					ID: r.DestinoID, ExternalID: r.DestinoIDExterno, Title: r.DestinoTitulo,
+					NumeroEjercicio: r.DestinoNumeroEjercicio, Seccion: r.DestinoSeccion,
+					Capitulo: r.DestinoCapitulo, TipoEjercicio: r.DestinoTipoEjercicio,
+				})
+			}
+			continue
+		}
+		origen := "automatica"
+		if r.Kind == "manual" {
+			origen = "manual"
+		}
+		refs = append(refs, ExerciseReference{
+			Texto: r.Texto, Inicio: r.Inicio, Fin: r.Fin, Origen: origen,
+			DestinoID: r.DestinoID, DestinoIDExterno: r.DestinoIDExterno, DestinoTitulo: r.DestinoTitulo,
+			DestinoNumeroEjercicio: r.DestinoNumeroEjercicio, DestinoSeccion: r.DestinoSeccion,
+			DestinoCapitulo: r.DestinoCapitulo, DestinoTipoEjercicio: r.DestinoTipoEjercicio,
+		})
+		inlineTargets[r.DestinoID] = true
+	}
+	filteredRelated := related[:0]
+	for _, rel := range related {
+		if inlineTargets[rel.ID] {
+			continue
+		}
+		filteredRelated = append(filteredRelated, rel)
+	}
+	if filteredRelated == nil {
+		filteredRelated = []RelatedExercise{}
+	}
+	return refs, filteredRelated, nil
+}
+
+type runeSpan struct {
+	Start int
+	End   int
+}
+
+func findTextOccurrencesInPlain(katex, needle string) []runeSpan {
+	if needle == "" {
+		return nil
+	}
+	var out []runeSpan
+	for _, seg := range plainTextByteSegments(katex) {
+		segment := katex[seg[0]:seg[1]]
+		searchFrom := 0
+		for searchFrom <= len(segment) {
+			idx := strings.Index(segment[searchFrom:], needle)
+			if idx < 0 {
+				break
+			}
+			startByte := seg[0] + searchFrom + idx
+			startRune := utf8.RuneCountInString(katex[:startByte])
+			out = append(out, runeSpan{Start: startRune, End: startRune + utf8.RuneCountInString(needle)})
+			searchFrom += idx + len(needle)
+			if searchFrom > len(segment) {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func chooseOccurrence(spans []runeSpan, occurrence int, oldStart int) (runeSpan, bool) {
+	if len(spans) == 0 {
+		return runeSpan{}, false
+	}
+	if occurrence > 0 {
+		if occurrence > len(spans) {
+			return runeSpan{}, false
+		}
+		return spans[occurrence-1], true
+	}
+	best := spans[0]
+	bestDist := absInt(best.Start - oldStart)
+	for _, s := range spans[1:] {
+		if d := absInt(s.Start - oldStart); d < bestDist {
+			best = s
+			bestDist = d
+		}
+	}
+	return best, true
+}
+
+func (s *Store) reanchorManualReferencesTx(tx *sql.Tx, sourceID, katex string) error {
+	rows, err := tx.Query(`SELECT id, raw_text, start_pos FROM exercise_references
+		WHERE source_id=? AND kind='manual' AND raw_text != ''`, sourceID)
+	if err != nil {
+		return err
+	}
+	type manualRow struct {
+		id       int64
+		texto    string
+		oldStart int
+	}
+	var manual []manualRow
+	for rows.Next() {
+		var r manualRow
+		if err := rows.Scan(&r.id, &r.texto, &r.oldStart); err != nil {
+			rows.Close()
+			return err
+		}
+		manual = append(manual, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, r := range manual {
+		spans := findTextOccurrencesInPlain(katex, r.texto)
+		if span, ok := chooseOccurrence(spans, 0, r.oldStart); ok {
+			if _, err := tx.Exec(`UPDATE exercise_references SET start_pos=?, end_pos=? WHERE id=?`,
+				span.Start, span.End, r.id); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(`UPDATE exercise_references SET start_pos=0, end_pos=0 WHERE id=?`, r.id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation, error) {
+	if _, err := s.GetExercise(sourceID); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos, r.target_id,
+		COALESCE(e.external_id,''), COALESCE(e.title,''),
+		COALESCE(e.numero_ejercicio,''), COALESCE(e.seccion,''), COALESCE(e.capitulo,''), COALESCE(e.tipo_ejercicio,'')
+		FROM exercise_references r
+		LEFT JOIN exercises e ON e.id = r.target_id
+		WHERE r.source_id=?
+		ORDER BY CASE WHEN r.kind='manual' THEN 0 ELSE 1 END, r.start_pos ASC, r.id ASC`, sourceID)
+	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []ExerciseReference{}
+	out := []ExerciseRelation{}
 	for rows.Next() {
-		var r ExerciseReference
-		if err := rows.Scan(&r.Texto, &r.Inicio, &r.Fin,
-			&r.DestinoID, &r.DestinoIDExterno, &r.DestinoTitulo,
+		var r ExerciseRelation
+		var targetID sql.NullString
+		if err := rows.Scan(&r.ID, &r.Origen, &r.Texto, &r.Inicio, &r.Fin, &targetID,
+			&r.DestinoIDExterno, &r.DestinoTitulo,
 			&r.DestinoNumeroEjercicio, &r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
 			return nil, err
+		}
+		if r.Origen != "manual" {
+			r.Origen = "automatica"
+		}
+		if targetID.Valid {
+			r.Resuelta = true
+			r.DestinoID = targetID.String
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) AddManualExerciseRelation(sourceID, targetID, texto string, occurrence int) (int64, error) {
+	source, err := s.GetExercise(sourceID)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := s.GetExercise(targetID); err != nil {
+		return 0, err
+	}
+	if sourceID == targetID {
+		return 0, errors.New("un ejercicio no puede relacionarse consigo mismo")
+	}
+	texto = strings.TrimSpace(texto)
+	start, end := 0, 0
+	if texto != "" {
+		if occurrence <= 0 {
+			occurrence = 1
+		}
+		spans := findTextOccurrencesInPlain(source.Katex, texto)
+		if occurrence > len(spans) {
+			return 0, errors.New("el texto indicado no aparece en el enunciado")
+		}
+		start, end = spans[occurrence-1].Start, spans[occurrence-1].End
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := s.DB.Exec(`INSERT INTO exercise_references (
+		source_id, target_id, raw_text, start_pos, end_pos, kind,
+		expected_titulo, expected_seccion, expected_numero, created_at
+	) VALUES (?,?,?,?,?,'manual','','','',?)`,
+		sourceID, targetID, texto, start, end, now)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) DeleteManualExerciseRelation(sourceID string, relationID int64) error {
+	res, err := s.DB.Exec(`DELETE FROM exercise_references WHERE id=? AND source_id=? AND kind='manual'`, relationID, sourceID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return errors.New("relación manual no encontrada")
+	}
+	return nil
 }
 
 func validateExerciseIdentification(ident ExerciseIdentification) (ExerciseIdentification, error) {

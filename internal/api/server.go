@@ -214,6 +214,8 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/ejercicios", s.requireScope("exercises:write", s.handleCreateExercises))
 		r.Put("/ejercicios/{id}", s.requireScope("exercises:write", s.handleUpdateExercise))
 		r.Delete("/ejercicios/{id}", s.requireScope("exercises:write", s.handleDeleteExercise))
+		r.Get("/figuras/{id}", s.handleGetFigure)
+		r.Post("/figuras", s.requireScope("exercises:write", s.handleUploadFigure))
 
 		r.Post("/admin/login", s.handleAdminLogin)
 		r.Post("/admin/logout", s.handleAdminLogout)
@@ -255,6 +257,12 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/admin/tokens", s.adminOnly(s.handleAdminCreateToken))
 		r.Delete("/admin/tokens/{id}", s.adminOnly(s.handleAdminRevokeToken))
 		r.Post("/admin/exercises", s.adminOnly(s.handleAdminCreateExercise))
+		r.Get("/admin/exercises/{id}/relations", s.adminOnly(s.handleAdminListExerciseRelations))
+		r.Post("/admin/exercises/{id}/relations", s.adminOnly(s.handleAdminAddExerciseRelation))
+		r.Delete("/admin/exercises/{id}/relations/{relationId}", s.adminOnly(s.handleAdminDeleteExerciseRelation))
+		r.Post("/admin/exercises/{id}/figures", s.adminOnly(s.handleAdminAddExerciseFigure))
+		r.Delete("/admin/exercises/{id}/figures/{figureId}", s.adminOnly(s.handleAdminRemoveExerciseFigure))
+		r.Post("/admin/figuras", s.adminOnly(s.handleUploadFigure))
 	})
 	return r
 }

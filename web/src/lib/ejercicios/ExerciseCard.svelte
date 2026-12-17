@@ -10,6 +10,16 @@
   $: shortRef = [source.titulo, source.ubicacion].filter(Boolean).join(' · ');
   $: ped = exercise.pedagogico || {};
   $: tags = [ped.dominio, ped.nivel, ped.tipo].filter(Boolean);
+  $: related = exercise.relacionados || [];
+  $: figures = exercise.figuras || [];
+
+  function relatedHref(item) {
+    const params = new URLSearchParams();
+    if (item.numero_ejercicio) params.set('ejercicio', item.numero_ejercicio);
+    if (item.seccion) params.set('seccion', item.seccion);
+    if (item.titulo) params.set('titulo', item.titulo);
+    return `/ejercicios?${params.toString()}`;
+  }
 </script>
 
 <article class="ex-card" id={exercise.id} aria-label={`Ejercicio: ${shortRef}`}>
@@ -34,8 +44,25 @@
   </header>
 
   <div class="ex-body">
-    <MathText source={exercise.katex} references={exercise.referencias || []} />
+    <MathText source={exercise.katex} references={exercise.referencias || []} {figures} />
   </div>
+
+  {#if related.length}
+    <div class="ex-related">
+      <p class="related-title">Ejercicios relacionados</p>
+      <ul class="related-list">
+        {#each related as item (item.id)}
+          <li>
+            <a href={relatedHref(item)}>
+              {item.titulo}
+              {#if item.seccion}· §{item.seccion}{/if}
+              {#if item.numero_ejercicio}, ejercicio {item.numero_ejercicio}{/if}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
 
   <footer class="ex-source" aria-label="Referencia bibliográfica">
     <p class="citation">
@@ -151,6 +178,39 @@
 
   .ex-body {
     padding: 1px 0 2px;
+  }
+
+  .ex-related {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(60, 32, 42, 0.14);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.42);
+    font-size: 0.78rem;
+  }
+
+  .related-title {
+    margin: 0 0 5px;
+    color: #5a1038;
+    font-weight: 700;
+  }
+
+  .related-list {
+    margin: 0;
+    padding-left: 18px;
+    color: #4b2e36;
+    line-height: 1.55;
+  }
+
+  .related-list a {
+    color: #6b3450;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+
+  .related-list a:hover {
+    color: #8d1b56;
   }
 
   .ex-source {

@@ -76,6 +76,7 @@
   const emptyExerciseForm = () => ({
     external_id: '', typst: '', katex: '', summary: '',
     identification: { numero_ejercicio: '', seccion: '', capitulo: '', tipo_ejercicio: 'regular' },
+    figures: [],
     pedagogical: emptyPedagogical(),
     metadata: {
       authors: '', title: '', edition: '', publisher: '', year: '',
@@ -86,7 +87,23 @@
 
   let exerciseForm = emptyExerciseForm();
   let exerciseBusy = false;
+  let exerciseFigureBusy = false;
   let createdExerciseId = '';
+  let adminExerciseQuery = '';
+  let adminExerciseResults = [];
+  let adminExerciseSelected = null;
+  let adminExerciseRelations = [];
+  let adminExerciseSearchBusy = false;
+  let adminExerciseDetailBusy = false;
+  let adminTargetQuery = '';
+  let adminTargetResults = [];
+  let adminTargetBusy = false;
+  let adminRelationForm = { destino_id: '', destino_label: '', texto: '', ocurrencia: 1 };
+  let adminRelationBusy = false;
+  let adminFigureForm = { id: '', alt: '', leyenda: '' };
+  let adminFigureFile = null;
+  let adminFigureFileEl = null;
+  let adminFigureUploadBusy = false;
   let apiTokens = [];
   let tokenForm = { name: '', scopes: 'exercises:write' };
   let tokenBusy = false;
@@ -857,6 +874,11 @@
       showError(`Falta el campo obligatorio: ${missing[0]}`);
       return;
     }
+    const figs = f.figures || [];
+    if (figs.some((fig) => !String(fig.id || '').trim() || !String(fig.alt || '').trim())) {
+      showError('Cada figura necesita id y texto alternativo');
+      return;
+    }
     if (!Number.isFinite(Number(m.year)) || Number(m.year) <= 0) {
       showError('El año debe ser un número válido');
       return;
@@ -878,6 +900,13 @@
         capitulo: i.capitulo.trim(),
         tipo_ejercicio: i.tipo_ejercicio
       },
+      figures: figs.map((fig) => ({
+        id: String(fig.id || '').trim(),
+        figura_id: fig.figura_id || undefined,
+        url: fig.url || undefined,
+        alt: String(fig.alt || '').trim(),
+        leyenda: String(fig.leyenda || '').trim() || undefined
+      })),
       pedagogical: {
         dominio: p.dominio.trim(),
         tema: p.tema.trim(),
@@ -912,6 +941,222 @@
       showError(e.message);
     } finally {
       exerciseBusy = false;
+    }
+  }
+
+  function nextLocalFigureID(existing) {
+    const ids = new Set((existing || []).map((f) => String(f.id || '')));
+    let i = 1;
+    while (ids.has(`fig-${i}`)) i++;
+    return `fig-${i}`;
+  }
+
+  async function uploadAdminFigureFile(file) {
+    const fd = new FormData();
+    fd.append('archivo', file);
+    return await api('/admin/figuras', { method: 'POST', body: fd });
+  }
+
+  async function onExerciseFormFigures(event) {
+    const files = [...(event.currentTarget.files || [])];
+    if (!files.length) return;
+    exerciseFigureBusy = true;
+    error = '';
+    try {
+      for (const file of files) {
+        if ((exerciseForm.figures || []).length >= 8) {
+          showError('Máximo 8 figuras por ejercicio');
+          break;
+        }
+        const res = await uploadAdminFigureFile(file);
+        const id = nextLocalFigureID(exerciseForm.figures);
+        exerciseForm = {
+          ...exerciseForm,
+          figures: [
+            ...(exerciseForm.figures || []),
+            {
+              id,
+              figura_id: res.id,
+              url: res.url,
+              alt: file.name.replace(/\.[^.]+$/, ''),
+              leyenda: ''
+            }
+          ]
+        };
+      }
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      exerciseFigureBusy = false;
+      event.currentTarget.value = '';
+    }
+  }
+
+  function removeExerciseFormFigure(id) {
+    exerciseForm = { ...exerciseForm, figures: (exerciseForm.figures || []).filter((f) => f.id !== id) };
+  }
+
+  async function searchAdminExercises() {
+    const query = adminExerciseQuery.trim();
+    adminExerciseSearchBusy = true;
+    error = '';
+    try {
+      const params = new URLSearchParams();
+      if (query) params.set('texto', query);
+      params.set('limite', '10');
+      const res = await api(`/ejercicios?${params}`);
+      adminExerciseResults = res.elementos || [];
+    } catch (e) {
+      showError(e.message);
+      adminExerciseResults = [];
+    } finally {
+      adminExerciseSearchBusy = false;
+    }
+  }
+
+  async function selectAdminExercise(id) {
+    adminExerciseDetailBusy = true;
+    error = '';
+    try {
+      const ex = await api(`/ejercicios/${encodeURIComponent(id)}`);
+      const rel = await api(`/admin/exercises/${encodeURIComponent(id)}/relations`);
+      adminExerciseSelected = ex;
+      adminExerciseRelations = rel.elementos || [];
+      adminTargetQuery = '';
+      adminTargetResults = [];
+      adminRelationForm = { destino_id: '', destino_label: '', texto: '', ocurrencia: 1 };
+      adminFigureForm = { id: '', alt: '', leyenda: '' };
+      adminFigureFile = null;
+      if (adminFigureFileEl) adminFigureFileEl.value = '';
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      adminExerciseDetailBusy = false;
+    }
+  }
+
+  async function refreshAdminSelected() {
+    if (!adminExerciseSelected) return;
+    await selectAdminExercise(adminExerciseSelected.id);
+  }
+
+  async function searchAdminTargets() {
+    const query = adminTargetQuery.trim();
+    if (!query) {
+      adminTargetResults = [];
+      return;
+    }
+    adminTargetBusy = true;
+    error = '';
+    try {
+      const params = new URLSearchParams();
+      params.set('texto', query);
+      params.set('limite', '8');
+      const res = await api(`/ejercicios?${params}`);
+      adminTargetResults = res.elementos || [];
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      adminTargetBusy = false;
+    }
+  }
+
+  function chooseAdminTarget(ex) {
+    const ref = [ex.metadatos?.titulo, ex.metadatos?.ubicacion].filter(Boolean).join(' · ');
+    adminRelationForm = {
+      ...adminRelationForm,
+      destino_id: ex.id,
+      destino_label: `${ref || ex.id} (${ex.id})`
+    };
+    adminTargetResults = [];
+  }
+
+  async function addManualRelation() {
+    if (!adminExerciseSelected) return;
+    if (!adminRelationForm.destino_id) {
+      showError('Selecciona un ejercicio destino');
+      return;
+    }
+    adminRelationBusy = true;
+    error = '';
+    try {
+      await api(`/admin/exercises/${encodeURIComponent(adminExerciseSelected.id)}/relations`, {
+        method: 'POST',
+        body: {
+          destino_id: adminRelationForm.destino_id,
+          texto: adminRelationForm.texto,
+          ocurrencia: Number(adminRelationForm.ocurrencia) || 1
+        }
+      });
+      showOk('Relación manual agregada');
+      adminRelationForm = { destino_id: '', destino_label: '', texto: '', ocurrencia: 1 };
+      await refreshAdminSelected();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      adminRelationBusy = false;
+    }
+  }
+
+  async function deleteManualRelation(relId) {
+    if (!adminExerciseSelected) return;
+    try {
+      await api(`/admin/exercises/${encodeURIComponent(adminExerciseSelected.id)}/relations/${relId}`, {
+        method: 'DELETE'
+      });
+      showOk('Relación manual eliminada');
+      await refreshAdminSelected();
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  async function addAdminFigure() {
+    if (!adminExerciseSelected) return;
+    if (!adminFigureFile) {
+      showError('Selecciona una imagen');
+      return;
+    }
+    adminFigureUploadBusy = true;
+    error = '';
+    try {
+      const uploaded = await uploadAdminFigureFile(adminFigureFile);
+      const existing = adminExerciseSelected.figuras || [];
+      const localID = adminFigureForm.id.trim() || nextLocalFigureID(existing);
+      const alt = adminFigureForm.alt.trim() || adminFigureFile.name.replace(/\.[^.]+$/, '');
+      const res = await api(`/admin/exercises/${encodeURIComponent(adminExerciseSelected.id)}/figures`, {
+        method: 'POST',
+        body: {
+          id: localID,
+          figura_id: uploaded.id,
+          url: uploaded.url,
+          alt,
+          leyenda: adminFigureForm.leyenda.trim() || undefined
+        }
+      });
+      adminExerciseSelected = res;
+      adminFigureForm = { id: '', alt: '', leyenda: '' };
+      adminFigureFile = null;
+      if (adminFigureFileEl) adminFigureFileEl.value = '';
+      showOk('Figura agregada al ejercicio');
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      adminFigureUploadBusy = false;
+    }
+  }
+
+  async function removeAdminFigure(localID) {
+    if (!adminExerciseSelected) return;
+    try {
+      const res = await api(
+        `/admin/exercises/${encodeURIComponent(adminExerciseSelected.id)}/figures/${encodeURIComponent(localID)}`,
+        { method: 'DELETE' }
+      );
+      adminExerciseSelected = res;
+      showOk('Figura quitada del ejercicio');
+    } catch (e) {
+      showError(e.message);
     }
   }
 
@@ -1744,6 +1989,37 @@
           </select>
         </div>
       </div>
+
+      <h3>Figuras (opcional)</h3>
+      <p class="hint">Hasta 8 figuras. Sube JPEG, PNG o WebP; se optimizan automáticamente. Puedes insertar una figura en el enunciado con <code>&#123;&#123;figura:fig-1&#125;&#125;</code>.</p>
+      <label class="field" for="ex-figures">Subir figuras</label>
+      <input id="ex-figures" type="file" accept="image/png,image/jpeg,image/webp" multiple on:change={onExerciseFormFigures} disabled={exerciseFigureBusy} />
+      {#if exerciseFigureBusy}<p class="hint">Optimizando y subiendo figuras...</p>{/if}
+      {#if (exerciseForm.figures || []).length}
+        <div class="admin-card-buttons" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:8px">
+          {#each exerciseForm.figures as fig (fig.id)}
+            <div class="lead-box" style="align-items:flex-start;gap:10px;flex-wrap:wrap">
+              {#if fig.url}<img src={fig.url} alt={fig.alt} style="max-width:140px;max-height:100px;border-radius:6px" />{/if}
+              <div class="exercise-admin-grid" style="flex:1;min-width:220px">
+                <div>
+                  <label class="field">ID local *</label>
+                  <input type="text" bind:value={fig.id} />
+                </div>
+                <div>
+                  <label class="field">Texto alternativo *</label>
+                  <input type="text" bind:value={fig.alt} />
+                </div>
+                <div>
+                  <label class="field">Leyenda</label>
+                  <input type="text" bind:value={fig.leyenda} />
+                </div>
+              </div>
+              <button class="btn small" type="button" on:click={() => removeExerciseFormFigure(fig.id)}>Quitar</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+
       <label class="field" for="ex-typst">Fuente Typst *</label>
       <textarea id="ex-typst" rows="8" required bind:value={exerciseForm.typst} spellcheck="false" placeholder="Resuelve $x^2 - 9 = 0$."></textarea>
       <label class="field" for="ex-katex">Fuente KaTeX *</label>
@@ -1843,6 +2119,138 @@
         <button class="btn aqua" type="submit" disabled={exerciseBusy}>{exerciseBusy ? 'Guardando...' : 'Crear ejercicio'}</button>
       </div>
     </form>
+
+    <hr style="margin:28px 0;border:0;border-top:1px solid rgba(35,23,28,.2)" />
+    <h2>Relaciones manuales y figuras de ejercicios existentes</h2>
+    <p class="hint">Busca un ejercicio, revisa sus referencias automáticas y agrega o quita referencias manuales y figuras.</p>
+    <form class="admin-search-row" style="display:flex;gap:8px;margin-bottom:10px" on:submit|preventDefault={searchAdminExercises}>
+      <input type="search" bind:value={adminExerciseQuery} placeholder="Buscar ejercicio por texto..." style="flex:1" />
+      <button class="btn aqua small" type="submit" disabled={adminExerciseSearchBusy}>
+        {adminExerciseSearchBusy ? 'Buscando...' : 'Buscar ejercicio'}
+      </button>
+    </form>
+    {#if adminExerciseResults.length}
+      <div class="admin-card-buttons" style="flex-direction:column;align-items:stretch;gap:6px;margin-bottom:14px">
+        {#each adminExerciseResults as ex (ex.id)}
+          <div class="lead-box" style="gap:10px;align-items:center">
+            <div style="flex:1;min-width:0">
+              <strong>{ex.metadatos?.titulo}</strong> · {ex.metadatos?.ubicacion}
+              <div class="hint"><code>{ex.id}</code></div>
+            </div>
+            <button class="btn small" type="button" on:click={() => selectAdminExercise(ex.id)}>Seleccionar</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if adminExerciseSelected}
+      <div class="lead-box" style="flex-direction:column;align-items:stretch;gap:8px">
+        <div>
+          <strong>{adminExerciseSelected.metadatos?.titulo}</strong> · {adminExerciseSelected.metadatos?.ubicacion}
+          <div class="hint"><code>{adminExerciseSelected.id}</code></div>
+        </div>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:.8rem;background:rgba(255,255,255,.5);padding:10px;border-radius:8px">{adminExerciseSelected.katex}</pre>
+
+        <h4>Figuras del ejercicio</h4>
+        {#if (adminExerciseSelected.figuras || []).length === 0}
+          <p class="hint">Sin figuras.</p>
+        {:else}
+          <div class="admin-card-buttons" style="flex-direction:column;align-items:stretch;gap:6px">
+            {#each adminExerciseSelected.figuras as fig (fig.id)}
+              <div class="lead-box" style="gap:10px;align-items:center">
+                <img src={fig.url} alt={fig.alt} style="max-width:90px;max-height:70px;border-radius:6px" />
+                <div style="flex:1;min-width:0">
+                  <strong>{fig.id}</strong> · {fig.alt}
+                  {#if fig.leyenda}<div class="hint">{fig.leyenda}</div>{/if}
+                </div>
+                <button class="btn small" type="button" on:click={() => removeAdminFigure(fig.id)}>Quitar</button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <div class="exercise-admin-grid">
+          <div>
+            <label class="field" for="admin-fig-file">Subir imagen</label>
+            <input id="admin-fig-file" type="file" accept="image/png,image/jpeg,image/webp" bind:this={adminFigureFileEl} on:change={(e) => (adminFigureFile = e.currentTarget.files?.[0] || null)} />
+          </div>
+          <div>
+            <label class="field" for="admin-fig-id">ID local (opcional)</label>
+            <input id="admin-fig-id" type="text" bind:value={adminFigureForm.id} placeholder="fig-1" />
+          </div>
+          <div>
+            <label class="field" for="admin-fig-alt">Texto alternativo</label>
+            <input id="admin-fig-alt" type="text" bind:value={adminFigureForm.alt} />
+          </div>
+          <div>
+            <label class="field" for="admin-fig-caption">Leyenda</label>
+            <input id="admin-fig-caption" type="text" bind:value={adminFigureForm.leyenda} />
+          </div>
+        </div>
+        <div>
+          <button class="btn aqua small" type="button" disabled={adminFigureUploadBusy} on:click={addAdminFigure}>
+            {adminFigureUploadBusy ? 'Subiendo...' : 'Subir y agregar figura'}
+          </button>
+        </div>
+
+        <h4>Referencias (automáticas y manuales)</h4>
+        {#if adminExerciseRelations.length === 0}
+          <p class="hint">Sin referencias.</p>
+        {:else}
+          <div class="admin-card-buttons" style="flex-direction:column;align-items:stretch;gap:6px">
+            {#each adminExerciseRelations as rel (rel.id)}
+              <div class="lead-box" style="gap:10px;align-items:center">
+                <span class="badge">{rel.origen}</span>
+                <div style="flex:1;min-width:0">
+                  {#if rel.texto}<code>{rel.texto}</code>{:else}<em>Sin texto inline</em>{/if}
+                  → {rel.destino_titulo || 'sin resolver'}
+                  {#if rel.destino_seccion} · §{rel.destino_seccion}{/if}
+                  {#if rel.destino_numero_ejercicio} · ej. {rel.destino_numero_ejercicio}{/if}
+                </div>
+                {#if rel.origen === 'manual'}
+                  <button class="btn small" type="button" on:click={() => deleteManualRelation(rel.id)}>Quitar</button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        <h4>Agregar relación manual</h4>
+        <div class="exercise-admin-grid">
+          <div>
+            <label class="field" for="admin-rel-target">Buscar ejercicio destino</label>
+            <div style="display:flex;gap:6px">
+              <input id="admin-rel-target" type="text" bind:value={adminTargetQuery} placeholder="Texto del ejercicio destino..." style="flex:1" />
+              <button class="btn small" type="button" disabled={adminTargetBusy} on:click={searchAdminTargets}>Buscar</button>
+            </div>
+          </div>
+          <div>
+            <label class="field" for="admin-rel-texto">Texto exacto a enlazar (opcional)</label>
+            <input id="admin-rel-texto" type="text" bind:value={adminRelationForm.texto} placeholder="ejercicio anterior" />
+          </div>
+          <div>
+            <label class="field" for="admin-rel-occ">Ocurrencia</label>
+            <input id="admin-rel-occ" type="number" min="1" bind:value={adminRelationForm.ocurrencia} />
+          </div>
+        </div>
+        {#if adminTargetResults.length}
+          <div class="admin-card-buttons" style="flex-direction:column;align-items:stretch;gap:4px">
+            {#each adminTargetResults as target (target.id)}
+              <button class="btn small" type="button" on:click={() => chooseAdminTarget(target)}>
+                {target.metadatos?.titulo} · {target.metadatos?.ubicacion} ({target.id})
+              </button>
+            {/each}
+          </div>
+        {/if}
+        {#if adminRelationForm.destino_id}
+          <p class="hint">Destino: <strong>{adminRelationForm.destino_label}</strong></p>
+        {/if}
+        <div>
+          <button class="btn aqua small" type="button" disabled={adminRelationBusy} on:click={addManualRelation}>
+            {adminRelationBusy ? 'Agregando...' : 'Agregar relación manual'}
+          </button>
+        </div>
+      </div>
+    {/if}
   {:else if tab === 'tokens'}
     <h2>Tokens de API</h2>
     <p class="hint">Los tokens permiten enviar ejercicios por <code>POST /api/ejercicios</code> con <code>Authorization: Bearer ...</code>. Se muestran en claro una sola vez al crearlos.</p>

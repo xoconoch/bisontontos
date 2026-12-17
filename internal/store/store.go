@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 )
 
 type Store struct {
-	DB *sql.DB
+	DB         *sql.DB
+	FiguresDir string
 }
 
 type Professor struct {
@@ -200,7 +202,7 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
 		return nil, err
 	}
-	s := &Store{DB: db}
+	s := &Store{DB: db, FiguresDir: filepath.Join(filepath.Dir(path), "figuras")}
 	if err := s.migrate(); err != nil {
 		return nil, err
 	}
