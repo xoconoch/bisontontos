@@ -11,40 +11,40 @@ import (
 )
 
 type ExerciseIdentification struct {
-	NumeroEjercicio string `json:"numero_ejercicio"`
-	Seccion         string `json:"seccion"`
-	Capitulo        string `json:"capitulo"`
-	TipoEjercicio   string `json:"tipo_ejercicio"`
+	NumerosEjercicio []string `json:"numeros_ejercicio"`
+	Seccion          string   `json:"seccion"`
+	Capitulo         string   `json:"capitulo"`
+	TipoEjercicio    string   `json:"tipo_ejercicio"`
 }
 
 type ExerciseReference struct {
-	Texto                  string `json:"texto"`
-	Inicio                 int    `json:"inicio"`
-	Fin                    int    `json:"fin"`
-	Origen                 string `json:"origen"`
-	DestinoID              string `json:"destino_id,omitempty"`
-	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
-	DestinoTitulo          string `json:"destino_titulo,omitempty"`
-	DestinoNumeroEjercicio string `json:"destino_numero_ejercicio,omitempty"`
-	DestinoSeccion         string `json:"destino_seccion,omitempty"`
-	DestinoCapitulo        string `json:"destino_capitulo,omitempty"`
-	DestinoTipoEjercicio   string `json:"destino_tipo_ejercicio,omitempty"`
+	Texto                   string   `json:"texto"`
+	Inicio                  int      `json:"inicio"`
+	Fin                     int      `json:"fin"`
+	Origen                  string   `json:"origen"`
+	DestinoID               string   `json:"destino_id,omitempty"`
+	DestinoIDExterno        string   `json:"destino_id_externo,omitempty"`
+	DestinoTitulo           string   `json:"destino_titulo,omitempty"`
+	DestinoNumerosEjercicio []string `json:"destino_numeros_ejercicio,omitempty"`
+	DestinoSeccion          string   `json:"destino_seccion,omitempty"`
+	DestinoCapitulo         string   `json:"destino_capitulo,omitempty"`
+	DestinoTipoEjercicio    string   `json:"destino_tipo_ejercicio,omitempty"`
 }
 
 type ExerciseRelation struct {
-	ID                     int64  `json:"id"`
-	Origen                 string `json:"origen"`
-	Texto                  string `json:"texto"`
-	Inicio                 int    `json:"inicio"`
-	Fin                    int    `json:"fin"`
-	Resuelta               bool   `json:"resuelta"`
-	DestinoID              string `json:"destino_id,omitempty"`
-	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
-	DestinoTitulo          string `json:"destino_titulo,omitempty"`
-	DestinoNumeroEjercicio string `json:"destino_numero_ejercicio,omitempty"`
-	DestinoSeccion         string `json:"destino_seccion,omitempty"`
-	DestinoCapitulo        string `json:"destino_capitulo,omitempty"`
-	DestinoTipoEjercicio   string `json:"destino_tipo_ejercicio,omitempty"`
+	ID                      int64    `json:"id"`
+	Origen                  string   `json:"origen"`
+	Texto                   string   `json:"texto"`
+	Inicio                  int      `json:"inicio"`
+	Fin                     int      `json:"fin"`
+	Resuelta                bool     `json:"resuelta"`
+	DestinoID               string   `json:"destino_id,omitempty"`
+	DestinoIDExterno        string   `json:"destino_id_externo,omitempty"`
+	DestinoTitulo           string   `json:"destino_titulo,omitempty"`
+	DestinoNumerosEjercicio []string `json:"destino_numeros_ejercicio,omitempty"`
+	DestinoSeccion          string   `json:"destino_seccion,omitempty"`
+	DestinoCapitulo         string   `json:"destino_capitulo,omitempty"`
+	DestinoTipoEjercicio    string   `json:"destino_tipo_ejercicio,omitempty"`
 }
 
 type referenceKey struct {
@@ -55,6 +55,77 @@ type referenceKey struct {
 
 func (k referenceKey) complete() bool {
 	return k.Titulo != "" && k.Seccion != "" && k.Numero != ""
+}
+
+type sqlQueryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func loadExerciseNumbers(q sqlQueryer, exerciseID string) ([]string, error) {
+	rows, err := q.Query(`SELECT numero FROM exercise_numbers WHERE exercise_id=? ORDER BY orden ASC, numero ASC`, exerciseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func loadExerciseNumbersByIDs(q sqlQueryer, ids []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	seen := map[string]bool{}
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	for start := 0; start < len(unique); start += 400 {
+		end := start + 400
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		rows, err := q.Query(`SELECT exercise_id, numero FROM exercise_numbers
+			WHERE exercise_id IN (`+strings.Join(placeholders, ",")+`)
+			ORDER BY exercise_id ASC, orden ASC, numero ASC`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, n string
+			if err := rows.Scan(&id, &n); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = append(out[id], n)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
 }
 
 type parsedReference struct {
@@ -103,10 +174,16 @@ func plainTextByteSegments(s string) [][2]int {
 func parseExerciseReferences(katex, title string, ident ExerciseIdentification) []parsedReference {
 	expectedTitulo := normalizeFilterValue(title)
 	expectedSeccion := normalizeFilterValue(ident.Seccion)
-	sourceNumero := normalizeReferenceNumber(ident.NumeroEjercicio)
 	var previousNumero string
-	if n, err := strconv.Atoi(sourceNumero); err == nil && n > 1 {
-		previousNumero = strconv.Itoa(n - 1)
+	minNumero := 0
+	for _, raw := range ident.NumerosEjercicio {
+		n, err := strconv.Atoi(normalizeReferenceNumber(raw))
+		if err == nil && n > 0 && (minNumero == 0 || n < minNumero) {
+			minNumero = n
+		}
+	}
+	if minNumero > 1 {
+		previousNumero = strconv.Itoa(minNumero - 1)
 	}
 	if expectedTitulo == "" || expectedSeccion == "" {
 		return nil
@@ -166,9 +243,10 @@ func (s *Store) resolvePendingReferenceKeyTx(tx *sql.Tx, key referenceKey) error
 	if !key.complete() {
 		return nil
 	}
-	rows, err := tx.Query(`SELECT e.id FROM exercises e
+	rows, err := tx.Query(`SELECT DISTINCT e.id FROM exercises e
 		JOIN exercise_meta m ON m.exercise_id = e.id
-		WHERE m.titulo=? AND m.seccion=? AND m.numero_ejercicio=?
+		JOIN exercise_numbers en ON en.exercise_id = e.id
+		WHERE m.titulo=? AND m.seccion=? AND en.numero_normalizado=?
 		LIMIT 2`, key.Titulo, key.Seccion, key.Numero)
 	if err != nil {
 		return err
@@ -206,40 +284,58 @@ func (s *Store) resolveReferenceKeysTx(tx *sql.Tx, keys map[referenceKey]bool) e
 	return nil
 }
 
-func identificationReferenceKey(title string, ident ExerciseIdentification) referenceKey {
-	return referenceKey{
-		Titulo:  normalizeFilterValue(title),
-		Seccion: normalizeFilterValue(ident.Seccion),
-		Numero:  normalizeReferenceNumber(ident.NumeroEjercicio),
+func identificationReferenceKeys(title string, ident ExerciseIdentification) []referenceKey {
+	titulo := normalizeFilterValue(title)
+	seccion := normalizeFilterValue(ident.Seccion)
+	keys := make([]referenceKey, 0, len(ident.NumerosEjercicio))
+	seen := map[string]bool{}
+	for _, raw := range ident.NumerosEjercicio {
+		numero := normalizeReferenceNumber(raw)
+		if numero == "" || seen[numero] {
+			continue
+		}
+		seen[numero] = true
+		keys = append(keys, referenceKey{Titulo: titulo, Seccion: seccion, Numero: numero})
 	}
+	return keys
 }
 
-func clearMismatchedTargetReferencesTx(tx *sql.Tx, targetID string, key referenceKey) error {
+func clearMismatchedTargetReferencesTx(tx *sql.Tx, targetID string, keys []referenceKey) error {
+	if len(keys) == 0 {
+		_, err := tx.Exec(`UPDATE exercise_references SET target_id=NULL WHERE target_id=?`, targetID)
+		return err
+	}
+	parts := make([]string, len(keys))
+	args := make([]any, 0, len(keys)*3+1)
+	args = append(args, targetID)
+	for i, key := range keys {
+		parts[i] = "(expected_titulo=? AND expected_seccion=? AND expected_numero=?)"
+		args = append(args, key.Titulo, key.Seccion, key.Numero)
+	}
 	_, err := tx.Exec(`UPDATE exercise_references SET target_id=NULL
-		WHERE target_id=? AND NOT (expected_titulo=? AND expected_seccion=? AND expected_numero=?)`,
-		targetID, key.Titulo, key.Seccion, key.Numero)
+		WHERE target_id=? AND NOT (`+strings.Join(parts, " OR ")+`)`, args...)
 	return err
 }
 
 type rawReferenceRow struct {
-	ID                     int64
-	Kind                   string
-	Texto                  string
-	Inicio                 int
-	Fin                    int
-	DestinoID              string
-	DestinoIDExterno       string
-	DestinoTitulo          string
-	DestinoNumeroEjercicio string
-	DestinoSeccion         string
-	DestinoCapitulo        string
-	DestinoTipoEjercicio   string
+	ID                      int64
+	Kind                    string
+	Texto                   string
+	Inicio                  int
+	Fin                     int
+	DestinoID               string
+	DestinoIDExterno        string
+	DestinoTitulo           string
+	DestinoNumerosEjercicio []string
+	DestinoSeccion          string
+	DestinoCapitulo         string
+	DestinoTipoEjercicio    string
 }
 
 func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []RelatedExercise, error) {
 	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos,
 		e.id, COALESCE(e.external_id,''), e.title,
-		e.numero_ejercicio, e.seccion, e.capitulo, e.tipo_ejercicio
+		e.seccion, e.capitulo, e.tipo_ejercicio
 		FROM exercise_references r
 		JOIN exercises e ON e.id = r.target_id
 		WHERE r.source_id=? AND r.target_id IS NOT NULL
@@ -253,7 +349,7 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 		var r rawReferenceRow
 		if err := rows.Scan(&r.ID, &r.Kind, &r.Texto, &r.Inicio, &r.Fin,
 			&r.DestinoID, &r.DestinoIDExterno, &r.DestinoTitulo,
-			&r.DestinoNumeroEjercicio, &r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
+			&r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
 			return nil, nil, err
 		}
 		all = append(all, r)
@@ -262,6 +358,19 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 		return nil, nil, err
 	}
 	rows.Close()
+	if len(all) > 0 {
+		targetIDs := make([]string, 0, len(all))
+		for _, r := range all {
+			targetIDs = append(targetIDs, r.DestinoID)
+		}
+		numMap, err := loadExerciseNumbersByIDs(s.DB, targetIDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range all {
+			all[i].DestinoNumerosEjercicio = numMap[all[i].DestinoID]
+		}
+	}
 
 	type span struct{ start, end int }
 	var manualInline []span
@@ -294,7 +403,7 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 				relatedSeen[r.DestinoID] = true
 				related = append(related, RelatedExercise{
 					ID: r.DestinoID, ExternalID: r.DestinoIDExterno, Title: r.DestinoTitulo,
-					NumeroEjercicio: r.DestinoNumeroEjercicio, Seccion: r.DestinoSeccion,
+					NumerosEjercicio: r.DestinoNumerosEjercicio, Seccion: r.DestinoSeccion,
 					Capitulo: r.DestinoCapitulo, TipoEjercicio: r.DestinoTipoEjercicio,
 				})
 			}
@@ -307,7 +416,7 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 		refs = append(refs, ExerciseReference{
 			Texto: r.Texto, Inicio: r.Inicio, Fin: r.Fin, Origen: origen,
 			DestinoID: r.DestinoID, DestinoIDExterno: r.DestinoIDExterno, DestinoTitulo: r.DestinoTitulo,
-			DestinoNumeroEjercicio: r.DestinoNumeroEjercicio, DestinoSeccion: r.DestinoSeccion,
+			DestinoNumerosEjercicio: r.DestinoNumerosEjercicio, DestinoSeccion: r.DestinoSeccion,
 			DestinoCapitulo: r.DestinoCapitulo, DestinoTipoEjercicio: r.DestinoTipoEjercicio,
 		})
 		inlineTargets[r.DestinoID] = true
@@ -423,7 +532,7 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 	}
 	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos, r.target_id,
 		COALESCE(e.external_id,''), COALESCE(e.title,''),
-		COALESCE(e.numero_ejercicio,''), COALESCE(e.seccion,''), COALESCE(e.capitulo,''), COALESCE(e.tipo_ejercicio,'')
+		COALESCE(e.seccion,''), COALESCE(e.capitulo,''), COALESCE(e.tipo_ejercicio,'')
 		FROM exercise_references r
 		LEFT JOIN exercises e ON e.id = r.target_id
 		WHERE r.source_id=?
@@ -433,12 +542,14 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 	}
 	defer rows.Close()
 	out := []ExerciseRelation{}
+	targetIDs := []string{}
 	for rows.Next() {
 		var r ExerciseRelation
 		var targetID sql.NullString
 		if err := rows.Scan(&r.ID, &r.Origen, &r.Texto, &r.Inicio, &r.Fin, &targetID,
 			&r.DestinoIDExterno, &r.DestinoTitulo,
-			&r.DestinoNumeroEjercicio, &r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
+			&r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		if r.Origen != "manual" {
@@ -447,10 +558,27 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 		if targetID.Valid {
 			r.Resuelta = true
 			r.DestinoID = targetID.String
+			targetIDs = append(targetIDs, targetID.String)
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(targetIDs) > 0 {
+		numMap, err := loadExerciseNumbersByIDs(s.DB, targetIDs)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out {
+			if out[i].DestinoID != "" {
+				out[i].DestinoNumerosEjercicio = numMap[out[i].DestinoID]
+			}
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) AddManualExerciseRelation(sourceID, targetID, texto string, occurrence int) (int64, error) {
@@ -501,12 +629,31 @@ func (s *Store) DeleteManualExerciseRelation(sourceID string, relationID int64) 
 }
 
 func validateExerciseIdentification(ident ExerciseIdentification) (ExerciseIdentification, error) {
-	ident.NumeroEjercicio = strings.TrimSpace(ident.NumeroEjercicio)
+	if len(ident.NumerosEjercicio) == 0 {
+		return ident, &identificationError{field: "numeros_ejercicio"}
+	}
+	nums := make([]string, 0, len(ident.NumerosEjercicio))
+	seen := map[string]bool{}
+	for _, raw := range ident.NumerosEjercicio {
+		n := strings.TrimSpace(raw)
+		if n == "" {
+			return ident, &identificationError{field: "numeros_ejercicio", detail: "contiene un valor vacío"}
+		}
+		if len([]rune(n)) > 128 {
+			return ident, &identificationError{field: "numeros_ejercicio", detail: "excede el tamaño máximo"}
+		}
+		normalized := normalizeReferenceNumber(n)
+		if seen[normalized] {
+			return ident, &identificationError{field: "numeros_ejercicio", detail: "no debe repetir números"}
+		}
+		seen[normalized] = true
+		nums = append(nums, n)
+	}
+	ident.NumerosEjercicio = nums
 	ident.Seccion = strings.TrimSpace(ident.Seccion)
 	ident.Capitulo = strings.TrimSpace(ident.Capitulo)
 	ident.TipoEjercicio = strings.ToLower(strings.TrimSpace(ident.TipoEjercicio))
 	required := [][2]string{
-		{"numero_ejercicio", ident.NumeroEjercicio},
 		{"seccion", ident.Seccion},
 		{"capitulo", ident.Capitulo},
 		{"tipo_ejercicio", ident.TipoEjercicio},
@@ -521,7 +668,7 @@ func validateExerciseIdentification(ident ExerciseIdentification) (ExerciseIdent
 	default:
 		return ident, &identificationError{field: "tipo_ejercicio", detail: "debe ser regular, adicional o repaso"}
 	}
-	if len([]rune(ident.NumeroEjercicio)) > 128 || len([]rune(ident.Seccion)) > 128 || len([]rune(ident.Capitulo)) > 128 {
+	if len([]rune(ident.Seccion)) > 128 || len([]rune(ident.Capitulo)) > 128 {
 		return ident, &identificationError{field: "identificacion", detail: "excede el tamaño máximo"}
 	}
 	return ident, nil

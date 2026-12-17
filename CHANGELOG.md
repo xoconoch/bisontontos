@@ -2,6 +2,18 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.0.5] - 2026-12-17
+
+### Identificación de ejercicios con varios números
+- `identificacion.numero_ejercicio` (cadena) se reemplaza por `identificacion.numeros_ejercicio` (arreglo de cadenas), sin compatibilidad con el campo anterior.
+- Nueva tabla normalizada `exercise_numbers` y migración automática al arrancar; se añade el script manual `scripts/migrations/001_exercise_numbers.sql` para bases de datos de `1.0.4` o anteriores.
+- Los filtros `ejercicio` y las referencias («el ejercicio 47», «el ejercicio anterior») resuelven cualquier número de una tarjeta colapsada. Las referencias y relacionados exponen `destino_numeros_ejercicio` / `numeros_ejercicio`.
+- La tarjeta muestra la ubicación en plural (`§2.2, ejercicios 46–49`) y el formulario admin acepta varios números separados por coma.
+- `docs/prompt-ejercicios.md` añade la regla de colapso de conjuntos numerados con contexto compartido (como 46–49) y conservación de la numeración original.
+
+### Versión
+- Versión `1.0.5`.
+
 ## [1.0.4] - 2026-12-17
 
 ### Interfaz

@@ -13,7 +13,7 @@
   });
   const emptyForm = () => ({
     id_externo: '', typst: '', katex: '', resumen: '',
-    identificacion: { numero_ejercicio: '', seccion: '', capitulo: '', tipo_ejercicio: 'regular' },
+    identificacion: { numeros_ejercicio: '', seccion: '', capitulo: '', tipo_ejercicio: 'regular' },
     figuras: [],
     pedagogico: emptyPedagogico(),
     metadatos: {
@@ -98,7 +98,7 @@
     };
     const obligatorios = {
       typst: f.typst, katex: f.katex, resumen: f.resumen,
-      numero_ejercicio: i.numero_ejercicio, seccion: i.seccion,
+      numeros_ejercicio: i.numeros_ejercicio, seccion: i.seccion,
       capitulo: i.capitulo, tipo_ejercicio: i.tipo_ejercicio,
       dominio: p.dominio, tema: p.tema, subtema: p.subtema,
       autores: m.autores, titulo: m.titulo, edicion: m.edicion, editorial: m.editorial,
@@ -117,7 +117,7 @@
       katex: f.katex,
       resumen: f.resumen,
       identificacion: {
-        numero_ejercicio: i.numero_ejercicio.trim(),
+        numeros_ejercicio: splitList(i.numeros_ejercicio),
         seccion: i.seccion.trim(),
         capitulo: i.capitulo.trim(),
         tipo_ejercicio: i.tipo_ejercicio
@@ -273,7 +273,7 @@
         <option value="repaso">repaso</option>
       </select>
     </label>
-    <label class="admin-field">Número<input bind:value={form.identificacion.numero_ejercicio} /></label>
+    <label class="admin-field">Números (separados por coma)<input bind:value={form.identificacion.numeros_ejercicio} /></label>
     <label class="admin-field">Sección<input bind:value={form.identificacion.seccion} /></label>
     <label class="admin-field">Capítulo<input bind:value={form.identificacion.capitulo} /></label>
   </div>

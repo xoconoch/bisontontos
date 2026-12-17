@@ -85,12 +85,90 @@ CHAPTER1_GROUP_RANGES: dict[str, list[tuple[int, int]]] = {
 }
 
 
-def group_index_for(section: str, numero: str) -> int | None:
+# Rangos explícitos de los conjuntos de instrucciones del capítulo 2.
+CHAPTER2_GROUP_RANGES: dict[str, list[tuple[int, int]]] = {
+    "2.1": [
+        (1, 3),
+        (4, 6),
+        (7, 9),
+        (10, 12),
+        (13, 15),
+        (16, 17),
+        (18, 19),
+        (20, 21),
+        (22, 23),
+        (24, 25),
+        (26, 27),
+        (28, 29),
+    ],
+    "2.2": [
+        (30, 31),
+        (32, 34),
+        (35, 36),
+        (38, 43),
+        (44, 45),
+        (46, 49),
+        (50, 54),
+        (55, 58),
+        (59, 64),
+        (65, 67),
+        (68, 70),
+        (71, 75),
+        (76, 80),
+    ],
+    "2.3": [
+        (83, 86),
+        (87, 92),
+        (93, 102),
+        (103, 106),
+        (107, 114),
+        (115, 117),
+        (118, 125),
+        (127, 128),
+    ],
+    "2.4": [
+        (131, 138),
+        (139, 144),
+        (145, 149),
+        (150, 153),
+        (159, 160),
+        (161, 167),
+        (168, 169),
+        (170, 172),
+        (173, 174),
+    ],
+    "2.5": [
+        (176, 179),
+        (180, 181),
+        (182, 183),
+        (184, 185),
+        (186, 187),
+        (188, 192),
+        (193, 195),
+        (196, 198),
+        (205, 207),
+    ],
+    "review-2": [
+        (208, 211),
+        (213, 222),
+        (223, 224),
+        (226, 227),
+        (228, 229),
+    ],
+}
+
+GROUP_RANGES: dict[str, dict[str, list[tuple[int, int]]]] = {
+    "1": CHAPTER1_GROUP_RANGES,
+    "2": CHAPTER2_GROUP_RANGES,
+}
+
+
+def group_index_for(chapter: str, section: str, numero: str) -> int | None:
     try:
         n = int(numero)
     except ValueError:
         return None
-    ranges = CHAPTER1_GROUP_RANGES.get(section)
+    ranges = GROUP_RANGES.get(chapter, {}).get(section)
     if not ranges:
         return None
     for idx, (start, end) in enumerate(ranges, start=1):
@@ -171,7 +249,9 @@ def inline_tokens(
         text = str(el).replace("\xa0", " ")
         text = re.sub(r"\s+", " ", text)
         if not text.strip():
-            return []
+            # Preserva el espacio entre elementos en línea (por ejemplo
+            # "[T] ⟦m⟧" o "<em>t</em> <strong>(sec)</strong>").
+            return [{"type": "text", "text": " "}]
         if text.strip() == "." and not text.startswith(" "):
             pass
         return [{"type": "text", "text": text}]
@@ -188,6 +268,12 @@ def inline_tokens(
         return [figure_token(tag, figures=figures, figure_by_src=figure_by_src)]
     if name == "math":
         return [registry.add(tag)]
+    if name == "sup":
+        txt = tag.get_text(strip=True)
+        sup = txt.translate(SUP_CHARS)
+        if sup and sup != txt:
+            return [{"type": "text", "text": sup}]
+        return [{"type": "text", "text": " " + txt}]
     if name == "br":
         return [{"type": "text", "text": " "}]
     out: list[dict[str, Any]] = []
@@ -209,6 +295,14 @@ def inline_tokens(
     return merged
 
 
+SIMPLE_MATH_EM = re.compile(r"^[A-Za-zΑ-Ωα-ω]$")
+
+SUP_CHARS = str.maketrans(
+    "0123456789+-−=()ni",
+    "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿⁱ",
+)
+
+
 def parse_table(
     table: Tag,
     *,
@@ -216,7 +310,34 @@ def parse_table(
     figure_by_src: dict[str, dict[str, Any]],
     registry: MathRegistry,
 ) -> dict[str, Any]:
+    def em_to_math(cell: Tag) -> None:
+        for em in list(cell.find_all("em")):
+            txt = em.get_text(strip=True)
+            if not SIMPLE_MATH_EM.match(txt):
+                continue
+            nxt = em.next_sibling
+            if isinstance(nxt, Tag) and (nxt.name or "").lower() == "sub":
+                sub_txt = nxt.get_text(strip=True)
+                math_soup = BeautifulSoup(
+                    f"<math><msub><mi>{txt}</mi><mtext>{sub_txt}</mtext></msub></math>",
+                    "lxml",
+                )
+                math_tag = math_soup.find("math")
+                em.replace_with(math_tag)
+                nxt.decompose()
+                continue
+            math_soup = BeautifulSoup(f"<math><mi>{txt}</mi></math>", "lxml")
+            math_tag = math_soup.find("math")
+            em.replace_with(math_tag)
+        for sub in list(cell.find_all("sub")):
+            sub_txt = sub.get_text(strip=True)
+            math_soup = BeautifulSoup(
+                f"<math><mtext>{sub_txt}</mtext></math>", "lxml"
+            )
+            sub.replace_with(math_soup.find("math"))
+
     def cell_tokens(cell: Tag) -> list[dict[str, Any]]:
+        em_to_math(cell)
         return trim_tokens(
             inline_tokens(
                 cell,
@@ -226,24 +347,98 @@ def parse_table(
             )
         )
 
+    def expand_rows(trs: list[Tag]) -> tuple[list[list[list[dict[str, Any]]]], int]:
+        grid: list[list[list[dict[str, Any]]]] = []
+        active: dict[int, list[Any]] = {}
+        max_cols = 0
+        for tr in trs:
+            row: list[list[dict[str, Any]]] = []
+            cells = tr.find_all(["th", "td"], recursive=False)
+
+            def fill_active() -> None:
+                nonlocal row
+                while True:
+                    pending = [c for c in active if c >= len(row)]
+                    if not pending:
+                        break
+                    c = min(pending)
+                    if len(row) < c:
+                        row.extend([[]] * (c - len(row)))
+                    left, toks = active[c]
+                    row.append(deepcopy(toks))
+                    left -= 1
+                    if left <= 0:
+                        del active[c]
+                    else:
+                        active[c][0] = left
+
+            for cell in cells:
+                # Si la columna actual está ocupada por un rowspan anterior,
+                # se conserva esa celda antes de colocar la siguiente.
+                while len(row) in active:
+                    c = len(row)
+                    left, toks = active.pop(c)
+                    row.append(deepcopy(toks))
+                    left -= 1
+                    if left > 0:
+                        active[c] = [left, toks]
+                toks = cell_tokens(cell)
+                try:
+                    rowspan = max(1, int(cell.get("rowspan") or 1))
+                except ValueError:
+                    rowspan = 1
+                try:
+                    colspan = max(1, int(cell.get("colspan") or 1))
+                except ValueError:
+                    colspan = 1
+                start_col = len(row)
+                for dc in range(colspan):
+                    row.append(deepcopy(toks) if dc == 0 else [])
+                    if rowspan > 1:
+                        active[start_col + dc] = [rowspan - 1, toks]
+            fill_active()
+            max_cols = max(max_cols, len(row))
+            grid.append(row)
+        for row in grid:
+            while len(row) < max_cols:
+                row.append([])
+        return grid, max_cols
+
     headers: list[list[dict[str, Any]]] = []
     rows: list[list[list[dict[str, Any]]]] = []
     thead = table.find("thead")
     if thead:
-        tr = thead.find("tr")
-        if tr:
-            headers = [cell_tokens(c) for c in tr.find_all(["th", "td"], recursive=False)]
+        trs = thead.find_all("tr")
+        if trs:
+            hgrid, _ = expand_rows(trs)
+            headers = hgrid[0]
     body = table.find("tbody") or table
-    for tr in body.find_all("tr"):
-        if thead and tr in thead.find_all("tr"):
-            continue
-        cells = tr.find_all(["th", "td"], recursive=False)
-        if cells:
-            rows.append([cell_tokens(c) for c in cells])
+    trs = [tr for tr in body.find_all("tr") if not (thead and tr in thead.find_all("tr"))]
+    if trs:
+        rg, _ = expand_rows(trs)
+        rows = rg
+
+    # Elimina columnas completamente vacías (separadores visuales de OpenStax).
+    ncols = max([len(headers)] + [len(r) for r in rows] + [0])
+    if ncols:
+        for c in range(ncols - 1, -1, -1):
+            col_empty = all(
+                c >= len(r) or not r[c] or not any(t.get("type") != "text" or t.get("text", "").strip() for t in r[c])
+                for r in ([headers] if headers else []) + rows
+            )
+            if col_empty:
+                if len(headers) > c:
+                    headers.pop(c)
+                for r in rows:
+                    if len(r) > c:
+                        r.pop(c)
+    for r in rows:
+        while r and not r[-1]:
+            r.pop()
     return {
         "type": "table",
-        "headers": headers,
-        "rows": rows,
+        "headers": [h for h in headers],
+        "rows": [r for r in rows],
         "summary_en": table.get("data-summary") or "",
     }
 
@@ -481,9 +676,12 @@ def normalize_latex(tex: str) -> str:
 
     s = re.sub(r"(?<![\d.,])(\d{4,})(?!\d)", group_katex, s)
 
-    # Quita puntuación final que MathML a veces incluye dentro de la fórmula.
+    # Quita puntuación final que MathML a veces incluye dentro de la fórmula,
+    # sin romper `\left.` ni `\right.`.
+    s = s.replace(r"\right.", r"\right\x00DOT").replace(r"\left.", r"\left\x00DOT")
     s = re.sub(r"\s*\.\s*\)\s*$", "", s)
     s = re.sub(r"[.,;]+\s*$", "", s)
+    s = s.replace(r"\right\x00DOT", r"\right.").replace(r"\left\x00DOT", r"\left.")
     return s.strip()
 
 
@@ -542,9 +740,12 @@ def normalize_typst_math(tex: str, *, already_normalized: bool = False) -> str:
 
     s = re.sub(r'(?<![\d."])(\d{4,})(?!\d)', group_typst_plain, s)
 
-    # Quita puntuación final que MathML a veces incluye dentro de la fórmula.
+    # Quita puntuación final que MathML a veces incluye dentro de la fórmula,
+    # sin romper `\left.` ni `\right.`.
+    s = s.replace(r"\right.", r"\right\x00DOT").replace(r"\left.", r"\left\x00DOT")
     s = re.sub(r"\s*\.\s*\)\s*$", "", s)
     s = re.sub(r"[.,;]+\s*$", "", s)
+    s = s.replace(r"\right\x00DOT", r"\right.").replace(r"\left\x00DOT", r"\left.")
 
     # Nombres estándar de funciones hiperbólicas.
     s = s.replace(r"\sinh", "sinh").replace(r"\cosh", "cosh")
@@ -682,15 +883,20 @@ def remap_figures(
     return new_blocks, new_figs
 
 
-def extract(html_dir: str, out_path: str, slug_prefix: str) -> None:
+def extract(html_dir: str, out_path: str, slug_prefix: str, chapter: str = "1") -> None:
     pandoc = find_pandoc()
-    files = sorted(glob.glob(os.path.join(html_dir, "*.html")))
-    files = [f for f in files if not os.path.basename(f).startswith("1-introduction")]
+    files = sorted(glob.glob(os.path.join(html_dir, f"{chapter}-*.html")))
+    files = [
+        f
+        for f in files
+        if not os.path.basename(f).startswith(f"{chapter}-introduction")
+    ]
 
     def sort_key(f: str):
         slug = os.path.splitext(os.path.basename(f))[0]
         if slug.endswith("-review-exercises"):
-            return (1, 100, 0, slug)
+            review_chapter = slug.split("-", 1)[0]
+            return (int(review_chapter), 1000, 0, slug)
         m = re.match(r"(\d+)-(\d+)-", slug)
         return (int(m.group(1)), int(m.group(2)), 0, slug) if m else (1, 200, 0, slug)
 
@@ -700,13 +906,19 @@ def extract(html_dir: str, out_path: str, slug_prefix: str) -> None:
 
     for fpath in files:
         slug = os.path.splitext(os.path.basename(fpath))[0]
-        is_review = slug.endswith("-review-exercises")
+        is_review = slug.endswith(f"{chapter}-review-exercises")
         m = re.match(r"(\d+)-(\d+)-", slug)
         if is_review:
-            chapter, seccion, tipo = "1", "review-1", "repaso"
+            seccion, tipo = f"review-{chapter}", "repaso"
         else:
             assert m, slug
-            chapter, seccion, tipo = m.group(1), f"{m.group(1)}.{m.group(2)}", "regular"
+            exported_chapter, seccion, tipo = (
+                m.group(1),
+                f"{m.group(1)}.{m.group(2)}",
+                "regular",
+            )
+            if exported_chapter != chapter:
+                continue
 
         soup = BeautifulSoup(open(fpath, encoding="utf-8").read(), "lxml")
         cont = soup.select_one(".section-exercises") or soup.select_one(".review-exercises")
@@ -746,7 +958,7 @@ def extract(html_dir: str, out_path: str, slug_prefix: str) -> None:
                 # Elimina párrafos vacíos que sólo contienen la numeración.
                 all_figs: list[dict[str, Any]] = []
                 all_blocks: list[dict[str, Any]] = []
-                gi = group_index_for(seccion, numero)
+                gi = group_index_for(chapter, seccion, numero)
                 active_group = groups.get(f"{seccion}-g{gi}") if gi else None
                 if active_group is not None:
                     gblocks, gfigs = remap_figures(
@@ -763,7 +975,7 @@ def extract(html_dir: str, out_path: str, slug_prefix: str) -> None:
                     {
                         "id_externo": id_externo,
                         "identificacion": {
-                            "numero_ejercicio": numero,
+                            "numeros_ejercicio": [numero],
                             "seccion": seccion,
                             "capitulo": chapter,
                             "tipo_ejercicio": tipo,
@@ -803,7 +1015,7 @@ def extract(html_dir: str, out_path: str, slug_prefix: str) -> None:
     math = convert_math(registry.raw, pandoc)
     out = {
         "book": "openstax-calculus-volume-1",
-        "chapter": "1",
+        "chapter": chapter,
         "math": math,
         "exercises": exercises,
     }
@@ -821,8 +1033,9 @@ def main() -> None:
     ap.add_argument("--html-dir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--slug-prefix", default="openstax-calculus-volume-1")
+    ap.add_argument("--chapter", default="1")
     args = ap.parse_args()
-    extract(args.html_dir, args.out, args.slug_prefix)
+    extract(args.html_dir, args.out, args.slug_prefix, args.chapter)
 
 
 if __name__ == "__main__":

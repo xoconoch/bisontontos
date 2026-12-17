@@ -63,7 +63,10 @@ def main() -> None:
             if key not in ex or ex[key] in (None, "", [], {}):
                 errors.append(f"{eid}: falta {key}")
         ident = ex.get("identificacion") or {}
-        for k in ("numero_ejercicio", "seccion", "capitulo", "tipo_ejercicio"):
+        nums = ident.get("numeros_ejercicio")
+        if not isinstance(nums, list) or not nums or not all(isinstance(n, str) and n.strip() for n in nums):
+            errors.append(f"{eid}: identificacion.numeros_ejercicio inválido")
+        for k in ("seccion", "capitulo", "tipo_ejercicio"):
             if not isinstance(ident.get(k), str) or not ident.get(k):
                 errors.append(f"{eid}: identificacion.{k} inválido")
         if ident.get("tipo_ejercicio") not in ALLOWED_TIPO_EJ:

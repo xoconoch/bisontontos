@@ -223,52 +223,53 @@ func metadataFromES(m exerciseMetadataES) store.ExerciseMetadata {
 }
 
 type exerciseIdentificationES struct {
-	NumeroEjercicio string `json:"numero_ejercicio"`
-	Seccion         string `json:"seccion"`
-	Capitulo        string `json:"capitulo"`
-	TipoEjercicio   string `json:"tipo_ejercicio"`
+	NumerosEjercicio []string `json:"numeros_ejercicio"`
+	Seccion          string   `json:"seccion"`
+	Capitulo         string   `json:"capitulo"`
+	TipoEjercicio    string   `json:"tipo_ejercicio"`
 }
 
 func identificationToES(i store.ExerciseIdentification) exerciseIdentificationES {
+	nums := append([]string{}, i.NumerosEjercicio...)
 	return exerciseIdentificationES{
-		NumeroEjercicio: i.NumeroEjercicio,
-		Seccion:         i.Seccion,
-		Capitulo:        i.Capitulo,
-		TipoEjercicio:   i.TipoEjercicio,
+		NumerosEjercicio: nums,
+		Seccion:          i.Seccion,
+		Capitulo:         i.Capitulo,
+		TipoEjercicio:    i.TipoEjercicio,
 	}
 }
 
 func identificationFromES(i exerciseIdentificationES) store.ExerciseIdentification {
 	return store.ExerciseIdentification{
-		NumeroEjercicio: i.NumeroEjercicio,
-		Seccion:         i.Seccion,
-		Capitulo:        i.Capitulo,
-		TipoEjercicio:   i.TipoEjercicio,
+		NumerosEjercicio: append([]string{}, i.NumerosEjercicio...),
+		Seccion:          i.Seccion,
+		Capitulo:         i.Capitulo,
+		TipoEjercicio:    i.TipoEjercicio,
 	}
 }
 
 type exerciseReferenceES struct {
-	Texto                  string `json:"texto"`
-	Inicio                 int    `json:"inicio"`
-	Fin                    int    `json:"fin"`
-	Origen                 string `json:"origen"`
-	DestinoID              string `json:"destino_id,omitempty"`
-	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
-	DestinoTitulo          string `json:"destino_titulo,omitempty"`
-	DestinoNumeroEjercicio string `json:"destino_numero_ejercicio,omitempty"`
-	DestinoSeccion         string `json:"destino_seccion,omitempty"`
-	DestinoCapitulo        string `json:"destino_capitulo,omitempty"`
-	DestinoTipoEjercicio   string `json:"destino_tipo_ejercicio,omitempty"`
+	Texto                   string   `json:"texto"`
+	Inicio                  int      `json:"inicio"`
+	Fin                     int      `json:"fin"`
+	Origen                  string   `json:"origen"`
+	DestinoID               string   `json:"destino_id,omitempty"`
+	DestinoIDExterno        string   `json:"destino_id_externo,omitempty"`
+	DestinoTitulo           string   `json:"destino_titulo,omitempty"`
+	DestinoNumerosEjercicio []string `json:"destino_numeros_ejercicio,omitempty"`
+	DestinoSeccion          string   `json:"destino_seccion,omitempty"`
+	DestinoCapitulo         string   `json:"destino_capitulo,omitempty"`
+	DestinoTipoEjercicio    string   `json:"destino_tipo_ejercicio,omitempty"`
 }
 
 type exerciseRelatedES struct {
-	ID              string `json:"id"`
-	IDExterno       string `json:"id_externo,omitempty"`
-	Titulo          string `json:"titulo"`
-	NumeroEjercicio string `json:"numero_ejercicio"`
-	Seccion         string `json:"seccion"`
-	Capitulo        string `json:"capitulo"`
-	TipoEjercicio   string `json:"tipo_ejercicio"`
+	ID               string   `json:"id"`
+	IDExterno        string   `json:"id_externo,omitempty"`
+	Titulo           string   `json:"titulo"`
+	NumerosEjercicio []string `json:"numeros_ejercicio"`
+	Seccion          string   `json:"seccion"`
+	Capitulo         string   `json:"capitulo"`
+	TipoEjercicio    string   `json:"tipo_ejercicio"`
 }
 
 type exerciseFigureES struct {
@@ -332,7 +333,7 @@ func exerciseToES(ex store.Exercise) exerciseES {
 		refs = append(refs, exerciseReferenceES{
 			Texto: r.Texto, Inicio: r.Inicio, Fin: r.Fin, Origen: r.Origen,
 			DestinoID: r.DestinoID, DestinoIDExterno: r.DestinoIDExterno,
-			DestinoTitulo: r.DestinoTitulo, DestinoNumeroEjercicio: r.DestinoNumeroEjercicio,
+			DestinoTitulo: r.DestinoTitulo, DestinoNumerosEjercicio: r.DestinoNumerosEjercicio,
 			DestinoSeccion: r.DestinoSeccion, DestinoCapitulo: r.DestinoCapitulo,
 			DestinoTipoEjercicio: r.DestinoTipoEjercicio,
 		})
@@ -341,7 +342,7 @@ func exerciseToES(ex store.Exercise) exerciseES {
 	for _, r := range ex.Related {
 		related = append(related, exerciseRelatedES{
 			ID: r.ID, IDExterno: r.ExternalID, Titulo: r.Title,
-			NumeroEjercicio: r.NumeroEjercicio, Seccion: r.Seccion,
+			NumerosEjercicio: r.NumerosEjercicio, Seccion: r.Seccion,
 			Capitulo: r.Capitulo, TipoEjercicio: r.TipoEjercicio,
 		})
 	}

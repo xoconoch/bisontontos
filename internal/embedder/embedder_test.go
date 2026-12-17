@@ -36,7 +36,7 @@ func TestWorkerEmbedsPendingExercises(t *testing.T) {
 		Typst: "Resuelve $x$",
 		Katex: "Resuelve \\(x\\).",
 		Identification: store.ExerciseIdentification{
-			NumeroEjercicio: "1", Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
+			NumerosEjercicio: []string{"1"}, Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
 		},
 		Metadata: store.ExerciseMetadata{
 			Authors: "A", Title: "T", Year: 2020, Locator: "1",

@@ -106,7 +106,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 		"katex":      `Resuelve \(x^2 = 9\).`,
 		"resumen":    "Problema de álgebra sobre ecuaciones cuadráticas: resolver una ecuación de segundo grado.",
 		"identificacion": map[string]any{
-			"numero_ejercicio": "1", "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
+			"numeros_ejercicio": []string{"1"}, "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
 		},
 		"pedagogico": map[string]any{
 			"dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Raíces",

@@ -12,7 +12,7 @@ func testExerciseInput(katex string) ExerciseInput {
 		Typst: "Resuelve $x$",
 		Katex: katex,
 		Identification: ExerciseIdentification{
-			NumeroEjercicio: "1", Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
+			NumerosEjercicio: []string{"1"}, Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
 		},
 		Metadata: ExerciseMetadata{
 			Authors:          "OpenStax",

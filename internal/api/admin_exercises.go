@@ -14,8 +14,15 @@ const scopeExercisesWrite = "ejercicios:escribir"
 
 func validateManualExercise(in store.ExerciseInput) error {
 	ident := in.Identification
+	if len(ident.NumerosEjercicio) == 0 {
+		return errors.New("identificacion.numeros_ejercicio es obligatorio")
+	}
+	for _, n := range ident.NumerosEjercicio {
+		if strings.TrimSpace(n) == "" {
+			return errors.New("identificacion.numeros_ejercicio contiene un valor vacío")
+		}
+	}
 	for _, field := range [][2]string{
-		{"numero_ejercicio", ident.NumeroEjercicio},
 		{"seccion", ident.Seccion},
 		{"capitulo", ident.Capitulo},
 		{"tipo_ejercicio", ident.TipoEjercicio},

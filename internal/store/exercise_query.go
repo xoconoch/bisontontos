@@ -114,30 +114,29 @@ func extractPedList(ped map[string]any, key string) string {
 }
 
 type exerciseMeta struct {
-	Dominio         string
-	DominioLabel    string
-	Tema            string
-	TemaLabel       string
-	Subtema         string
-	Nivel           string
-	NivelLabel      string
-	Tipo            string
-	TipoLabel       string
-	Competencias    string
-	PalabrasClave   string
-	Sinonimos       string
-	Prerequisitos   string
-	Autores         string
-	Titulo          string
-	Editorial       string
-	Licencia        string
-	Idioma          string
-	IdiomaLabel     string
-	Anio            int
-	NumeroEjercicio string
-	Seccion         string
-	Capitulo        string
-	TipoEjercicio   string
+	Dominio       string
+	DominioLabel  string
+	Tema          string
+	TemaLabel     string
+	Subtema       string
+	Nivel         string
+	NivelLabel    string
+	Tipo          string
+	TipoLabel     string
+	Competencias  string
+	PalabrasClave string
+	Sinonimos     string
+	Prerequisitos string
+	Autores       string
+	Titulo        string
+	Editorial     string
+	Licencia      string
+	Idioma        string
+	IdiomaLabel   string
+	Anio          int
+	Seccion       string
+	Capitulo      string
+	TipoEjercicio string
 }
 
 func buildExerciseMeta(pedJSON string, m ExerciseMetadata, ident ExerciseIdentification) exerciseMeta {
@@ -147,30 +146,29 @@ func buildExerciseMeta(pedJSON string, m ExerciseMetadata, ident ExerciseIdentif
 		ped = map[string]any{}
 	}
 	return exerciseMeta{
-		Dominio:         extractPedString(ped, "dominio"),
-		DominioLabel:    extractPedLabel(ped, "dominio"),
-		Tema:            extractPedString(ped, "tema"),
-		TemaLabel:       extractPedLabel(ped, "tema"),
-		Subtema:         extractPedString(ped, "subtema"),
-		Nivel:           extractPedString(ped, "nivel"),
-		NivelLabel:      extractPedLabel(ped, "nivel"),
-		Tipo:            extractPedString(ped, "tipo"),
-		TipoLabel:       extractPedLabel(ped, "tipo"),
-		Competencias:    extractPedList(ped, "competencias"),
-		PalabrasClave:   extractPedList(ped, "palabras_clave"),
-		Sinonimos:       extractPedList(ped, "sinonimos"),
-		Prerequisitos:   extractPedList(ped, "prerequisitos"),
-		Autores:         normalizeFilterValue(m.Authors),
-		Titulo:          normalizeFilterValue(m.Title),
-		Editorial:       normalizeFilterValue(m.Publisher),
-		Licencia:        normalizeFilterValue(m.License),
-		Idioma:          normalizeFilterValue(m.OriginalLanguage),
-		IdiomaLabel:     strings.TrimSpace(m.OriginalLanguage),
-		Anio:            m.Year,
-		NumeroEjercicio: normalizeReferenceNumber(ident.NumeroEjercicio),
-		Seccion:         normalizeFilterValue(ident.Seccion),
-		Capitulo:        normalizeFilterValue(ident.Capitulo),
-		TipoEjercicio:   normalizeFilterValue(ident.TipoEjercicio),
+		Dominio:       extractPedString(ped, "dominio"),
+		DominioLabel:  extractPedLabel(ped, "dominio"),
+		Tema:          extractPedString(ped, "tema"),
+		TemaLabel:     extractPedLabel(ped, "tema"),
+		Subtema:       extractPedString(ped, "subtema"),
+		Nivel:         extractPedString(ped, "nivel"),
+		NivelLabel:    extractPedLabel(ped, "nivel"),
+		Tipo:          extractPedString(ped, "tipo"),
+		TipoLabel:     extractPedLabel(ped, "tipo"),
+		Competencias:  extractPedList(ped, "competencias"),
+		PalabrasClave: extractPedList(ped, "palabras_clave"),
+		Sinonimos:     extractPedList(ped, "sinonimos"),
+		Prerequisitos: extractPedList(ped, "prerequisitos"),
+		Autores:       normalizeFilterValue(m.Authors),
+		Titulo:        normalizeFilterValue(m.Title),
+		Editorial:     normalizeFilterValue(m.Publisher),
+		Licencia:      normalizeFilterValue(m.License),
+		Idioma:        normalizeFilterValue(m.OriginalLanguage),
+		IdiomaLabel:   strings.TrimSpace(m.OriginalLanguage),
+		Anio:          m.Year,
+		Seccion:       normalizeFilterValue(ident.Seccion),
+		Capitulo:      normalizeFilterValue(ident.Capitulo),
+		TipoEjercicio: normalizeFilterValue(ident.TipoEjercicio),
 	}
 }
 
@@ -186,8 +184,8 @@ func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, p
 		nivel, nivel_label, tipo, tipo_label, competencias, palabras_clave,
 		sinonimos, prerequisitos, autores, titulo, editorial, licencia,
 		idioma, idioma_label, anio,
-		numero_ejercicio, seccion, capitulo, tipo_ejercicio
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		seccion, capitulo, tipo_ejercicio
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 	ON CONFLICT(exercise_id) DO UPDATE SET
 		dominio=excluded.dominio, dominio_label=excluded.dominio_label,
 		tema=excluded.tema, tema_label=excluded.tema_label, subtema=excluded.subtema,
@@ -198,14 +196,14 @@ func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, p
 		autores=excluded.autores, titulo=excluded.titulo, editorial=excluded.editorial,
 		licencia=excluded.licencia, idioma=excluded.idioma,
 		idioma_label=excluded.idioma_label, anio=excluded.anio,
-		numero_ejercicio=excluded.numero_ejercicio, seccion=excluded.seccion,
-		capitulo=excluded.capitulo, tipo_ejercicio=excluded.tipo_ejercicio`,
+		seccion=excluded.seccion, capitulo=excluded.capitulo,
+		tipo_ejercicio=excluded.tipo_ejercicio`,
 		id, meta.Dominio, meta.DominioLabel, meta.Tema, meta.TemaLabel, meta.Subtema,
 		meta.Nivel, meta.NivelLabel, meta.Tipo, meta.TipoLabel,
 		meta.Competencias, meta.PalabrasClave, meta.Sinonimos, meta.Prerequisitos,
 		meta.Autores, meta.Titulo, meta.Editorial, meta.Licencia,
 		meta.Idioma, meta.IdiomaLabel, meta.Anio,
-		meta.NumeroEjercicio, meta.Seccion, meta.Capitulo, meta.TipoEjercicio); err != nil {
+		meta.Seccion, meta.Capitulo, meta.TipoEjercicio); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM exercise_fts_trigram WHERE rowid=?`, rowid); err != nil {
@@ -244,7 +242,7 @@ func (s *Store) syncExerciseQueryIndexes() error {
 	}
 	rows, err := tx.Query(`SELECT rowid, id, katex, summary, pedagogical_json, authors, title, edition, publisher,
 		year, locator, url, license, license_url, original_language, attribution,
-		numero_ejercicio, seccion, capitulo, tipo_ejercicio FROM exercises`)
+		seccion, capitulo, tipo_ejercicio FROM exercises`)
 	if err != nil {
 		return err
 	}
@@ -264,7 +262,7 @@ func (s *Store) syncExerciseQueryIndexes() error {
 			&r.m.Authors, &r.m.Title, &r.m.Edition, &r.m.Publisher, &r.m.Year,
 			&r.m.Locator, &r.m.URL, &r.m.License, &r.m.LicenseURL,
 			&r.m.OriginalLanguage, &r.m.Attribution,
-			&r.ident.NumeroEjercicio, &r.ident.Seccion, &r.ident.Capitulo, &r.ident.TipoEjercicio); err != nil {
+			&r.ident.Seccion, &r.ident.Capitulo, &r.ident.TipoEjercicio); err != nil {
 			rows.Close()
 			return err
 		}
@@ -276,6 +274,11 @@ func (s *Store) syncExerciseQueryIndexes() error {
 	}
 	rows.Close()
 	for _, r := range all {
+		nums, err := loadExerciseNumbers(tx, r.id)
+		if err != nil {
+			return err
+		}
+		r.ident.NumerosEjercicio = nums
 		indexText := exerciseIndexText(r.katex, r.summ, r.ped)
 		if err := upsertExerciseQueryIndexTx(tx, r.id, r.rowid, indexText, r.ped, r.m, r.ident); err != nil {
 			return err
@@ -348,10 +351,10 @@ func buildExerciseFilterWhere(f ExerciseFilters, exclude string) (string, []any)
 		if vals := normalizeFilterList(f.Ejercicio); len(vals) > 0 {
 			parts := make([]string, len(vals))
 			for i, v := range vals {
-				parts[i] = "m.numero_ejercicio = ?"
+				parts[i] = "?"
 				args = append(args, normalizeReferenceNumber(v))
 			}
-			clauses = append(clauses, "("+strings.Join(parts, " OR ")+")")
+			clauses = append(clauses, "EXISTS (SELECT 1 FROM exercise_numbers en WHERE en.exercise_id = m.exercise_id AND en.numero_normalizado IN ("+strings.Join(parts, ",")+"))")
 		}
 	}
 	addMultiExact("m.seccion", "seccion", f.Seccion)

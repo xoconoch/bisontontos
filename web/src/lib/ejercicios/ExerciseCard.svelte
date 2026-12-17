@@ -21,10 +21,22 @@
 
   function relatedHref(item) {
     const params = new URLSearchParams();
-    if (item.numero_ejercicio) params.set('ejercicio', item.numero_ejercicio);
+    const nums = Array.isArray(item.numeros_ejercicio) ? item.numeros_ejercicio : [];
+    if (nums.length) params.set('ejercicio', nums[0]);
     if (item.seccion) params.set('seccion', item.seccion);
     if (item.titulo) params.set('titulo', item.titulo);
     return `/ejercicios?${params.toString()}`;
+  }
+
+  function formatNumbers(nums) {
+    const arr = (Array.isArray(nums) ? nums : []).map(String).filter(Boolean);
+    if (!arr.length) return '';
+    if (arr.length === 1) return arr[0];
+    const ints = arr.map(Number);
+    if (ints.every(Number.isInteger) && ints.every((v, i) => i === 0 || v === ints[i - 1] + 1)) {
+      return `${arr[0]}–${arr[arr.length - 1]}`;
+    }
+    return arr.join(', ');
   }
 </script>
 
@@ -62,7 +74,9 @@
             <a href={relatedHref(item)}>
               {item.titulo}
               {#if item.seccion}· §{item.seccion}{/if}
-              {#if item.numero_ejercicio}, ejercicio {item.numero_ejercicio}{/if}
+              {#if item.numeros_ejercicio?.length}
+                {#if item.numeros_ejercicio.length > 1}, ejercicios {formatNumbers(item.numeros_ejercicio)}{:else}, ejercicio {item.numeros_ejercicio[0]}{/if}
+              {/if}
             </a>
           </li>
         {/each}

@@ -336,12 +336,25 @@ def build_exercise_payload(
             entry["leyenda"] = data["leyenda"]
         figuras.append(entry)
 
-    seccion = src_ex["identificacion"]["seccion"]
-    numero = src_ex["identificacion"]["numero_ejercicio"]
+    ident = src_ex["identificacion"]
+    seccion = ident["seccion"]
+    numeros = [str(n) for n in ident["numeros_ejercicio"]]
     if seccion.startswith("review-"):
-        ubicacion = f"Review Exercises, capítulo {src_ex['identificacion']['capitulo']}, ejercicio {numero}"
+        prefijo = f"Review Exercises, capítulo {ident['capitulo']}, "
     else:
-        ubicacion = f"§{seccion}, ejercicio {numero}"
+        prefijo = f"§{seccion}, "
+    if len(numeros) == 1:
+        ubicacion = prefijo + f"ejercicio {numeros[0]}"
+    else:
+        try:
+            ints = [int(n) for n in numeros]
+            if all(ints[i] == ints[i - 1] + 1 for i in range(1, len(ints))):
+                etiqueta = f"ejercicios {numeros[0]}–{numeros[-1]}"
+            else:
+                etiqueta = "ejercicios " + ", ".join(numeros)
+        except ValueError:
+            etiqueta = "ejercicios " + ", ".join(numeros)
+        ubicacion = prefijo + etiqueta
     metadatos = dict(METADATOS_BASE)
     metadatos["ubicacion"] = ubicacion
 

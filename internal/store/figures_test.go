@@ -105,7 +105,7 @@ func TestManualRelationsAndReanchor(t *testing.T) {
 
 	newEx := func(num, katex string) ExerciseInput {
 		in := testExerciseInput(katex)
-		in.Identification = ExerciseIdentification{NumeroEjercicio: num, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular"}
+		in.Identification = ExerciseIdentification{NumerosEjercicio: []string{num}, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular"}
 		in.Metadata.Title = "Calculus Volume 1"
 		return in
 	}

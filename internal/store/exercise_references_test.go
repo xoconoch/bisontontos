@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseExerciseReferences(t *testing.T) {
-	ident := ExerciseIdentification{NumeroEjercicio: "384", Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular"}
+	ident := ExerciseIdentification{NumerosEjercicio: []string{"384"}, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular"}
 	text := `Tome la derivada de la expresión anterior. Consulte el ejercicio 21(A) y \(\text{ejercicio 99}\).`
 	refs := parseExerciseReferences(text, "Calculus Volume 1", ident)
 	if len(refs) != 2 {
@@ -36,7 +36,7 @@ func TestIdentificationReferencesAndGroupedFilters(t *testing.T) {
 	newInput := func(num, katex string) ExerciseInput {
 		in := testExerciseInput(katex)
 		in.Identification = ExerciseIdentification{
-			NumeroEjercicio: num, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular",
+			NumerosEjercicio: []string{num}, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular",
 		}
 		in.Metadata.Title = "Calculus Volume 1"
 		in.Metadata.Locator = "§6.9, ejercicio " + num
@@ -50,7 +50,7 @@ func TestIdentificationReferencesAndGroupedFilters(t *testing.T) {
 		t.Fatal("se esperaba error por identificación vacía")
 	}
 	invalid.Identification = ExerciseIdentification{
-		NumeroEjercicio: "1", Seccion: "1", Capitulo: "1", TipoEjercicio: "otro",
+		NumerosEjercicio: []string{"1"}, Seccion: "1", Capitulo: "1", TipoEjercicio: "otro",
 	}
 	if _, err := st.CreateExercise(invalid); err == nil {
 		t.Fatal("se esperaba error por tipo_ejercicio inválido")
@@ -86,7 +86,7 @@ func TestIdentificationReferencesAndGroupedFilters(t *testing.T) {
 	}
 	if len(gotPrev.References) != 1 || gotPrev.References[0].DestinoID != target.ID ||
 		gotPrev.References[0].Texto != "expresión anterior" ||
-		gotPrev.References[0].DestinoNumeroEjercicio != "383" ||
+		len(gotPrev.References[0].DestinoNumerosEjercicio) != 1 || gotPrev.References[0].DestinoNumerosEjercicio[0] != "383" ||
 		gotPrev.References[0].DestinoSeccion != "6.9" ||
 		gotPrev.References[0].DestinoTitulo != "Calculus Volume 1" {
 		t.Fatalf("referencia resuelta inesperada: %+v", gotPrev.References)

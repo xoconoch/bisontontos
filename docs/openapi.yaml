@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API de Bisontontos
-  version: 1.0.4
+  version: 1.0.5
   description: |
     API HTTP de Bisontontos. Todas las rutas viven bajo `/api`; las lecturas
     públicas y escrituras ciudadanas no requieren sesión, y todo lo autenticado
@@ -25,7 +25,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  version: { type: string, example: '1.0.4' }
+                  version: { type: string, example: '1.0.5' }
                   clave_sitio_turnstile: { type: string }
                   materias:
                     type: array
@@ -1286,6 +1286,18 @@ components:
         materia: { type: string }
         estado: { type: string, enum: [visible, oculta] }
         creado_en: { type: string }
+    IdentificacionEjercicio:
+      type: object
+      required: [numeros_ejercicio, seccion, capitulo, tipo_ejercicio]
+      properties:
+        numeros_ejercicio:
+          type: array
+          minItems: 1
+          items: { type: string }
+          example: ["46", "47", "48", "49"]
+        seccion: { type: string }
+        capitulo: { type: string }
+        tipo_ejercicio: { type: string, enum: [regular, adicional, repaso] }
     Ejercicio:
       type: object
       properties:
@@ -1295,7 +1307,7 @@ components:
         katex: { type: string }
         resumen: { type: string }
         pedagogico: { type: object }
-        identificacion: { type: object }
+        identificacion: { $ref: '#/components/schemas/IdentificacionEjercicio' }
         metadatos: { type: object }
         figuras: { type: array, items: { $ref: '#/components/schemas/FiguraEjercicio' } }
         embebido: { type: boolean }
@@ -1318,7 +1330,7 @@ components:
         typst: { type: string }
         katex: { type: string }
         resumen: { type: string }
-        identificacion: { type: object }
+        identificacion: { $ref: '#/components/schemas/IdentificacionEjercicio' }
         figuras: { type: array, items: { $ref: '#/components/schemas/FiguraEjercicio' } }
         pedagogico:
           type: object

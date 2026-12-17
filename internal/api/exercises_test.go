@@ -16,7 +16,7 @@ func exercisePayload(katex string) map[string]any {
 		"katex":   katex,
 		"resumen": "Problema de álgebra sobre ecuaciones cuadráticas y factorización.",
 		"identificacion": map[string]any{
-			"numero_ejercicio": "1", "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
+			"numeros_ejercicio": []string{"1"}, "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
 		},
 		"pedagogico": map[string]any{
 			"dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Factorización",
@@ -202,7 +202,7 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 		Katex:   `Resuelve \(x^2 = 9\).`,
 		Summary: "Problema de álgebra sobre ecuaciones cuadráticas y raíces.",
 		Identification: store.ExerciseIdentification{
-			NumeroEjercicio: "1", Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
+			NumerosEjercicio: []string{"1"}, Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
 		},
 		Pedagogical: json.RawMessage(`{
 			"dominio":"Álgebra","tema":"Ecuaciones cuadráticas","subtema":"Raíces",
@@ -232,7 +232,7 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 	}`)
 	calc.Metadata.Title = "Discrete Math"
 	calc.Metadata.Authors = "Rosen"
-	calc.Identification.NumeroEjercicio = "1"
+	calc.Identification.NumerosEjercicio = []string{"1"}
 	ex2, err := srv.Store.CreateExercise(calc)
 	if err != nil {
 		t.Fatal(err)
@@ -316,7 +316,7 @@ func TestExerciseIdentificationFiltersAndReferences(t *testing.T) {
 			Katex:   katex,
 			Summary: "Ejercicio de cálculo sobre funciones hiperbólicas.",
 			Identification: store.ExerciseIdentification{
-				NumeroEjercicio: num, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular",
+				NumerosEjercicio: []string{num}, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular",
 			},
 			Pedagogical: json.RawMessage(`{
 				"dominio":"Cálculo","tema":"Funciones hiperbólicas","subtema":"Identidades",
@@ -356,19 +356,19 @@ func TestExerciseIdentificationFiltersAndReferences(t *testing.T) {
 		Elementos []struct {
 			ID             string `json:"id"`
 			Identificacion struct {
-				NumeroEjercicio string `json:"numero_ejercicio"`
-				Seccion         string `json:"seccion"`
-				Capitulo        string `json:"capitulo"`
-				TipoEjercicio   string `json:"tipo_ejercicio"`
+				NumerosEjercicio []string `json:"numeros_ejercicio"`
+				Seccion          string   `json:"seccion"`
+				Capitulo         string   `json:"capitulo"`
+				TipoEjercicio    string   `json:"tipo_ejercicio"`
 			} `json:"identificacion"`
 			Referencias []struct {
-				Texto                  string `json:"texto"`
-				Inicio                 int    `json:"inicio"`
-				Fin                    int    `json:"fin"`
-				DestinoID              string `json:"destino_id"`
-				DestinoTitulo          string `json:"destino_titulo"`
-				DestinoNumeroEjercicio string `json:"destino_numero_ejercicio"`
-				DestinoSeccion         string `json:"destino_seccion"`
+				Texto                   string   `json:"texto"`
+				Inicio                  int      `json:"inicio"`
+				Fin                     int      `json:"fin"`
+				DestinoID               string   `json:"destino_id"`
+				DestinoTitulo           string   `json:"destino_titulo"`
+				DestinoNumerosEjercicio []string `json:"destino_numeros_ejercicio"`
+				DestinoSeccion          string   `json:"destino_seccion"`
 			} `json:"referencias"`
 		} `json:"elementos"`
 	}
@@ -376,7 +376,7 @@ func TestExerciseIdentificationFiltersAndReferences(t *testing.T) {
 	if len(out.Elementos) != 2 || out.Elementos[0].ID != target.ID || out.Elementos[1].ID != source.ID {
 		t.Fatalf("orden agrupado inesperado: %s", rec.Body.String())
 	}
-	if out.Elementos[0].Identificacion.NumeroEjercicio != "383" ||
+	if len(out.Elementos[0].Identificacion.NumerosEjercicio) != 1 || out.Elementos[0].Identificacion.NumerosEjercicio[0] != "383" ||
 		out.Elementos[0].Identificacion.Seccion != "6.9" ||
 		out.Elementos[0].Identificacion.Capitulo != "6" ||
 		out.Elementos[0].Identificacion.TipoEjercicio != "regular" {
@@ -385,7 +385,7 @@ func TestExerciseIdentificationFiltersAndReferences(t *testing.T) {
 	if len(out.Elementos[1].Referencias) != 1 ||
 		out.Elementos[1].Referencias[0].Texto != "expresión anterior" ||
 		out.Elementos[1].Referencias[0].DestinoID != target.ID ||
-		out.Elementos[1].Referencias[0].DestinoNumeroEjercicio != "383" ||
+		len(out.Elementos[1].Referencias[0].DestinoNumerosEjercicio) != 1 || out.Elementos[1].Referencias[0].DestinoNumerosEjercicio[0] != "383" ||
 		out.Elementos[1].Referencias[0].DestinoSeccion != "6.9" ||
 		out.Elementos[1].Referencias[0].DestinoTitulo != "Calculus Volume 1" {
 		t.Fatalf("referencias inesperadas: %s", rec.Body.String())

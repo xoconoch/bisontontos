@@ -21,7 +21,7 @@ Devuelve **únicamente un objeto JSON válido** con la forma `{"ejercicios": [..
 {
   "id_externo": "slug-estable-opcional",
   "identificacion": {
-    "numero_ejercicio": "384",
+    "numeros_ejercicio": ["384"],
     "seccion": "6.9",
     "capitulo": "6",
     "tipo_ejercicio": "regular | adicional | repaso"
@@ -115,20 +115,47 @@ Devuelve **únicamente un objeto JSON válido** con la forma `{"ejercicios": [..
 - **Concordancia singular/plural al volver autocontenido un ejercicio:** adapta la gramática de la instrucción general al número de objetos que realmente aparecen en **ese** ejercicio. Si la instrucción del conjunto habla de «cada una de las gráficas dadas», «cada gráfica», «cada ecuación» o similar, pero el ejercicio contiene una sola gráfica, una sola tabla, una sola ecuación o una sola función, redacta en singular («la gráfica dada», «la gráfica», «la ecuación dada», «determina lo siguiente:»). No dejes frases como «cada una de las gráficas dadas» cuando solo se muestra una gráfica, ni «cada gráfica es de la forma…» cuando el ejercicio pide la ecuación de una única gráfica. Mantén el plural solo cuando dentro del mismo ejercicio sí haya varios objetos o incisos que lo justifiquen (por ejemplo, un par de funciones o varios resultados `a.`, `b.`, `c.`).
   - Ejemplo: instrucción de conjunto «Use the vertical line test to determine whether each of the given graphs represents a function…» + ejercicio con una sola gráfica → «Usa la prueba de la recta vertical para determinar si la gráfica dada representa una función. Supón que la gráfica continúa en ambos extremos… Si la gráfica representa una función, determina lo siguiente:», integrando después los incisos.
   - Evita calcos como «Evalúa los valores funcionales dados en \( \sin(-\frac{3\pi}{4}) \)» para un único valor. Redacta en singular y con español natural: «Evalúa la expresión trigonométrica \( \sin(-\frac{3\pi}{4}) \)» o «Evalúa \( \sin(-\frac{3\pi}{4}) \)».
-- **Formato de incisos:** cuando el ejercicio tenga incisos (`a.`, `b.`, `c.`, …), coloca **cada inciso en su propia línea** tanto en `typst` como en `katex`, usando `\n` (o `\n\n` si se quiere separar visualmente cada inciso). No los presentes corridos en un mismo párrafo («a. … b. … c. …»). Conserva la etiqueta de cada inciso, su contenido, el orden y la puntuación; si en la fuente venían en línea, reescríbelos con saltos de línea sin cambiar el enunciado. No confundas con incisos las referencias del tipo «el inciso a.», «la parte b.» ni abreviaturas como «a. m.» / «p. m.»: esas expresiones deben permanecer en la misma línea de la oración a la que pertenecen.
+- **Formato de incisos:** cuando el ejercicio tenga incisos (`a.`, `b.`, `c.`, …), coloca **cada inciso en su propia línea** tanto en `typst` como en `katex`, usando `\n` (o `\n\n` si se quiere separar visualmente cada inciso). No los presentes corridos en un mismo párrafo («a. … b. … c. …»). Conserva la etiqueta de cada inciso, su contenido, el orden y la puntuación; si en la fuente venían en línea, reescríbelos con saltos de línea sin cambiar el enunciado. No confundas con incisos las referencias del tipo «el inciso a.», «la parte b.» ni abreviaturas como «a. m.» / «p. m.»: esas expresiones deben permanecer en la misma línea de la oración a la que pertenecen. En ejercicios agrupados (ver §1.3), conserva la numeración original de cada elemento en su propia línea (`46. …`, `47. …`, …) en vez de convertirla a incisos `a.`, `b.`, etc.
+- **Figuras opcionales:** si el ejercicio incluye figuras y la fuente proporciona una URL pública o una figura ya subida, decláralas en `figuras` (máximo 8) con `id` local único, `alt` obligatorio, `leyenda` opcional y exactamente una fuente (`figura_id` o `url`). No inventes URLs ni figuras. Si quieres que una figura aparezca dentro del enunciado, inserta el marcador `{{figura:fig-1}}` en `typst` y `katex`; si no hay marcador, la figura se mostrará después del enunciado. Los campos `typst` y `katex` siguen siendo el enunciado copiable.
 - Limpia artefactos de extracción como expresiones o frases duplicadas (por ejemplo `senoh(2x).senoh(2x)`) y normaliza variantes ortográficas de funciones a su nombre estándar (por ejemplo «senoh» o «senh» → `sinh`) sin cambiar el significado matemático. Si la intención no es clara o el símbolo es ambiguo, repórtalo como contexto faltante en lugar de adivinar.
 
 - **Figuras opcionales:** si el ejercicio incluye figuras y la fuente proporciona una URL pública o una figura ya subida, decláralas en `figuras` (máximo 8) con `id` local único, `alt` obligatorio, `leyenda` opcional y exactamente una fuente (`figura_id` o `url`). No inventes URLs ni figuras. Si quieres que una figura aparezca dentro del enunciado, inserta el marcador `{{figura:fig-1}}` en `typst` y `katex`; si no hay marcador, la figura se mostrará después del enunciado. Los campos `typst` y `katex` siguen siendo el enunciado copiable.
 
 ### 1.2 Identificación estructurada (obligatoria)
 
-Todos los ejercicios deben incluir el objeto `identificacion` con los cuatro campos como cadenas no vacías:
-- `numero_ejercicio`: número o clave del ejercicio en la fuente (`"384"`, `"21(A)"`); escribe solo el número o clave, sin la palabra «ejercicio».
+Todos los ejercicios deben incluir el objeto `identificacion` con estos campos:
+- `numeros_ejercicio`: arreglo no vacío de cadenas con el número o clave de cada ejercicio de la fuente en orden (`["384"]`, `["21(A)"]`, `["46", "47", "48", "49"]`); escribe solo el número o clave, sin la palabra «ejercicio». Para un ejercicio individual el arreglo tiene un solo elemento; para un conjunto colapsado contiene todos sus números (ver §1.3). No uses el campo singular `numero_ejercicio`.
 - `seccion`: sección de la obra (`"6.9"`, `"4.5"`, `"review-1"`).
 - `capitulo`: capítulo de la obra (`"6"`, `"1"`).
 - `tipo_ejercicio`: exactamente uno de `"regular"`, `"adicional"` o `"repaso"`.
 
 La identificación debe ser coherente con `metadatos.ubicacion` y `id_externo`. Si la fuente no permite determinar alguno de estos datos, detente y repórtalo; no inventes valores.
+
+### 1.3 Ejercicios agrupados o conjuntos numerados
+
+Cuando varios ejercicios numerados de la fuente comparten un mismo enunciado, instrucción, gráfica, tabla o contexto y cada número aporta solo una afirmación, inciso o elemento de una misma tarea, **no los separes en tarjetas individuales** repitiendo el contexto y dejando incompleto el conjunto. Preséntalos como **un solo ejercicio**:
+
+- `identificacion.numeros_ejercicio` contiene todos los números de origen en orden (`["46", "47", "48", "49"]`).
+- `typst` y `katex` incluyen el contexto compartido **una sola vez**, la figura o tabla compartida **una sola vez** y **todas** las afirmaciones/incisos del conjunto, cada una en su propia línea con su **numeración original** (`46. …`, `47. …`, `48. …`, `49. …`). Conserva todos los marcadores de fórmula, figura y tabla de todos los ejercicios agrupados, cada uno exactamente una vez.
+- `resumen` y `pedagogico` describen la tarea completa del conjunto, no solo una de sus afirmaciones.
+- `metadatos.ubicacion` usa el plural y el rango o lista: `§2.2, ejercicios 46–49` (o `§2.2, ejercicios 46, 48` si no son consecutivos); en repaso, `Review Exercises, capítulo 2, ejercicios 208–211`.
+- `id_externo`: si la fuente no trae uno, usa un slug estable con el rango (`openstax-calculus-volume-1-2-2-ej-46-49`). Si la entrada trae `id_externo` individuales para cada número, el colapsado usa un slug nuevo con el rango y no conserva los individuales.
+- Las referencias a cualquier número del conjunto (por ejemplo «el ejercicio 47») resuelven a esta tarjeta. «El ejercicio anterior» se calcula restando 1 al número menor del origen; así, desde el ejercicio 50 apunta al 49 y resuelve a la tarjeta 46–49. Desde una tarjeta con números 46–49, «el ejercicio anterior» apunta al 45.
+
+**Cuándo NO colapsar:** no colapses ejercicios que, aunque compartan una gráfica o un contexto, son problemas independientes con su propio trabajo (por ejemplo, cada uno pide evaluar un límite distinto sobre la misma gráfica, o cada uno da una función distinta para clasificar su discontinuidad). En esos casos mantén una tarjeta por número, pero cada tarjeta debe incluir el contexto compartido necesario y no repetir instrucciones que no apliquen. Tampoco confundas los incisos `a.`, `b.`, `c.` de un mismo ejercicio con ejercicios numerados independientes: los incisos viven dentro de una sola tarjeta.
+
+Ejemplo de conjunto a colapsar (la instrucción y la gráfica se comparten; 46–49 son afirmaciones de una misma tarea):
+
+```text
+In the following exercises, consider the graph of y = f(x) shown here. Which of the statements about y = f(x) are true and which are false? Explain why a statement is false.
+[gráfica]
+46. lim_{x→10} f(x) = 0
+47. lim_{x→-2+} f(x) = 5
+48. lim_{x→-8} f(x) = f(-8)
+49. lim_{x→6} f(x) = 5
+```
+
+Salida esperada: **un** elemento con `"numeros_ejercicio": ["46", "47", "48", "49"]`, la instrucción traducida, la gráfica una vez y las cuatro líneas `46. …` a `49. …`.
 
 ### 2. `resumen`: texto para búsqueda semántica
 
@@ -167,12 +194,12 @@ Reglas de la metadata pedagógica:
 - `url_licencia` debe ser una URL `http://` o `https://`; `url`, si existe, también.
 - `idioma_original` debe ser un código BCP 47 como `"es"`, `"en"`, `"de"`; es el idioma de la **fuente original**, no el del enunciado traducido.
 - `atribucion`: por ejemplo `"Traducción propia"` o `"Elaboración propia para pruebas"`.
-- `ubicacion`: capítulo, sección, página o número de ejercicio de la fuente.
+- `ubicacion`: capítulo, sección, página o número de ejercicio de la fuente. Usa singular para un número (`§2.5, ejercicio 8`) y plural con rango o lista para un conjunto colapsado (`§2.2, ejercicios 46–49`).
 
 ### 5. `id_externo`
 
-- Si el ejercicio de origen ya trae un `id_externo`, consérvalo tal cual.
-- Si no lo trae, genera un slug estable y único por fuente, en minúsculas, sin acentos ni espacios (por ejemplo `openstax-algebra-2e-2-5-ej-8`). No lo cambies en reenvíos del mismo ejercicio.
+- Si el ejercicio de origen ya trae un `id_externo` y no es un conjunto colapsado, consérvalo tal cual.
+- Si no lo trae, genera un slug estable y único por fuente, en minúsculas, sin acentos ni espacios (por ejemplo `openstax-algebra-2e-2-5-ej-8`). Para un conjunto colapsado usa el rango o la lista de números (por ejemplo `openstax-calculus-volume-1-2-2-ej-46-49`). No lo cambies en reenvíos del mismo ejercicio.
 
 ## Ejemplo
 
@@ -191,7 +218,7 @@ Salida esperada (un objeto con un elemento dentro de `ejercicios`):
   {
     "id_externo": "openstax-college-algebra-2e-2-5-ej-8",
     "identificacion": {
-      "numero_ejercicio": "8",
+      "numeros_ejercicio": ["8"],
       "seccion": "2.5",
       "capitulo": "2",
       "tipo_ejercicio": "regular"
@@ -228,11 +255,34 @@ Salida esperada (un objeto con un elemento dentro de `ejercicios`):
 }
 ```
 
+Ejemplo breve de conjunto colapsado (fragmento de `identificacion` y enunciado):
+
+```json
+{
+  "ejercicios": [
+  {
+    "id_externo": "openstax-calculus-volume-1-2-2-ej-46-49",
+    "identificacion": {
+      "numeros_ejercicio": ["46", "47", "48", "49"],
+      "seccion": "2.2",
+      "capitulo": "2",
+      "tipo_ejercicio": "regular"
+    },
+    "katex": "Considera la gráfica de la función \(y = f(x)\) que se muestra aquí. ¿Cuáles de las afirmaciones sobre \(y = f(x)\) son verdaderas y cuáles son falsas? Explica por qué una afirmación es falsa.\n\n{{figura:fig-1}}\n\n46. \(\\lim_{x \\to 10} f(x) = 0\)\n47. \(\\lim_{x \\to -2^+} f(x) = 5\)\n48. \(\\lim_{x \\to -8} f(x) = f(-8)\)\n49. \(\\lim_{x \\to 6} f(x) = 5\)",
+    "typst": "Considera la gráfica de la función $y = f(x)$ que se muestra aquí. ¿Cuáles de las afirmaciones sobre $y = f(x)$ son verdaderas y cuáles son falsas? Explica por qué una afirmación es falsa.\n\n{{figura:fig-1}}\n\n46. $lim_(x arrow.r 10) f(x) = 0$\n47. $lim_(x arrow.r - 2^+) f(x) = 5$\n48. $lim_(x arrow.r - 8) f(x) = f(-8)$\n49. $lim_(x arrow.r 6) f(x) = 5$",
+    "metadatos": {
+      "ubicacion": "§2.2, ejercicios 46–49"
+    }
+  }
+  ]
+}
+```
+
 ## Autochequeo antes de responder
 
 Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
 1. La salida completa es un objeto JSON parseable `{"ejercicios":[...]}` sin bloques de código ni texto extra.
-2. Cada elemento tiene `identificacion`, `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios; `identificacion` incluye los cuatro campos no vacíos y `tipo_ejercicio` usa un valor permitido.
+2. Cada elemento tiene `identificacion`, `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios; `identificacion.numeros_ejercicio` es un arreglo no vacío de cadenas no vacías (sin `numero_ejercicio` singular), `seccion` y `capitulo` no están vacíos y `tipo_ejercicio` usa un valor permitido.
 3. `typst` y `katex` dicen exactamente lo mismo y son matemáticamente válidos; en Typst todos los diferenciales usan `dif` (`dif x`, `dif y`, `dif theta`), no `d x`.
 4. Las referencias a otros ejercicios usan solo fórmulas enlazables como «el ejercicio anterior», «la expresión anterior» o «el ejercicio 12», sin referencias vagas como «como se vio arriba»; las instrucciones generales de sección se integraron en ambos formatos y no quedan referencias a «los siguientes ejercicios» ni a contexto externo no enlazable.
 5. `resumen` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
@@ -245,3 +295,4 @@ Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
 12. Los incisos (`a.`, `b.`, `c.`, …) aparecen cada uno en su propia línea en `typst` y en `katex`; no quedan corridos en un solo párrafo, y las referencias a incisos («el inciso a.») o abreviaturas («a. m.») no se partieron como si fueran incisos.
 13. Las variables, ejes, coordenadas, constantes y etiquetas de funciones están en modo matemático tanto en `katex` como en `typst`; por ejemplo se escribe «eje \(y\)» / `eje $y$` y «base \(e\)» / `base $e$` en vez de dejarlos como texto normal.
 14. Las fórmulas que ocupan solas su propio párrafo o línea usan matemática desplegada (`\[...\]` en `katex` y `$ ... $` con espacios en `typst`), no matemática en línea.
+15. Los conjuntos de ejercicios numerados con contexto compartido (como 46–49) están colapsados en **un solo** elemento con `numeros_ejercicio` conteniendo todos los números, todas sus afirmaciones/incisos presentes una sola vez y la numeración original conservada en líneas separadas; no hay tarjetas duplicadas con la misma gráfica y una sola afirmación. Los ejercicios independientes que solo comparten contexto siguen separados.

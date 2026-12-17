@@ -40,7 +40,8 @@
 
   function referenceHref(ref) {
     const params = new URLSearchParams();
-    if (ref.destino_numero_ejercicio) params.set('ejercicio', ref.destino_numero_ejercicio);
+    const nums = Array.isArray(ref.destino_numeros_ejercicio) ? ref.destino_numeros_ejercicio : [];
+    if (nums.length) params.set('ejercicio', nums[0]);
     if (ref.destino_seccion) params.set('seccion', ref.destino_seccion);
     if (ref.destino_titulo) params.set('titulo', ref.destino_titulo);
     const query = params.toString();

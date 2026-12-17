@@ -102,6 +102,18 @@ def main() -> None:
         default="data/openstax/calculus-volume-1/curated/figuras_subidas.json",
     )
     ap.add_argument(
+        "--source",
+        default="data/openstax/calculus-volume-1/source/exercises.json",
+    )
+    ap.add_argument(
+        "--statements",
+        default="data/openstax/calculus-volume-1/source/statements_en.json",
+    )
+    ap.add_argument(
+        "--parts-dir",
+        default="data/openstax/calculus-volume-1/curated/parts",
+    )
+    ap.add_argument(
         "--figures-dir",
         default="data/openstax/calculus-volume-1/figures",
     )
@@ -163,6 +175,14 @@ def main() -> None:
                     [
                         sys.executable,
                         "scripts/openstax/build_payload.py",
+                        "--source",
+                        args.source,
+                        "--statements",
+                        args.statements,
+                        "--parts-dir",
+                        args.parts_dir,
+                        "--out",
+                        args.payload,
                         "--figuras-mapa",
                         mapping_path,
                     ],
