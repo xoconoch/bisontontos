@@ -18,9 +18,9 @@
     sent = false;
     submitting = true;
     try {
-      await api('/requests', {
+      await api('/solicitudes', {
         method: 'POST',
-        body: { name, email, message, website, turnstile_token: token }
+        body: { nombre: name, correo: email, mensaje: message, sitio_web: website, token_turnstile: token }
       });
       sent = true;
       name = '';

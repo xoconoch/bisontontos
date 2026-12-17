@@ -10,24 +10,55 @@
   const PAGE_SIZE = 20;
   const MAX_INPUT = 500;
 
+  const emptyFacets = () => ({ dominios: {}, temas: {}, niveles: {}, tipos: {}, idiomas: {} });
+
   let mounted = false;
   let lastUrlKey = '';
   let searchText = '';
   let activeQuery = '';
   let activeSimilar = '';
+  let selectedDominio = '';
+  let selectedNivel = '';
+  let selectedTipo = '';
+  let selectedTema = '';
   let items = [];
   let hasMore = false;
   let loading = false;
   let loadingMore = false;
   let error = '';
   let pendingEmbedding = false;
+  let degraded = false;
   let seed = null;
+  let facets = emptyFacets();
+  let expandedFacets = {};
   let debounceTimer = null;
   let requestSeq = 0;
 
   $: seedRef = seed
-    ? [seed.metadata?.title, seed.metadata?.locator].filter(Boolean).join(' · ')
+    ? [seed.metadatos?.titulo, seed.metadatos?.ubicacion].filter(Boolean).join(' · ')
     : activeSimilar;
+  $: activeFacets = [
+    ...(selectedDominio ? [{ kind: 'dominio', value: selectedDominio, label: `Dominio: ${selectedDominio}` }] : []),
+    ...(selectedNivel ? [{ kind: 'nivel', value: selectedNivel, label: `Nivel: ${selectedNivel}` }] : []),
+    ...(selectedTipo ? [{ kind: 'tipo', value: selectedTipo, label: `Tipo: ${selectedTipo}` }] : []),
+    ...(selectedTema ? [{ kind: 'tema', value: selectedTema, label: `Tema: ${selectedTema}` }] : [])
+  ];
+  $: hasFilters = Boolean(selectedDominio || selectedNivel || selectedTipo || selectedTema);
+  $: facetGroups = [
+    { kind: 'dominio', key: 'dominios', label: 'Dominio', entries: Object.entries(facets.dominios || {}) },
+    { kind: 'nivel', key: 'niveles', label: 'Nivel', entries: Object.entries(facets.niveles || {}) },
+    { kind: 'tipo', key: 'tipos', label: 'Tipo', entries: Object.entries(facets.tipos || {}) },
+    { kind: 'tema', key: 'temas', label: 'Tema', entries: Object.entries(facets.temas || {}) }
+  ]
+    .filter((group) => group.entries.length > 0)
+    .map((group) => {
+      const expanded = Boolean(expandedFacets[group.key]);
+      return {
+        ...group,
+        expanded,
+        visible: expanded || group.entries.length <= 10 ? group.entries : group.entries.slice(0, 10)
+      };
+    });
 
   onMount(() => {
     mounted = true;
@@ -46,33 +77,28 @@
 
   function syncFromURL() {
     const params = $page.url.searchParams;
-    const q = (params.get('q') || '').trim();
+    const texto = (params.get('texto') || '').trim();
     const similar = (params.get('similar') || '').trim();
-    activeQuery = q;
+    activeQuery = texto;
     activeSimilar = similar;
-    if (q && searchText !== q) searchText = q;
-    if (!q && !similar) searchText = '';
+    selectedDominio = (params.get('dominio') || '').trim();
+    selectedNivel = (params.get('nivel') || '').trim();
+    selectedTipo = (params.get('tipo') || '').trim();
+    selectedTema = (params.get('tema') || '').trim();
+    if (texto && searchText !== texto) searchText = texto;
+    if (!texto && searchText) searchText = '';
     if (similar) {
       seed = null;
       loadSeed(similar);
-      runSearch('', similar, false);
-    } else if (q) {
-      seed = null;
-      runSearch(q, '', false);
     } else {
-      requestSeq++;
       seed = null;
-      items = [];
-      hasMore = false;
-      loading = false;
-      error = '';
-      pendingEmbedding = false;
     }
+    runSearch(Boolean(similar), false);
   }
 
   async function loadSeed(id) {
     try {
-      const data = await api(`/exercises/${encodeURIComponent(id)}`);
+      const data = await api(`/ejercicios/${encodeURIComponent(id)}`);
       if (activeSimilar === id) seed = data;
     } catch {
       // El encabezado usa el id como respaldo.
@@ -80,16 +106,23 @@
   }
 
   function errorMessage(err) {
-    if (err && err.status === 503) {
-      return 'El servicio de búsqueda semántica no está disponible. Intenta de nuevo en unos minutos.';
-    }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return 'Sin conexión. Revisa tu red e inténtalo de nuevo.';
     }
     return (err && err.message) || 'No se pudo completar la búsqueda.';
   }
 
-  async function runSearch(q, similar, append) {
+  function filterParams() {
+    const params = new URLSearchParams();
+    if (activeQuery) params.set('texto', activeQuery);
+    if (selectedDominio) params.set('dominio', selectedDominio);
+    if (selectedNivel) params.set('nivel', selectedNivel);
+    if (selectedTipo) params.set('tipo', selectedTipo);
+    if (selectedTema) params.set('tema', selectedTema);
+    return params;
+  }
+
+  async function runSearch(similarMode, append) {
     const seq = ++requestSeq;
     if (append) {
       loadingMore = true;
@@ -97,24 +130,36 @@
       loading = true;
       error = '';
       pendingEmbedding = false;
-      if (!similar) hasMore = false;
+      if (!similarMode) hasMore = false;
     }
     try {
       const params = new URLSearchParams();
-      params.set('limit', String(PAGE_SIZE));
-      params.set('offset', String(append ? items.length : 0));
+      params.set('limite', String(PAGE_SIZE));
+      params.set('desplazamiento', String(append ? items.length : 0));
       let data;
-      if (similar) {
-        data = await api(`/exercises/${encodeURIComponent(similar)}/similar?${params}`);
+      let facetData = null;
+      if (similarMode && activeSimilar) {
+        data = await api(`/ejercicios/${encodeURIComponent(activeSimilar)}/similares?${params}`);
       } else {
-        params.set('q', q);
-        data = await api(`/exercises/search?${params}`);
+        const listParams = filterParams();
+        listParams.set('limite', String(PAGE_SIZE));
+        listParams.set('desplazamiento', String(append ? items.length : 0));
+        const facetParams = filterParams();
+        const requests = [api(`/ejercicios?${listParams}`)];
+        if (!append) requests.push(api(`/ejercicios/facetas?${facetParams}`).catch(() => null));
+        const [list, facetsRes] = await Promise.all(requests);
+        data = list;
+        facetData = facetsRes || null;
       }
       if (seq !== requestSeq) return;
-      const incoming = Array.isArray(data.items) ? data.items : [];
+      const incoming = Array.isArray(data.elementos) ? data.elementos : [];
       items = append ? [...items, ...incoming] : incoming;
-      hasMore = Boolean(data.has_more);
-      pendingEmbedding = Boolean(similar) && data.embedded === false;
+      hasMore = Boolean(data.hay_mas);
+      degraded = Boolean(data.degradado);
+      pendingEmbedding = Boolean(similarMode) && data.embebido === false;
+      if (facetData && facetData.facetas) {
+        facets = { ...emptyFacets(), ...facetData.facetas };
+      }
       error = '';
     } catch (err) {
       if (seq !== requestSeq) return;
@@ -122,6 +167,8 @@
         items = [];
         hasMore = false;
         pendingEmbedding = false;
+        degraded = false;
+        facets = emptyFacets();
       }
       error = errorMessage(err);
     } finally {
@@ -132,10 +179,26 @@
     }
   }
 
-  function navigate(params) {
+  function navigateWith(over = {}) {
+    const texto = Object.prototype.hasOwnProperty.call(over, 'texto') ? over.texto : activeQuery;
+    const similar = Object.prototype.hasOwnProperty.call(over, 'similar') ? over.similar : '';
+    const dominio = Object.prototype.hasOwnProperty.call(over, 'dominio') ? over.dominio : selectedDominio;
+    const nivel = Object.prototype.hasOwnProperty.call(over, 'nivel') ? over.nivel : selectedNivel;
+    const tipo = Object.prototype.hasOwnProperty.call(over, 'tipo') ? over.tipo : selectedTipo;
+    const tema = Object.prototype.hasOwnProperty.call(over, 'tema') ? over.tema : selectedTema;
+    const params = new URLSearchParams();
+    if (similar) {
+      params.set('similar', similar);
+    } else {
+      if (texto) params.set('texto', texto);
+      if (dominio) params.set('dominio', dominio);
+      if (nivel) params.set('nivel', nivel);
+      if (tipo) params.set('tipo', tipo);
+      if (tema) params.set('tema', tema);
+    }
     const query = params.toString();
     goto(query ? `/ejercicios?${query}` : '/ejercicios', {
-      replaceState: true,
+      replaceState: false,
       noScroll: true,
       keepFocus: true
     });
@@ -151,43 +214,59 @@
     clearTimeout(debounceTimer);
     const q = searchText.trim().slice(0, MAX_INPUT);
     haptic(4);
-    if (!q) {
-      navigate(new URLSearchParams());
-      return;
-    }
     if (q === activeQuery && !activeSimilar) {
-      if (immediate) runSearch(q, '', false);
+      if (immediate) runSearch(false, false);
       return;
     }
-    const params = new URLSearchParams();
-    params.set('q', q);
-    navigate(params);
+    navigateWith({ texto: q });
   }
 
   function clearSearch() {
     searchText = '';
     clearTimeout(debounceTimer);
     haptic(6);
-    navigate(new URLSearchParams());
+    navigateWith({ texto: '' });
+  }
+
+  function toggleFacetExpand(key) {
+    expandedFacets = { ...expandedFacets, [key]: !expandedFacets[key] };
+  }
+
+  function selectFacet(kind, value) {
+    const current = kind === 'dominio' ? selectedDominio
+      : kind === 'nivel' ? selectedNivel
+      : kind === 'tipo' ? selectedTipo
+      : selectedTema;
+    const next = current === value ? '' : value;
+    haptic(5);
+    navigateWith({ [kind]: next });
+  }
+
+  function clearFacet(kind) {
+    haptic(5);
+    navigateWith({ [kind]: '' });
+  }
+
+  function clearAllFilters() {
+    haptic(6);
+    navigateWith({ dominio: '', nivel: '', tipo: '', tema: '' });
   }
 
   function showSimilar(id) {
     haptic(6);
-    const params = new URLSearchParams();
-    params.set('similar', id);
-    navigate(params);
+    navigateWith({ similar: id });
     tick().then(() => window.scrollTo({ top: 0, behavior: 'auto' }));
   }
 
   function backToSearch() {
     haptic(4);
-    navigate(new URLSearchParams());
+    navigateWith({ similar: '' });
   }
 
   function loadMore() {
     if (loadingMore) return;
     haptic(4);
-    runSearch(activeQuery, activeSimilar, true);
+    runSearch(Boolean(activeSimilar), true);
   }
 </script>
 
@@ -228,6 +307,48 @@
         <Icon name="back" size={14} strokeWidth={2.2} /> Volver
       </button>
     </div>
+  {:else}
+    <section class="facet-panel" aria-label="Filtrar ejercicios">
+      {#each facetGroups as group (group.key)}
+        <div class="facet-row">
+          <span class="facet-label">{group.label}</span>
+          <div class="facet-chips" role="group" aria-label={`Filtrar por ${group.label.toLowerCase()}`}>
+            {#each group.visible as [value, count]}
+              {@const selected = group.kind === 'dominio' ? selectedDominio === value : group.kind === 'nivel' ? selectedNivel === value : group.kind === 'tipo' ? selectedTipo === value : selectedTema === value}
+              <button
+                class="facet-chip"
+                class:active={selected}
+                type="button"
+                aria-pressed={selected}
+                on:click={() => selectFacet(group.kind, value)}
+              >
+                {value} <span class="facet-count">{count}</span>
+              </button>
+            {/each}
+            {#if group.entries.length > 10}
+              <button class="facet-more" type="button" on:click={() => toggleFacetExpand(group.key)}>
+                {group.expanded ? 'Ver menos' : `Ver todos (${group.entries.length})`}
+              </button>
+            {/if}
+          </div>
+        </div>
+      {/each}
+      {#if activeFacets.length}
+        <div class="active-filters">
+          {#each activeFacets as chip (chip.kind)}
+            <button class="filter-chip" type="button" on:click={() => clearFacet(chip.kind)} aria-label={`Quitar filtro ${chip.label}`}>
+              <span>{chip.label}</span>
+              <Icon name="close" size={13} strokeWidth={2.6} />
+            </button>
+          {/each}
+          <button class="link-btn" type="button" on:click={clearAllFilters}>Limpiar filtros</button>
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  {#if degraded && !activeSimilar}
+    <p class="degraded-note">La búsqueda semántica no está disponible; mostrando coincidencias por texto.</p>
   {/if}
 
   {#if loading}
@@ -238,17 +359,11 @@
   {:else if error && items.length === 0}
     <div class="state-panel" role="alert">
       <span class="state-icon"><Icon name="alert" size={24} /></span>
-      <strong>No se pudo completar la búsqueda</strong>
+      <strong>No se pudo completar la consulta</strong>
       <p>{error}</p>
-      <button class="btn dark small" type="button" on:click={() => runSearch(activeQuery, activeSimilar, false)}>
+      <button class="btn dark small" type="button" on:click={() => runSearch(Boolean(activeSimilar), false)}>
         <Icon name="refresh" size={16} /> Reintentar
       </button>
-    </div>
-  {:else if !activeQuery && !activeSimilar}
-    <div class="state-panel">
-      <span class="state-icon"><Icon name="search" size={24} /></span>
-      <strong>Busca un ejercicio</strong>
-      <p>Escribe un tema o concepto, por ejemplo: «ejercicios de inducción matemática».</p>
     </div>
   {:else if items.length === 0}
     <div class="state-panel">
@@ -257,18 +372,18 @@
       <p>
         {#if pendingEmbedding}
           Este ejercicio todavía no tiene un vector de búsqueda asignado. Intenta de nuevo más tarde.
-        {:else}
+        {:else if activeQuery || activeSimilar}
           No encontramos ejercicios parecidos a tu búsqueda. Prueba con otras palabras.
+        {:else if hasFilters}
+          No hay ejercicios con esos filtros. Prueba a quitar alguno.
+        {:else}
+          Todavía no hay ejercicios publicados.
         {/if}
       </p>
     </div>
   {:else}
     <p class="result-summary" id="result-summary" tabindex="-1" aria-live="polite">
-      {#if items.length === 1}
-        1 resultado
-      {:else}
-        Mostrando {items.length} {hasMore ? 'resultados' : 'resultados'}
-      {/if}
+      {items.length === 1 ? '1 resultado' : `Mostrando ${items.length} resultados`}
     </p>
 
     <div class="exercise-list">
@@ -553,4 +668,98 @@
       opacity: 0.7;
     }
   }
+
+  .facet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px 12px;
+    border: 1.5px solid rgba(60, 32, 42, 0.25);
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.24);
+  }
+
+  .facet-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .facet-label {
+    flex: 0 0 64px;
+    padding-top: 6px;
+    color: #5a1038;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .facet-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .facet-chip,
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 3px 10px;
+    border: 1px solid rgba(35, 23, 28, 0.3);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.55);
+    color: #4b2e36;
+    font-family: var(--font-base);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .facet-chip.active,
+  .filter-chip {
+    border-color: #7a1046;
+    background: #ffe1ef;
+    color: #4b0e2f;
+  }
+
+  .facet-count {
+    font-size: 0.68rem;
+    font-weight: 500;
+    opacity: 0.7;
+  }
+
+  .facet-more {
+    min-height: 30px;
+    padding: 3px 8px;
+    border: 0;
+    background: transparent;
+    color: #7a1046;
+    font-family: var(--font-base);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .active-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 4px;
+    border-top: 1px dashed rgba(60, 32, 42, 0.2);
+  }
+
+  .degraded-note {
+    margin: 0 2px;
+    color: #6b4a56;
+    font-size: 0.76rem;
+    line-height: 1.4;
+  }
+
 </style>

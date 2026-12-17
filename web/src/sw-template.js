@@ -8,11 +8,12 @@ const MAX_API_ENTRIES = 80;
 const MAX_CONTENT_ENTRIES = 80;
 
 const PUBLIC_API_PREFIXES = [
-  '/api/config',
-  '/api/stats',
-  '/api/recent-reviews',
-  '/api/professors',
-  '/api/aulas'
+  '/api/configuracion',
+  '/api/estadisticas',
+  '/api/resenas-recientes',
+  '/api/profesores',
+  '/api/aulas',
+  '/api/ejercicios'
 ];
 
 self.addEventListener('install', (event) => {

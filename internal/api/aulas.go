@@ -19,7 +19,7 @@ func (s *Server) handleAulas(w http.ResponseWriter, r *http.Request) {
 	}
 	data.SourceURL = sanitizeSourceURL(data.SourceURL)
 	w.Header().Set("Cache-Control", "no-cache")
-	writeJSON(w, 200, data)
+	writeJSON(w, 200, aulasDataToES(*data))
 }
 
 func normalizeAulaRoom(raw string) string {
@@ -78,20 +78,20 @@ func validateAulaSlot(meta *store.AulaScheduleMeta, room string, day, startMin, 
 
 func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Room           string `json:"room"`
-		Day            int    `json:"day"`
-		StartMin       int    `json:"start_min"`
-		EndMin         int    `json:"end_min"`
-		Note           string `json:"note"`
-		Website        string `json:"website"`
-		TurnstileToken string `json:"turnstile_token"`
+		Room           string `json:"aula"`
+		Day            int    `json:"dia"`
+		StartMin       int    `json:"inicio_min"`
+		EndMin         int    `json:"fin_min"`
+		Note           string `json:"nota"`
+		Website        string `json:"sitio_web"`
+		TurnstileToken string `json:"token_turnstile"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
 		return
 	}
 	if body.Website != "" {
-		writeJSON(w, 200, map[string]any{"ok": true, "duplicate": false, "message": "Reporte enviado. Quedará pendiente de revisión."})
+		writeJSON(w, 200, map[string]any{"correcto": true, "duplicado": false, "mensaje": "Reporte enviado. Quedará pendiente de revisión."})
 		return
 	}
 	ip := s.hashIP(r)
@@ -133,10 +133,10 @@ func (s *Server) handleCreateAulaReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if duplicate {
-		writeJSON(w, 200, map[string]any{"ok": true, "duplicate": true, "message": "Este reporte ya está en revisión."})
+		writeJSON(w, 200, map[string]any{"correcto": true, "duplicado": true, "mensaje": "Este reporte ya está en revisión."})
 		return
 	}
-	writeJSON(w, 201, map[string]any{"ok": true, "duplicate": false, "message": "Reporte enviado. Quedará pendiente de revisión."})
+	writeJSON(w, 201, map[string]any{"correcto": true, "duplicado": false, "mensaje": "Reporte enviado. Quedará pendiente de revisión."})
 }
 
 func (s *Server) handleAdminSemesters(w http.ResponseWriter, r *http.Request) {

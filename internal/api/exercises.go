@@ -44,75 +44,126 @@ func (s *Server) authenticateAPI(r *http.Request, scope string) (*store.APIToken
 	return s.Store.ValidateAPIToken(bearerToken(r), scope)
 }
 
-func parsePaging(r *http.Request) (limit, offset int, mode string) {
+func parseExercisePaging(r *http.Request) (limit, offset int, modeStore, modeES string) {
 	q := r.URL.Query()
 	limit = 20
 	offset = 0
-	if v, err := strconv.Atoi(q.Get("limit")); err == nil && v > 0 {
+	if v, err := strconv.Atoi(q.Get("limite")); err == nil && v > 0 {
 		limit = v
 	}
 	if limit > 100 {
 		limit = 100
 	}
-	if v, err := strconv.Atoi(q.Get("offset")); err == nil && v >= 0 {
+	if v, err := strconv.Atoi(q.Get("desplazamiento")); err == nil && v >= 0 {
 		offset = v
 	}
 	if offset > 1000 {
 		offset = 1000
 	}
-	mode = q.Get("mode")
-	if mode != "raw" && mode != "centered" && mode != "hybrid" {
-		mode = "raw"
+	switch q.Get("modo") {
+	case "centrado":
+		modeStore, modeES = "centered", "centrado"
+	case "hibrido":
+		modeStore, modeES = "hybrid", "hibrido"
+	default:
+		modeStore, modeES = "raw", "crudo"
 	}
-	return limit, offset, mode
+	return limit, offset, modeStore, modeES
 }
 
-func (s *Server) handleSearchExercises(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if q == "" {
-		writeErr(w, http.StatusBadRequest, "la consulta q es obligatoria")
+func parseExerciseFilters(r *http.Request) store.ExerciseFilters {
+	q := r.URL.Query()
+	return store.ExerciseFilters{
+		Dominio:      parseListParam(q["dominio"]),
+		Tema:         parseListParam(q["tema"]),
+		Subtema:      parseListParam(q["subtema"]),
+		Nivel:        parseListParam(q["nivel"]),
+		Tipo:         parseListParam(q["tipo"]),
+		Competencia:  parseListParam(q["competencia"]),
+		PalabraClave: parseListParam(q["palabra_clave"]),
+		Autor:        parseListParam(q["autor"]),
+		Titulo:       parseListParam(q["titulo"]),
+		Editorial:    parseListParam(q["editorial"]),
+		Licencia:     parseListParam(q["licencia"]),
+		Idioma:       parseListParam(q["idioma"]),
+		Anio:         parseListParam(q["anio"]),
+	}
+}
+
+func (s *Server) handleListExercises(w http.ResponseWriter, r *http.Request) {
+	texto := strings.TrimSpace(r.URL.Query().Get("texto"))
+	if len([]rune(texto)) > 500 {
+		writeErr(w, http.StatusBadRequest, "el texto de búsqueda es demasiado largo")
 		return
 	}
-	if len([]rune(q)) > 500 {
-		writeErr(w, http.StatusBadRequest, "la consulta es demasiado larga")
+	if !s.allow(s.clientIP(r), "ejercicios-consulta", 180, time.Minute) {
+		writeErr(w, http.StatusTooManyRequests, "demasiadas consultas, espera un momento")
 		return
 	}
-	if !s.allow(s.clientIP(r), "exercises-search", 60, time.Minute) {
-		writeErr(w, http.StatusTooManyRequests, "demasiadas búsquedas, espera un momento")
-		return
+	limit, offset, modeStore, modeES := parseExercisePaging(r)
+	filters := parseExerciseFilters(r)
+	opts := store.ExerciseSearchOptions{
+		QueryText: texto, Mode: modeStore, Limit: limit, Offset: offset, Filters: filters,
 	}
-	if s.ML == nil || s.ML.BaseURL == "" {
-		writeErr(w, http.StatusServiceUnavailable, "el servicio de búsqueda semántica no está configurado")
-		return
+	degraded := false
+	var items []store.ExerciseResult
+	var hasMore bool
+	var err error
+	if texto == "" {
+		items, hasMore, err = s.Store.BrowseExercises(opts)
+	} else {
+		usedVector := false
+		if s.ML != nil && s.ML.BaseURL != "" {
+			if queryVec, embedErr := s.ML.EmbedQuery(r.Context(), texto); embedErr == nil {
+				opts.Query = queryVec
+				items, hasMore, err = s.Store.SearchExercises(opts)
+				if err != nil {
+					log.Printf("búsqueda vectorial de ejercicios falló: %v", err)
+					err = nil
+					opts.Query = nil
+				} else {
+					usedVector = true
+				}
+			}
+		}
+		if !usedVector {
+			degraded = true
+			items, hasMore, err = s.Store.SearchExercisesLexical(opts)
+		}
 	}
-	limit, offset, mode := parsePaging(r)
-	queryVec, err := s.ML.EmbedQuery(r.Context(), q)
 	if err != nil {
-		writeErr(w, http.StatusServiceUnavailable, "el servicio de búsqueda semántica no está disponible")
+		log.Printf("consulta de ejercicios falló: %v", err)
+		writeErr(w, http.StatusInternalServerError, "no se pudo realizar la consulta")
 		return
-	}
-	items, hasMore, err := s.Store.SearchExercises(store.ExerciseSearchOptions{
-		Query:     queryVec,
-		QueryText: q,
-		Mode:      mode,
-		Limit:     limit,
-		Offset:    offset,
-	})
-	if err != nil {
-		log.Printf("búsqueda de ejercicios falló: %v", err)
-		writeErr(w, http.StatusInternalServerError, "no se pudo realizar la búsqueda")
-		return
-	}
-	if items == nil {
-		items = []store.ExerciseResult{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items":    items,
-		"limit":    limit,
-		"offset":   offset,
-		"has_more": hasMore,
-		"mode":     mode,
+		"elementos":      exerciseResultsToES(items),
+		"limite":         limit,
+		"desplazamiento": offset,
+		"hay_mas":        hasMore,
+		"modo":           modeES,
+		"degradado":      degraded,
 	})
+}
+
+func (s *Server) handleExerciseFacets(w http.ResponseWriter, r *http.Request) {
+	texto := strings.TrimSpace(r.URL.Query().Get("texto"))
+	if len([]rune(texto)) > 500 {
+		writeErr(w, http.StatusBadRequest, "el texto de búsqueda es demasiado largo")
+		return
+	}
+	if !s.allow(s.clientIP(r), "ejercicios-consulta", 180, time.Minute) {
+		writeErr(w, http.StatusTooManyRequests, "demasiadas consultas, espera un momento")
+		return
+	}
+	filters := parseExerciseFilters(r)
+	facets, err := s.Store.ExerciseFacets(filters, texto)
+	if err != nil {
+		log.Printf("facetas de ejercicios fallaron: %v", err)
+		writeErr(w, http.StatusInternalServerError, "no se pudieron consultar las facetas")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"facetas": facets})
 }
 
 func (s *Server) handleGetExercise(w http.ResponseWriter, r *http.Request) {
@@ -126,12 +177,12 @@ func (s *Server) handleGetExercise(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "no se pudo consultar el ejercicio")
 		return
 	}
-	writeJSON(w, http.StatusOK, ex)
+	writeJSON(w, http.StatusOK, exerciseToES(*ex))
 }
 
 func (s *Server) handleSimilarExercises(w http.ResponseWriter, r *http.Request) {
 	id := chiURLParam(r, "id")
-	if !s.allow(s.clientIP(r), "exercises-similar", 120, time.Minute) {
+	if !s.allow(s.clientIP(r), "ejercicios-consulta", 180, time.Minute) {
 		writeErr(w, http.StatusTooManyRequests, "demasiadas consultas, espera un momento")
 		return
 	}
@@ -143,7 +194,7 @@ func (s *Server) handleSimilarExercises(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "no se pudo consultar el ejercicio")
 		return
 	}
-	limit, offset, mode := parsePaging(r)
+	limit, offset, modeStore, modeES := parseExercisePaging(r)
 	vec, err := s.Store.GetExerciseVector(id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "no se pudo consultar el vector del ejercicio")
@@ -151,30 +202,57 @@ func (s *Server) handleSimilarExercises(w http.ResponseWriter, r *http.Request) 
 	}
 	if vec == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"items": []store.ExerciseResult{}, "limit": limit, "offset": offset,
-			"has_more": false, "mode": mode, "embedded": false,
+			"elementos": []exerciseResultES{}, "limite": limit, "desplazamiento": offset,
+			"hay_mas": false, "modo": modeES, "embebido": false,
 		})
 		return
 	}
 	items, hasMore, err := s.Store.SearchExercises(store.ExerciseSearchOptions{
-		Query: vec, Mode: mode, Limit: limit, Offset: offset, SeedID: id,
+		Query: vec, Mode: modeStore, Limit: limit, Offset: offset, SeedID: id,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "no se pudieron buscar ejercicios similares")
 		return
 	}
-	if items == nil {
-		items = []store.ExerciseResult{}
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items": items, "limit": limit, "offset": offset,
-		"has_more": hasMore, "mode": mode, "embedded": true,
+		"elementos": exerciseResultsToES(items), "limite": limit, "desplazamiento": offset,
+		"hay_mas": hasMore, "modo": modeES, "embebido": true,
 	})
 }
 
 func decodeBodyLimited(r *http.Request, maxBytes int64) ([]byte, error) {
 	defer r.Body.Close()
 	return io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+}
+
+func parseExerciseInputsES(raw []byte, trimmed string) ([]store.ExerciseInput, error) {
+	var inputs []store.ExerciseInput
+	if strings.HasPrefix(trimmed, "[") {
+		var arr []exerciseInputES
+		if err := json.Unmarshal(raw, &arr); err != nil {
+			return nil, errors.New("JSON inválido")
+		}
+		for _, item := range arr {
+			inputs = append(inputs, exerciseInputFromES(item))
+		}
+		return inputs, nil
+	}
+	var wrapper struct {
+		Ejercicios *[]exerciseInputES `json:"ejercicios"`
+	}
+	if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"ejercicios"`) {
+		if err := json.Unmarshal(raw, &wrapper); err == nil && wrapper.Ejercicios != nil {
+			for _, item := range *wrapper.Ejercicios {
+				inputs = append(inputs, exerciseInputFromES(item))
+			}
+			return inputs, nil
+		}
+	}
+	var one exerciseInputES
+	if err := json.Unmarshal(raw, &one); err != nil {
+		return nil, errors.New("JSON inválido")
+	}
+	return []store.ExerciseInput{exerciseInputFromES(one)}, nil
 }
 
 func (s *Server) handleCreateExercises(w http.ResponseWriter, r *http.Request) {
@@ -188,31 +266,10 @@ func (s *Server) handleCreateExercises(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trimmed := strings.TrimSpace(string(raw))
-	var inputs []store.ExerciseInput
-	if strings.HasPrefix(trimmed, "[") {
-		var arr []store.ExerciseInput
-		if err := json.Unmarshal(raw, &arr); err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, "JSON inválido")
-			return
-		}
-		inputs = arr
-	} else {
-		var wrapper struct {
-			Exercises *[]store.ExerciseInput `json:"exercises"`
-		}
-		if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"exercises"`) {
-			if err := json.Unmarshal(raw, &wrapper); err == nil && wrapper.Exercises != nil {
-				inputs = *wrapper.Exercises
-			}
-		}
-		if inputs == nil {
-			var one store.ExerciseInput
-			if err := json.Unmarshal(raw, &one); err != nil {
-				writeErr(w, http.StatusUnprocessableEntity, "JSON inválido")
-				return
-			}
-			inputs = []store.ExerciseInput{one}
-		}
+	inputs, err := parseExerciseInputsES(raw, trimmed)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	if len(inputs) == 0 {
 		writeErr(w, http.StatusUnprocessableEntity, "no se recibieron ejercicios")
@@ -223,9 +280,9 @@ func (s *Server) handleCreateExercises(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type itemResult struct {
-		ID         string `json:"id"`
-		ExternalID string `json:"external_id,omitempty"`
-		Created    bool   `json:"created"`
+		ID        string `json:"id"`
+		IDExterno string `json:"id_externo,omitempty"`
+		Creado    bool   `json:"creado"`
 	}
 	results := make([]itemResult, 0, len(inputs))
 	created, updated := 0, 0
@@ -239,7 +296,7 @@ func (s *Server) handleCreateExercises(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, status, "ejercicio "+strconv.Itoa(i+1)+": "+err.Error())
 			return
 		}
-		results = append(results, itemResult{ID: ex.ID, ExternalID: ex.ExternalID, Created: wasCreated})
+		results = append(results, itemResult{ID: ex.ID, IDExterno: ex.ExternalID, Creado: wasCreated})
 		if wasCreated {
 			created++
 		} else {
@@ -247,17 +304,18 @@ func (s *Server) handleCreateExercises(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"items": results, "created": created, "updated": updated,
+		"elementos": results, "creados": created, "actualizados": updated,
 	})
 }
 
 func (s *Server) handleUpdateExercise(w http.ResponseWriter, r *http.Request) {
 	id := chiURLParam(r, "id")
-	var in store.ExerciseInput
-	if err := decodeJSON(r, &in); err != nil {
+	var inES exerciseInputES
+	if err := decodeJSON(r, &inES); err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, "JSON inválido")
 		return
 	}
+	in := exerciseInputFromES(inES)
 	ex, err := s.Store.UpdateExercise(id, in)
 	if err != nil {
 		if errors.Is(err, store.ErrExerciseNotFound) {
@@ -271,7 +329,7 @@ func (s *Server) handleUpdateExercise(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, ex)
+	writeJSON(w, http.StatusOK, exerciseToES(*ex))
 }
 
 func (s *Server) handleDeleteExercise(w http.ResponseWriter, r *http.Request) {
@@ -284,5 +342,5 @@ func (s *Server) handleDeleteExercise(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "no se pudo eliminar el ejercicio")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
+	writeJSON(w, http.StatusOK, map[string]any{"eliminado": true, "id": id})
 }

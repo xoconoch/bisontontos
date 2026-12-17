@@ -6,14 +6,21 @@
   export let exercise;
   export let onSimilar = null;
 
-  $: source = exercise.metadata;
-  $: shortRef = [source.title, source.locator].filter(Boolean).join(' · ');
+  $: source = exercise.metadatos || {};
+  $: shortRef = [source.titulo, source.ubicacion].filter(Boolean).join(' · ');
+  $: ped = exercise.pedagogico || {};
+  $: tags = [ped.dominio, ped.nivel, ped.tipo].filter(Boolean);
 </script>
 
 <article class="ex-card" id={exercise.id} aria-label={`Ejercicio: ${shortRef}`}>
   <header class="ex-top">
     <div class="ex-meta">
       <h2 class="ex-ref">{shortRef}</h2>
+      {#if tags.length}
+        <div class="ex-tags">
+          {#each tags as tag}<span class="ex-tag">{tag}</span>{/each}
+        </div>
+      {/if}
     </div>
     <div class="ex-actions">
       {#if onSimilar}
@@ -22,7 +29,7 @@
           <span>Similares</span>
         </button>
       {/if}
-      <CopyMenu latex={exercise.katex} typst={exercise.typst} label={`el ejercicio de ${source.title}`} />
+      <CopyMenu latex={exercise.katex} typst={exercise.typst} label={`el ejercicio de ${source.titulo}`} />
     </div>
   </header>
 
@@ -33,7 +40,7 @@
   <footer class="ex-source" aria-label="Referencia bibliográfica">
     <p class="citation">
       <span class="source-word">Fuente:</span>
-      {source.authors}. <em>{source.title}</em>{#if source.edition}, {source.edition}{/if}{#if source.publisher}, {source.publisher}{/if}, {source.year}. {source.locator}.
+      {source.autores}. <em>{source.titulo}</em>{#if source.edicion}, {source.edicion}{/if}{#if source.editorial}, {source.editorial}{/if}, {source.anio}. {source.ubicacion}.
       {#if source.url}
         <a class="source-link" href={source.url} target="_blank" rel="noopener noreferrer">
           Ver en la fuente <Icon name="external" size={12} strokeWidth={2.2} />
@@ -42,10 +49,10 @@
     </p>
     <p class="license">
       <span class="license-word">Licencia:</span>
-      <a href={source.license_url} target="_blank" rel="noopener noreferrer">{source.license}</a>
-      {#if source.attribution}
+      <a href={source.url_licencia} target="_blank" rel="noopener noreferrer">{source.licencia}</a>
+      {#if source.atribucion}
         <span class="license-sep" aria-hidden="true">·</span>
-        {source.attribution}
+        {source.atribucion}
       {/if}
     </p>
   </footer>
@@ -89,6 +96,23 @@
     line-height: 1.4;
     text-transform: none;
     overflow-wrap: anywhere;
+  }
+
+  .ex-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .ex-tag {
+    padding: 1px 6px;
+    border: 1px solid rgba(90, 16, 56, 0.25);
+    border-radius: 999px;
+    background: rgba(255, 225, 239, 0.45);
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: #5a1038;
   }
 
   .ex-actions {

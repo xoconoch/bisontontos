@@ -6,21 +6,31 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"bisontontos/internal/store"
 )
 
 func exercisePayload(katex string) map[string]any {
 	return map[string]any{
-		"typst": "Resuelve $x$",
-		"katex": katex,
-		"metadata": map[string]any{
-			"authors":           "OpenStax",
-			"title":             "Algebra",
-			"year":              2020,
-			"locator":           "§1.1 ej. 1",
-			"license":           "CC BY 4.0",
-			"license_url":       "https://creativecommons.org/licenses/by/4.0/",
-			"original_language": "en",
-			"attribution":       "Traducción propia",
+		"typst":   "Resuelve $x$",
+		"katex":   katex,
+		"resumen": "Problema de álgebra sobre ecuaciones cuadráticas y factorización.",
+		"pedagogico": map[string]any{
+			"dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Factorización",
+			"nivel": "introductorio", "tipo": "cálculo",
+			"competencias":   []string{"resolver ecuaciones cuadráticas"},
+			"palabras_clave": []string{"ecuación cuadrática", "factorización"},
+			"sinonimos":      []string{"ecuación de segundo grado"},
+		},
+		"metadatos": map[string]any{
+			"autores":         "OpenStax",
+			"titulo":          "Algebra",
+			"anio":            2020,
+			"ubicacion":       "§1.1 ej. 1",
+			"licencia":        "CC BY 4.0",
+			"url_licencia":    "https://creativecommons.org/licenses/by/4.0/",
+			"idioma_original": "en",
+			"atribucion":      "Traducción propia",
 		},
 	}
 }
@@ -71,43 +81,43 @@ func TestExercisesAPIFlow(t *testing.T) {
 	}
 
 	// Sin token no se puede escribir.
-	if rec := do(http.MethodPost, "/api/exercises", []any{exercisePayload("a")}, false); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
+	if rec := do(http.MethodPost, "/api/ejercicios", []any{exercisePayload("a")}, false); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
 		t.Fatalf("sin token status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	batch := []map[string]any{
-		func() map[string]any { p := exercisePayload("Problema uno"); p["external_id"] = "ext-1"; return p }(),
-		func() map[string]any { p := exercisePayload("Problema dos"); p["external_id"] = "ext-2"; return p }(),
+		func() map[string]any { p := exercisePayload("Problema uno"); p["id_externo"] = "ext-1"; return p }(),
+		func() map[string]any { p := exercisePayload("Problema dos"); p["id_externo"] = "ext-2"; return p }(),
 	}
-	rec := do(http.MethodPost, "/api/exercises", batch, true)
+	rec := do(http.MethodPost, "/api/ejercicios", batch, true)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var created struct {
-		Items []struct {
-			ID         string `json:"id"`
-			ExternalID string `json:"external_id"`
-			Created    bool   `json:"created"`
-		} `json:"items"`
-		Created int `json:"created"`
+		Elementos []struct {
+			ID        string `json:"id"`
+			IDExterno string `json:"id_externo"`
+			Creado    bool   `json:"creado"`
+		} `json:"elementos"`
+		Creados int `json:"creados"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	if len(created.Items) != 2 || created.Created != 2 {
+	if len(created.Elementos) != 2 || created.Creados != 2 {
 		t.Fatalf("creación inesperada: %+v", created)
 	}
-	id1, id2 := created.Items[0].ID, created.Items[1].ID
+	id1, id2 := created.Elementos[0].ID, created.Elementos[1].ID
 
 	// Upsert idempotente por external_id.
-	rec = do(http.MethodPost, "/api/exercises", batch, true)
+	rec = do(http.MethodPost, "/api/ejercicios", batch, true)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("upsert status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var upserted struct {
-		Created int `json:"created"`
-		Updated int `json:"updated"`
+		Creados      int `json:"creados"`
+		Actualizados int `json:"actualizados"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &upserted)
-	if upserted.Created != 0 || upserted.Updated != 2 {
+	if upserted.Creados != 0 || upserted.Actualizados != 2 {
 		t.Fatalf("upsert inesperado: %+v", upserted)
 	}
 
@@ -131,44 +141,155 @@ func TestExercisesAPIFlow(t *testing.T) {
 	}
 
 	// GET ejercicio.
-	if rec := do(http.MethodGet, "/api/exercises/"+id1, nil, false); rec.Code != http.StatusOK {
+	if rec := do(http.MethodGet, "/api/ejercicios/"+id1, nil, false); rec.Code != http.StatusOK {
 		t.Fatalf("get status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	// Búsqueda semántica pública.
-	if rec := do(http.MethodGet, "/api/exercises/search?q=problema+uno", nil, false); rec.Code != http.StatusOK {
+	if rec := do(http.MethodGet, "/api/ejercicios?texto=problema+uno", nil, false); rec.Code != http.StatusOK {
 		t.Fatalf("search status=%d body=%s", rec.Code, rec.Body.String())
 	} else {
 		var out struct {
-			Items []map[string]any `json:"items"`
+			Elementos []map[string]any `json:"elementos"`
+			Degradado bool             `json:"degradado"`
 		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
-		if len(out.Items) != 2 {
+		if len(out.Elementos) != 2 || out.Degradado {
 			t.Fatalf("resultados inesperados: %s", rec.Body.String())
 		}
 	}
 	// Similares.
-	if rec := do(http.MethodGet, "/api/exercises/"+id1+"/similar", nil, false); rec.Code != http.StatusOK {
+	if rec := do(http.MethodGet, "/api/ejercicios/"+id1+"/similares", nil, false); rec.Code != http.StatusOK {
 		t.Fatalf("similar status=%d body=%s", rec.Code, rec.Body.String())
 	} else {
 		var out struct {
-			Items []map[string]any `json:"items"`
+			Elementos []map[string]any `json:"elementos"`
 		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
-		if len(out.Items) != 1 {
+		if len(out.Elementos) != 1 {
 			t.Fatalf("similares deben excluir el propio: %s", rec.Body.String())
 		}
 	}
 	// Actualizar.
 	upd := exercisePayload("Problema uno actualizado")
-	upd["external_id"] = "ext-1"
-	if rec := do(http.MethodPut, "/api/exercises/"+id1, upd, true); rec.Code != http.StatusOK {
+	upd["id_externo"] = "ext-1"
+	if rec := do(http.MethodPut, "/api/ejercicios/"+id1, upd, true); rec.Code != http.StatusOK {
 		t.Fatalf("put status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	// Borrar.
-	if rec := do(http.MethodDelete, "/api/exercises/"+id2, nil, true); rec.Code != http.StatusOK {
+	if rec := do(http.MethodDelete, "/api/ejercicios/"+id2, nil, true); rec.Code != http.StatusOK {
 		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if rec := do(http.MethodGet, "/api/exercises/"+id2, nil, false); rec.Code != http.StatusNotFound {
+	if rec := do(http.MethodGet, "/api/ejercicios/"+id2, nil, false); rec.Code != http.StatusNotFound {
 		t.Fatalf("tras borrar status=%d", rec.Code)
+	}
+}
+
+func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
+	srv := newTestServer(t, func() {
+		t.Setenv("ML_URL", "")
+	})
+	handler := srv.Routes()
+
+	base := store.ExerciseInput{
+		Typst:   "Resuelve $x^2 = 9$.",
+		Katex:   `Resuelve \(x^2 = 9\).`,
+		Summary: "Problema de álgebra sobre ecuaciones cuadráticas y raíces.",
+		Pedagogical: json.RawMessage(`{
+			"dominio":"Álgebra","tema":"Ecuaciones cuadráticas","subtema":"Raíces",
+			"nivel":"introductorio","tipo":"cálculo",
+			"competencias":["resolver ecuaciones"],"palabras_clave":["ecuación cuadrática"],
+			"sinonimos":["ecuación de segundo grado"]
+		}`),
+		Metadata: store.ExerciseMetadata{
+			Authors: "OpenStax", Title: "Algebra", Year: 2020, Locator: "§1",
+			License: "CC BY 4.0", LicenseURL: "https://creativecommons.org/licenses/by/4.0/",
+			OriginalLanguage: "en", Attribution: "Traducción propia",
+		},
+	}
+	ex1, err := srv.Store.CreateExercise(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calc := base
+	calc.Summary = "Problema de cálculo sobre inducción matemática y sucesiones."
+	calc.Katex = `Demuestra por inducción que la suma es \(n(n+1)/2\).`
+	calc.Typst = "Demuestra por inducción que la suma es $n(n+1)/2$."
+	calc.Pedagogical = json.RawMessage(`{
+		"dominio":"Razonamiento matemático","tema":"Inducción matemática","subtema":"Sucesiones",
+		"nivel":"intermedio","tipo":"demostración",
+		"competencias":["demostrar por inducción"],"palabras_clave":["inducción"],
+		"sinonimos":["induccion matematica"]
+	}`)
+	calc.Metadata.Title = "Discrete Math"
+	calc.Metadata.Authors = "Rosen"
+	ex2, err := srv.Store.CreateExercise(calc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Filtro por dominio normalizado (sin acentos ni mayúsculas).
+	rec := get("/api/ejercicios?dominio=algebra")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("filtro status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var filtered struct {
+		Elementos []struct {
+			ID        string `json:"id"`
+			Metadatos struct {
+				Titulo string `json:"titulo"`
+			} `json:"metadatos"`
+		} `json:"elementos"`
+		Degradado bool `json:"degradado"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
+	if len(filtered.Elementos) != 1 || filtered.Elementos[0].ID != ex1.ID {
+		t.Fatalf("filtro dominio inesperado: %s", rec.Body.String())
+	}
+	if filtered.Elementos[0].Metadatos.Titulo != "Algebra" {
+		t.Fatalf("respuesta no está en español: %s", rec.Body.String())
+	}
+
+	// Filtro bibliográfico y por palabras clave.
+	rec = get("/api/ejercicios?autor=rosen&palabra_clave=induccion")
+	_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
+	if len(filtered.Elementos) != 1 || filtered.Elementos[0].ID != ex2.ID {
+		t.Fatalf("filtro bibliográfico inesperado: %s", rec.Body.String())
+	}
+
+	// Sin servicio ML: búsqueda léxica/fuzzy degradada, tolera "inducion".
+	rec = get("/api/ejercicios?texto=inducion")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fuzzy status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	filtered.Elementos = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &filtered)
+	if !filtered.Degradado {
+		t.Fatalf("se esperaba degradado=true: %s", rec.Body.String())
+	}
+	if len(filtered.Elementos) == 0 || filtered.Elementos[0].ID != ex2.ID {
+		t.Fatalf("fuzzy no encontró inducción: %s", rec.Body.String())
+	}
+
+	// Facetas disyuntivas.
+	rec = get("/api/ejercicios/facetas")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("facetas status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var facets struct {
+		Facetas struct {
+			Dominios map[string]int `json:"dominios"`
+			Niveles  map[string]int `json:"niveles"`
+		} `json:"facetas"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &facets)
+	if facets.Facetas.Dominios["Álgebra"] != 1 || facets.Facetas.Niveles["intermedio"] != 1 {
+		t.Fatalf("facetas inesperadas: %s", rec.Body.String())
 	}
 }

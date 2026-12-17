@@ -17,20 +17,20 @@
 
   const limit = 24;
   const sortLabels = {
-    reviews: 'Más reseñados',
-    rating: 'Mejor promedio',
-    name: 'Nombre (A-Z)',
-    recent: 'Agregados recientemente'
+    resenas: 'Más reseñados',
+    promedio: 'Mejor promedio',
+    nombre: 'Nombre (A-Z)',
+    recientes: 'Agregados recientemente'
   };
   const sortOptions = [
-    ['reviews', 'Más reseñados', 'Ordenados por número de reseñas'],
-    ['rating', 'Mejor promedio', 'Primero los mejor calificados'],
-    ['name', 'Nombre (A-Z)', 'Orden alfabético'],
-    ['recent', 'Agregados recientemente', 'Primero los más nuevos']
+    ['resenas', 'Más reseñados', 'Ordenados por número de reseñas'],
+    ['promedio', 'Mejor promedio', 'Primero los mejor calificados'],
+    ['nombre', 'Nombre (A-Z)', 'Orden alfabético'],
+    ['recientes', 'Agregados recientemente', 'Primero los más nuevos']
   ];
 
   let q = '';
-  let sort = 'reviews';
+  let sort = 'resenas';
   let verified = '';
   let loadedPages = 1;
   let total = 0;
@@ -49,7 +49,7 @@
   let blurTimer = null;
 
   let filterOpen = false;
-  let draftSort = 'reviews';
+  let draftSort = 'resenas';
   let draftVerified = '';
   let addOpen = false;
 
@@ -58,10 +58,10 @@
   let scrollRestoreTimer = null;
   let leavingViaCard = false;
 
-  $: filterCount = (sort !== 'reviews' ? 1 : 0) + (verified ? 1 : 0);
+  $: filterCount = (sort !== 'resenas' ? 1 : 0) + (verified ? 1 : 0);
   $: activeChips = [
-    ...(sort !== 'reviews' ? [{ key: 'sort', label: sortLabels[sort] || sort }] : []),
-    ...(verified ? [{ key: 'verified', label: verified === 'verified' ? 'Verificados' : 'No verificados' }] : [])
+    ...(sort !== 'resenas' ? [{ key: 'orden', label: sortLabels[sort] || sort }] : []),
+    ...(verified ? [{ key: 'verificado', label: verified === 'si' ? 'Verificados' : 'No verificados' }] : [])
   ];
   $: canLoadMore = firstLoadDone && !loading && !loadingMore && items.length < total && !moreError && !error;
   $: resultLabel = loading && !items.length ? 'Buscando…' : `${total} ${total === 1 ? 'profesor' : 'profesores'}`;
@@ -87,9 +87,9 @@
 
   function buildSearchParams() {
     const params = new URLSearchParams();
-    if (q.trim()) params.set('q', q.trim());
-    if (sort && sort !== 'reviews') params.set('sort', sort);
-    if (verified) params.set('verified', verified);
+    if (q.trim()) params.set('texto', q.trim());
+    if (sort && sort !== 'resenas') params.set('orden', sort);
+    if (verified) params.set('verificado', verified);
     return params;
   }
 
@@ -123,14 +123,15 @@
 
   function readFiltersFromSearch(searchStr) {
     const sp = new URLSearchParams(searchStr || '');
-    const hasAnyParam = ['q', 'sort', 'verified'].some((key) => sp.has(key));
+    const hasAnyParam = ['texto', 'orden', 'verificado'].some((key) => sp.has(key));
     const prefs = getDirectoryPrefs();
 
-    q = sp.get('q') || '';
+    q = sp.get('texto') || '';
     if (hasAnyParam) {
-      sort = sp.get('sort') || 'reviews';
-      const urlVerified = sp.get('verified');
-      verified = urlVerified === 'verified' || urlVerified === 'unverified' ? urlVerified : '';
+      const urlSort = sp.get('orden') || 'resenas';
+      sort = ['resenas', 'promedio', 'nombre', 'recientes'].includes(urlSort) ? urlSort : 'resenas';
+      const urlVerified = sp.get('verificado');
+      verified = urlVerified === 'si' || urlVerified === 'no' ? urlVerified : '';
     } else {
       sort = prefs.sort;
       verified = prefs.verified;
@@ -155,13 +156,13 @@
 
     const targetPage = reset ? 1 : loadedPages + 1;
     const params = buildSearchParams();
-    params.set('limit', String(limit));
-    params.set('page', String(targetPage));
+    params.set('limite', String(limit));
+    params.set('pagina', String(targetPage));
 
     try {
-      const data = await api('/professors?' + params.toString(), { signal: abortCtrl.signal });
+      const data = await api('/profesores?' + params.toString(), { signal: abortCtrl.signal });
       if (seq !== requestSeq) return;
-      const incoming = data.items || [];
+      const incoming = data.elementos || [];
       if (reset) {
         items = incoming;
         window.scrollTo({ top: 0, behavior: options.smooth ? 'smooth' : 'auto' });
@@ -263,7 +264,7 @@
   }
 
   function resetDraftFilters() {
-    draftSort = 'reviews';
+    draftSort = 'resenas';
     draftVerified = '';
   }
 
@@ -280,8 +281,8 @@
   }
 
   function clearChip(key) {
-    if (key === 'sort') sort = 'reviews';
-    if (key === 'verified') verified = '';
+    if (key === 'orden') sort = 'resenas';
+    if (key === 'verificado') verified = '';
     haptic(6);
     firstLoadDone = false;
     search(true);
@@ -289,7 +290,7 @@
 
   function clearAllFilters() {
     if (!filterCount) return;
-    sort = 'reviews';
+    sort = 'resenas';
     verified = '';
     haptic(6);
     firstLoadDone = false;
@@ -479,20 +480,20 @@
         <a class="prof-card" href={`/profesor/${p.slug}`} on:click={onCardClick}>
           <div>
             <div class="prof-name">
-              {p.name}
-              {#if p.verified}<span class="badge ok">Verificado</span>{/if}
+              {p.nombre}
+              {#if p.verificado}<span class="badge ok">Verificado</span>{/if}
             </div>
             <div class="prof-meta">
-              {#if p.subjects && p.subjects.length}
-                Materias: {p.subjects.slice(0, 4).map((s) => s.name).join(', ')}{#if p.subjects.length > 4} y {p.subjects.length - 4} más{/if}
+              {#if p.materias && p.materias.length}
+                Materias: {p.materias.slice(0, 4).map((s) => s.nombre).join(', ')}{#if p.materias.length > 4} y {p.materias.length - 4} más{/if}
               {:else}
                 Sin materias registradas
               {/if}
             </div>
           </div>
           <div class="score">
-            {fmtAvg(p.average)}
-            <small>{p.review_count} {p.review_count === 1 ? 'reseña' : 'reseñas'}</small>
+            {fmtAvg(p.promedio)}
+            <small>{p.total_resenas} {p.total_resenas === 1 ? 'reseña' : 'reseñas'}</small>
           </div>
         </a>
       {/each}
@@ -538,7 +539,7 @@
       <legend>Ordenar por</legend>
       {#each sortOptions as [value, label, hint]}
         <label class="choice-row" class:selected={draftSort === value}>
-          <input type="radio" name="sort" value={value} bind:group={draftSort} />
+          <input type="radio" name="orden" value={value} bind:group={draftSort} />
           <span class="choice-radio" aria-hidden="true"></span>
           <span class="choice-copy">
             <strong>{label}</strong>
@@ -552,8 +553,8 @@
       <legend>Verificación</legend>
       <div class="segmented" role="group" aria-label="Filtrar por verificación">
         <button class="segment" class:active={draftVerified === ''} type="button" on:click={() => (draftVerified = '')}>Todos</button>
-        <button class="segment" class:active={draftVerified === 'verified'} type="button" on:click={() => (draftVerified = 'verified')}>Verificados</button>
-        <button class="segment" class:active={draftVerified === 'unverified'} type="button" on:click={() => (draftVerified = 'unverified')}>No verificados</button>
+        <button class="segment" class:active={draftVerified === 'si'} type="button" on:click={() => (draftVerified = 'si')}>Verificados</button>
+        <button class="segment" class:active={draftVerified === 'no'} type="button" on:click={() => (draftVerified = 'no')}>No verificados</button>
       </div>
     </fieldset>
 

@@ -57,36 +57,43 @@ go run . -token-revoke 1
 ```
 
 ```bash
-curl -X POST http://localhost:8080/api/exercises \
+curl -X POST http://localhost:8080/api/ejercicios \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '[{
-    "external_id": "algebra-1",
+    "id_externo": "algebra-1",
     "typst": "Resuelve $2x^2 + 9x - 5 = 0$.",
     "katex": "Resuelve \\(2x^2 + 9x - 5 = 0\\).",
-    "summary": "Ejercicio sobre ecuaciones cuadráticas: resolver por factorización un trinomio con coeficientes enteros.",
-    "pedagogical": {
-      "tema": "ecuaciones cuadráticas", "nivel": "universidad",
-      "competencias": ["factorizar", "resolver ecuaciones"]
+    "resumen": "Ejercicio sobre ecuaciones cuadráticas: resolver por factorización un trinomio con coeficientes enteros.",
+    "pedagogico": {
+      "dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Factorización",
+      "nivel": "introductorio", "tipo": "cálculo",
+      "competencias": ["factorizar", "resolver ecuaciones"],
+      "palabras_clave": ["ecuación cuadrática", "factorización"],
+      "sinonimos": ["ecuación de segundo grado"]
     },
-    "metadata": {
-      "authors": "OpenStax", "title": "Algebra", "edition": "2e",
-      "publisher": "OpenStax", "year": 2020, "locator": "§2.5 ej. 8",
-      "url": "https://openstax.org/books/algebra", "license": "CC BY 4.0",
-      "license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "original_language": "en", "attribution": "Traducción propia"
+    "metadatos": {
+      "autores": "OpenStax", "titulo": "Algebra", "edicion": "2e",
+      "editorial": "OpenStax", "anio": 2020, "ubicacion": "§2.5 ej. 8",
+      "url": "https://openstax.org/books/algebra", "licencia": "CC BY 4.0",
+      "url_licencia": "https://creativecommons.org/licenses/by/4.0/",
+      "idioma_original": "en", "atribucion": "Traducción propia"
     }
   }]'
 ```
 
-- `POST /api/exercises` acepta un ejercicio, un arreglo o `{"exercises": [...]}`; crea o actualiza por `external_id` (si se envía) y devuelve el `id` asignado.
-- `GET /api/exercises/{id}`, `PUT /api/exercises/{id}` y `DELETE /api/exercises/{id}` (escritura con token scope `exercises:write`).
-- `GET /api/exercises/search?q=...` y `GET /api/exercises/{id}/similar` son públicos (con rate limit por IP). Aceptan `limit`, `offset` y `mode=raw|centered|hybrid` (por defecto `raw`). La búsqueda por texto combina el ranking vectorial con un índice léxico FTS5 (BM25, sin acentos y con prefijos) mediante Reciprocal Rank Fusion, y corta la cola de resultados poco relevantes; «similares» usa solo el vector almacenado.
-- Al cambiar `katex` de un ejercicio su vector se invalida y queda pendiente; queda excluido de resultados vectoriales hasta que se recalcule. `DELETE` es duro.
+- Toda la API pública está en español (rutas, parámetros, claves de respuesta, enums y errores). La API de escritura de ejercicios usa el mismo esquema en español.
+- `POST /api/ejercicios` acepta un ejercicio, un arreglo o `{"ejercicios": [...]}`; crea o actualiza por `id_externo` (si se envía) y devuelve `{"elementos":[{"id","id_externo","creado"}],"creados":N,"actualizados":M}`.
+- `GET /api/ejercicios/{id}`, `PUT /api/ejercicios/{id}` y `DELETE /api/ejercicios/{id}` (escritura con token scope `exercises:write`).
+- `GET /api/ejercicios` es público (con rate limit por IP) y unifica explorar, filtrar y buscar. Parámetros: `texto` (opcional), filtros pedagógicos `dominio`, `tema`, `subtema`, `nivel`, `tipo`, `competencia`, `palabra_clave`; filtros bibliográficos `autor`, `titulo`, `editorial`, `anio`, `licencia`, `idioma`; paginación `limite`, `desplazamiento`; y `modo=crudo|centrado|hibrido` (por defecto `crudo`). Los filtros se pueden repetir o separar con coma (OR dentro del mismo filtro, AND entre filtros) y se normalizan sin acentos ni mayúsculas. Sin `texto` explora por `actualizado_en` descendente; con `texto` intenta búsqueda semántica y combina el ranking vectorial con el índice léxico FTS5 (BM25 con prefijos) y búsqueda difusa por trigramas/edición; si el servicio ML no está disponible degrada a búsqueda léxica y responde `degradado: true`.
+- `GET /api/ejercicios/facetas` devuelve conteos disyuntivos por `dominios`, `temas`, `niveles`, `tipos` e `idiomas`, aplicando el resto de filtros y `texto`.
+- `GET /api/ejercicios/{id}/similares` usa solo el vector almacenado. Todas las respuestas usan `elementos`, `limite`, `desplazamiento`, `hay_mas` y `modo`.
+- Al cambiar `katex` o `resumen` de un ejercicio su vector se invalida y queda pendiente; queda excluido de resultados vectoriales hasta que se recalcule. `DELETE` es duro.
 - El texto que se embebe se deriva de forma determinista desde KaTeX (se quitan comandos LaTeX) y la metadata de procedencia no entra al vector.
 - Para generar payloads enriquecidos de forma consistente (resumen, metadata pedagógica, Typst con `dif`, KaTeX y procedencia) puedes usar el prompt de `docs/prompt-ejercicios.md`.
 - Dos campos **opcionales aportados por el pusher** (no los genera el servidor):
-  - `summary`: resumen en lenguaje natural del ejercicio; se antepone al texto que se embebe y se indexa en FTS5. Cambiarlo invalida el vector para recalcularlo.
-  - `pedagogical`: objeto JSON libre con metadata pedagógica (tema, nivel, competencias, etc.); se guarda, se devuelve en la API y se indexa en FTS5 para búsqueda léxica, pero no entra al embedding. Debe ser un objeto JSON (máximo 4000 caracteres en `summary`).
+  - `resumen`: resumen en lenguaje natural del ejercicio; se antepone al texto que se embebe y se indexa en FTS5. Cambiarlo invalida el vector para recalcularlo.
+  - `pedagogico`: objeto JSON libre con metadata pedagógica (dominio, tema, subtema, nivel, tipo, competencias, palabras clave, sinónimos); se guarda, se devuelve en la API y se indexa para filtros, facetas y búsqueda léxica, pero no entra al embedding. Debe ser un objeto JSON (máximo 4000 caracteres en `resumen`).
+- Otras rutas públicas en español: `/api/configuracion`, `/api/estadisticas`, `/api/resenas-recientes`, `/api/profesores`, `/api/profesores/{slug}`, `/api/profesores/{slug}/resenas`, `/api/solicitudes`, `/api/aulas` y `/api/aulas/reportar`. El panel `/api/admin/*` conserva sus rutas internas.
 
 #### Servicio ML (`bisontontos-ml`)
 
@@ -99,7 +106,7 @@ El servicio `bisontontos-ml` usa ONNX Runtime en CPU por defecto (<1 GB de RAM c
 
 Un worker interno en Bisontontos revisa cada pocos segundos los ejercicios pendientes, los manda en lotes al servicio y guarda los vectores normalizados en la tabla virtual `exercise_vectors` de `sqlite-vec` (la dimensión fija se configura con `EMBEDDING_DIM`, por defecto 768, y `EMBEDDING_MODEL`, por defecto `intfloat/multilingual-e5-base`). Si cambia el modelo o la dimensión, todos los vectores se invalidan y se reembeben. Si el servicio no está disponible, la búsqueda por texto devuelve 503 controlado y «similares» por id sigue funcionando con el vector almacenado.
 
-La tabla `exercise_vectors` es consultable directamente con SQL usando las funciones de `sqlite-vec` (`MATCH`, `k`, `distance`). Por defecto el ranking vectorial usa la similitud cruda (`mode=raw`); `mode=centered` y `mode=hybrid` (coseno centrado + penalización de hubness, como abspitch) quedan disponibles como parámetros opcionales.
+La tabla `exercise_vectors` es consultable directamente con SQL usando las funciones de `sqlite-vec` (`MATCH`, `k`, `distance`). Por defecto el ranking vectorial usa la similitud cruda (`modo=crudo`); `modo=centrado` y `modo=hibrido` (coseno centrado + penalización de hubness, como abspitch) quedan disponibles como parámetros opcionales.
 
 ## Configuración, TOTP y seguridad
 

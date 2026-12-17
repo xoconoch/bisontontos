@@ -33,11 +33,11 @@
     if (!silent) error = '';
     try {
       const [prof, data] = await Promise.all([
-        api(`/professors/${slug}`),
-        api(`/professors/${slug}/reviews`)
+        api(`/profesores/${slug}`),
+        api(`/profesores/${slug}/resenas`)
       ]);
       professor = prof;
-      reviews = data.items || [];
+      reviews = data.elementos || [];
       error = '';
     } catch (e) {
       if (!professor) error = e.message || 'No se pudo cargar el perfil';
@@ -64,10 +64,10 @@
   async function shareProfile() {
     if (!professor || typeof window === 'undefined') return;
     const url = window.location.href;
-    const title = `${professor.name} | Bisontontos`;
+    const title = `${professor.nombre} | Bisontontos`;
     if (navigator.share) {
       try {
-        await navigator.share({ title, text: `Reseñas de ${professor.name} en Bisontontos`, url });
+        await navigator.share({ title, text: `Reseñas de ${professor.nombre} en Bisontontos`, url });
         return;
       } catch (e) {
         if (e && e.name === 'AbortError') return;
@@ -154,9 +154,9 @@
     reportError = '';
     reporting = true;
     try {
-      await api(`/reviews/${reportTarget.id}/report`, {
+      await api(`/resenas/${reportTarget.id}/reportar`, {
         method: 'POST',
-        body: { reason: reportReason, details: reportDetails, turnstile_token: reportToken }
+        body: { motivo: reportReason, detalles: reportDetails, token_turnstile: reportToken }
       });
       reportTarget = null;
       haptic(8);
@@ -176,7 +176,7 @@
     await load(true);
   }
 
-  $: avg = professor ? fmtAvg(professor.average) : '';
+  $: avg = professor ? fmtAvg(professor.promedio) : '';
 
   function cleanTags(tags) {
     if (!Array.isArray(tags)) return [];
@@ -296,13 +296,13 @@
   function buildCourseBlocks(courses, subjects) {
     const bySubject = new Map();
     for (const c of courses || []) {
-      const name = c.canonical_subject || c.subject || 'Sin materia';
+      const name = c.materia_canonica || c.materia || 'Sin materia';
       if (!bySubject.has(name)) bySubject.set(name, []);
       bySubject.get(name).push(c);
     }
     const names = [];
     for (const s of subjects || []) {
-      if (bySubject.has(s.name) && !names.includes(s.name)) names.push(s.name);
+      if (bySubject.has(s.nombre) && !names.includes(s.nombre)) names.push(s.nombre);
     }
     for (const name of bySubject.keys()) {
       if (!names.includes(name)) names.push(name);
@@ -311,20 +311,20 @@
       const rows = bySubject.get(name);
       const slotMap = new Map();
       for (const c of rows) {
-        const parsed = parseSchedule(c.schedule);
+        const parsed = parseSchedule(c.horario);
         const label = parsed
           ? `${formatDays(parsed.days)} ${formatClock(parsed.start)}–${formatClock(parsed.end)}`
-          : c.schedule || 'Horario no disponible';
+          : c.horario || 'Horario no disponible';
         const key = parsed ? `${parsed.days.join(',')}|${parsed.start}|${parsed.end}` : `raw|${label}`;
         if (!slotMap.has(key)) {
           slotMap.set(key, { key, label, parsed, groups: new Set(), modalities: new Set() });
         }
         const slot = slotMap.get(key);
-        if (c.group_name) slot.groups.add(String(c.group_name));
-        if (c.modality) slot.modalities.add(String(c.modality));
+        if (c.grupo) slot.groups.add(String(c.grupo));
+        if (c.modalidad) slot.modalities.add(String(c.modalidad));
       }
-      const modalities = [...new Set(rows.map((r) => r.modality).filter(Boolean))];
-      const semesters = [...new Set(rows.map((r) => r.semester).filter(Boolean))];
+      const modalities = [...new Set(rows.map((r) => r.modalidad).filter(Boolean))];
+      const semesters = [...new Set(rows.map((r) => r.semestre).filter(Boolean))];
       const slots = [...slotMap.values()]
         .map((slot) => ({
           key: slot.key,
@@ -354,18 +354,18 @@
     });
   }
 
-  $: courseBlocks = professor ? buildCourseBlocks(professor.courses || [], professor.subjects || []) : [];
+  $: courseBlocks = professor ? buildCourseBlocks(professor.cursos || [], professor.materias || []) : [];
   $: blockNames = new Set(courseBlocks.map((b) => b.name));
   $: courseSemesters = [
-    ...new Set((professor?.courses || []).map((c) => c.semester).filter(Boolean))
+    ...new Set((professor?.cursos || []).map((c) => c.semestre).filter(Boolean))
   ];
   $: sectionSemester = courseSemesters.length === 1 ? courseSemesters[0] : '';
   $: reviewOnlySubjects = professor
-    ? (professor.subjects || []).filter((s) => !blockNames.has(s.name))
+    ? (professor.materias || []).filter((s) => !blockNames.has(s.nombre))
     : [];
 </script>
 
-<svelte:head><title>{professor ? professor.name + ' | Bisontontos' : 'Profesor | Bisontontos'}</title></svelte:head>
+<svelte:head><title>{professor ? professor.nombre + ' | Bisontontos' : 'Profesor | Bisontontos'}</title></svelte:head>
 
 {#if loading && !professor}
   <div class="profile-skeleton" aria-busy="true" aria-label="Cargando perfil">
@@ -389,29 +389,29 @@
       <div class="prof-head">
         <div class="prof-title-block">
           <div class="prof-title-row">
-            <h1>{professor.name}</h1>
-            <button class="share-btn" type="button" on:click={shareProfile} aria-label={`Compartir perfil de ${professor.name}`}>
+            <h1>{professor.nombre}</h1>
+            <button class="share-btn" type="button" on:click={shareProfile} aria-label={`Compartir perfil de ${professor.nombre}`}>
               <Icon name="share" size={19} />
               <span>Compartir</span>
             </button>
           </div>
-          {#if professor.verified}
+          {#if professor.verificado}
             <span class="badge ok">Verificado</span>
           {/if}
         </div>
         <div class="prof-score">
           <b>{avg}</b>
-          <span>{professor.review_count} {professor.review_count === 1 ? 'reseña' : 'reseñas'}</span>
+          <span>{professor.total_resenas} {professor.total_resenas === 1 ? 'reseña' : 'reseñas'}</span>
         </div>
       </div>
 
-      {#if !professor.verified}
+      {#if !professor.verificado}
         <div class="lead-box">
           Este profesor todavía no aparece en el PDF oficial de horarios. Puedes reseñarlo igual, pero su información puede estar incompleta o duplicada.
         </div>
       {/if}
 
-      {#if (professor.subjects && professor.subjects.length) || courseBlocks.length}
+      {#if (professor.materias && professor.materias.length) || courseBlocks.length}
         <section class="subjects-section">
           <div class="subjects-head">
             <h2>Materias y horarios</h2>
@@ -457,8 +457,8 @@
             <div class="review-only">
               <span class="review-only-label">También en reseñas</span>
               <div class="review-only-chips">
-                {#each reviewOnlySubjects as s (s.subject_id || s.name)}
-                  <span class="tag">{s.name}</span>
+                {#each reviewOnlySubjects as s (s.id_materia || s.nombre)}
+                  <span class="tag">{s.nombre}</span>
                 {/each}
               </div>
             </div>
@@ -485,32 +485,32 @@
       {/if}
 
       {#each reviews as r (r.id)}
-        {@const tags = cleanTags(r.tags)}
-        {@const long = isLongReview(r.comment)}
+        {@const tags = cleanTags(r.etiquetas)}
+        {@const long = isLongReview(r.comentario)}
         {@const isExpanded = Boolean(expanded[r.id])}
         <article class="review">
           <div class="review-head">
             <strong>{r.alias || 'Anónimo'}</strong>
-            <span>{fmtDate(r.created_at)}</span>
-            {#if r.source === 'misprofesores'}
+            <span>{fmtDate(r.creado_en)}</span>
+            {#if r.origen === 'misprofesores'}
               <span>Importada de MisProfesores</span>
             {/if}
-            {#if r.status === 'hidden'}
+            {#if r.estado === 'hidden'}
               <span class="badge hidden">Oculta</span>
             {/if}
           </div>
 
           <div class="review-meta">
-            {#if r.rating !== null}<span>Calidad {r.rating}/10</span>{/if}
-            {#if r.difficulty !== null}<span>Dificultad {r.difficulty}/5</span>{/if}
-            {#if r.would_take_again !== null}
-              <span>{r.would_take_again ? 'Sí lo recomienda' : 'No lo recomienda'}</span>
+            {#if r.calificacion !== null}<span>Calidad {r.calificacion}/10</span>{/if}
+            {#if r.dificultad !== null}<span>Dificultad {r.dificultad}/5</span>{/if}
+            {#if r.volveria_a_tomar !== null}
+              <span>{r.volveria_a_tomar ? 'Sí lo recomienda' : 'No lo recomienda'}</span>
             {/if}
-            {#if r.canonical_subject}<span>{r.canonical_subject}</span>{/if}
-            {#if r.period}<span>{r.period}</span>{/if}
+            {#if r.materia_canonica}<span>{r.materia_canonica}</span>{/if}
+            {#if r.periodo}<span>{r.periodo}</span>{/if}
           </div>
 
-          <p class="body review-body" class:collapsed={long && !isExpanded} id={`review-body-${r.id}`}>{r.comment}</p>
+          <p class="body review-body" class:collapsed={long && !isExpanded} id={`review-body-${r.id}`}>{r.comentario}</p>
           {#if long}
             <button
               class="link-btn read-more"
@@ -529,8 +529,8 @@
           {/if}
 
           <div class="review-actions">
-            {#if r.source === 'misprofesores' && r.source_url}
-              <a href={r.source_url} target="_blank" rel="noopener noreferrer">Ver reseña original</a>
+            {#if r.origen === 'misprofesores' && r.url_origen}
+              <a href={r.url_origen} target="_blank" rel="noopener noreferrer">Ver reseña original</a>
             {/if}
             <button class="link-btn report-btn" type="button" on:click={() => openReport(r)}>
               <Icon name="flag" size={15} />
@@ -548,7 +548,7 @@
     {#if reportTarget}
       <form class="report-form" on:submit|preventDefault={sendReport}>
         <p class="report-context">
-          Reseña de <strong>{reportTarget.alias || 'Anónimo'}</strong> · {fmtDate(reportTarget.created_at)}
+          Reseña de <strong>{reportTarget.alias || 'Anónimo'}</strong> · {fmtDate(reportTarget.creado_en)}
         </p>
         <label class="field" for="report-reason">Motivo</label>
         <select id="report-reason" bind:value={reportReason}>
@@ -573,7 +573,7 @@
   </Sheet>
 
   <Sheet open={shareFallbackOpen} title="Compartir perfil" on:close={() => (shareFallbackOpen = false)}>
-    <p class="share-lead">Copia este enlace para compartir el perfil de <strong>{professor.name}</strong>:</p>
+    <p class="share-lead">Copia este enlace para compartir el perfil de <strong>{professor.nombre}</strong>:</p>
     <input
       class="share-url-input"
       type="text"

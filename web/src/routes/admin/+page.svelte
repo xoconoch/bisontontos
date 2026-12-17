@@ -1811,7 +1811,7 @@
     </form>
   {:else if tab === 'tokens'}
     <h2>Tokens de API</h2>
-    <p class="hint">Los tokens permiten enviar ejercicios por <code>POST /api/exercises</code> con <code>Authorization: Bearer ...</code>. Se muestran en claro una sola vez al crearlos.</p>
+    <p class="hint">Los tokens permiten enviar ejercicios por <code>POST /api/ejercicios</code> con <code>Authorization: Bearer ...</code>. Se muestran en claro una sola vez al crearlos.</p>
     <form class="token-create-form" on:submit|preventDefault={createApiToken} novalidate>
       <div class="exercise-admin-grid">
         <div>

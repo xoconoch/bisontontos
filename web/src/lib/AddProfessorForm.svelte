@@ -33,7 +33,7 @@
 
   $: query = name.trim();
   $: normalizedQuery = normalizeName(query);
-  $: exactIndex = suggestions.findIndex((p) => normalizeName(p.name) === normalizedQuery);
+  $: exactIndex = suggestions.findIndex((p) => normalizeName(p.nombre) === normalizedQuery);
   $: exactMatch = normalizedQuery.length >= 2 && exactIndex >= 0;
   $: panelVisible = focused && query.length >= 2 && (searching || suggestions.length > 0 || suggested);
   $: if (panelVisible && typeof window !== 'undefined') {
@@ -52,7 +52,7 @@
   }
 
   function rankSuggestion(p, nq) {
-    const n = normalizeName(p.name);
+    const n = normalizeName(p.nombre);
     if (n === nq) return 0;
     if (n.startsWith(nq)) return 1;
     if (n.split(' ').some((word) => word.startsWith(nq))) return 2;
@@ -104,21 +104,21 @@
   async function fetchSuggestions(q, seq) {
     abortCtrl = new AbortController();
     try {
-      const params = new URLSearchParams({ q, limit: '10', sort: 'name' });
-      const data = await api('/professors?' + params.toString(), { signal: abortCtrl.signal });
+      const params = new URLSearchParams({ texto: q, limite: '10', orden: 'nombre' });
+      const data = await api('/profesores?' + params.toString(), { signal: abortCtrl.signal });
       if (seq !== suggestSeq) return;
       const nq = normalizeName(q);
-      const items = (data.items || [])
+      const items = (data.elementos || [])
         .slice()
         .sort((a, b) => {
           const diff = rankSuggestion(a, nq) - rankSuggestion(b, nq);
-          return diff !== 0 ? diff : a.name.localeCompare(b.name, 'es');
+          return diff !== 0 ? diff : a.nombre.localeCompare(b.nombre, 'es');
         })
         .slice(0, 6);
       suggestions = items;
       suggested = true;
       searching = false;
-      activeIndex = items.length === 1 && normalizeName(items[0].name) === nq ? 0 : -1;
+      activeIndex = items.length === 1 && normalizeName(items[0].nombre) === nq ? 0 : -1;
       resetPanelScroll();
     } catch (e) {
       if (e && e.name === 'AbortError') return;
@@ -194,9 +194,9 @@
   }
 
   function subjectSummary(p) {
-    if (!p.subjects || p.subjects.length === 0) return 'Sin materias registradas';
-    const names = p.subjects.slice(0, 2).map((s) => s.name);
-    return names.join(', ') + (p.subjects.length > 2 ? ` y ${p.subjects.length - 2} más` : '');
+    if (!p.materias || p.materias.length === 0) return 'Sin materias registradas';
+    const names = p.materias.slice(0, 2).map((s) => s.nombre);
+    return names.join(', ') + (p.materias.length > 2 ? ` y ${p.materias.length - 2} más` : '');
   }
 
   async function submit() {
@@ -207,9 +207,9 @@
     clearTimeout(debounceTimer);
     if (abortCtrl) abortCtrl.abort();
     try {
-      created = await api('/professors', {
+      created = await api('/profesores', {
         method: 'POST',
-        body: { name, turnstile_token: token, website }
+        body: { nombre: name, token_turnstile: token, sitio_web: website }
       });
       name = '';
       token = '';
@@ -222,8 +222,8 @@
       dispatch('created', created);
     } catch (e) {
       error = e.message;
-      if (e.status === 409 && e.data && e.data.existing) {
-        existing = e.data.existing;
+      if (e.status === 409 && e.data && e.data.existente) {
+        existing = e.data.existente;
       }
     } finally {
       submitting = false;
@@ -307,7 +307,7 @@
               id={`suggestion-${p.slug}`}
               class="suggest-item"
               class:active={activeIndex === i}
-              class:exact={normalizeName(p.name) === normalizedQuery}
+              class:exact={normalizeName(p.nombre) === normalizedQuery}
               href={`/profesor/${p.slug}`}
               role="option"
               aria-selected={activeIndex === i}
@@ -316,18 +316,18 @@
               on:mouseenter={() => (activeIndex = i)}
               on:click={(e) => onSuggestionClick(e, p)}
             >
-              <span class="suggest-avatar" aria-hidden="true"><Icon name={p.verified ? 'check' : 'user'} size={17} /></span>
+              <span class="suggest-avatar" aria-hidden="true"><Icon name={p.verificado ? 'check' : 'user'} size={17} /></span>
               <span class="suggest-copy">
                 <span class="suggest-name">
-                  {p.name}
-                  {#if p.verified}<span class="badge ok">Verificado</span>{/if}
-                  {#if normalizeName(p.name) === normalizedQuery}<span class="badge exact-badge">Ya registrado</span>{/if}
+                  {p.nombre}
+                  {#if p.verificado}<span class="badge ok">Verificado</span>{/if}
+                  {#if normalizeName(p.nombre) === normalizedQuery}<span class="badge exact-badge">Ya registrado</span>{/if}
                 </span>
                 <span class="suggest-meta">{subjectSummary(p)}</span>
               </span>
               <span class="suggest-score">
-                {fmtAvg(p.average)}
-                <small>{p.review_count} {p.review_count === 1 ? 'reseña' : 'reseñas'}</small>
+                {fmtAvg(p.promedio)}
+                <small>{p.total_resenas} {p.total_resenas === 1 ? 'reseña' : 'reseñas'}</small>
               </span>
               <span class="suggest-chevron" aria-hidden="true"><Icon name="chevron-right" size={18} /></span>
             </a>
@@ -353,7 +353,7 @@
       {error}
       {#if existing}
         <div style="margin-top:8px">
-          ¿Ya existe? <a href={`/profesor/${existing.slug}`}>Ir al perfil de {existing.name}</a>
+          ¿Ya existe? <a href={`/profesor/${existing.slug}`}>Ir al perfil de {existing.nombre}</a>
         </div>
       {/if}
     </div>
@@ -361,7 +361,7 @@
 
   {#if created}
     <div class="ok-box" role="status">
-      Profesor agregado. <a href={`/profesor/${created.slug}`}>Ver perfil de {created.name}</a>
+      Profesor agregado. <a href={`/profesor/${created.slug}`}>Ver perfil de {created.nombre}</a>
     </div>
   {/if}
 

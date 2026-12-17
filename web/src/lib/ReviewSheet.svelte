@@ -35,10 +35,10 @@
   let draftTimer = null;
 
   $: draftKey = professor ? `bt_review_draft:${professor.slug}` : '';
-  $: profSubjectNames = professor && professor.subjects ? professor.subjects.map((s) => s.name) : [];
+  $: profSubjectNames = professor && professor.materias ? professor.materias.map((s) => s.nombre) : [];
   $: profSubjectSet = new Set(profSubjectNames);
-  $: otherSubjects = ($siteConfig.subjects || []).filter((s) => !profSubjectSet.has(s.name));
-  $: allSubjectNames = [...profSubjectNames, ...otherSubjects.map((s) => s.name)];
+  $: otherSubjects = ($siteConfig.materias || []).filter((s) => !profSubjectSet.has(s.nombre));
+  $: allSubjectNames = [...profSubjectNames, ...otherSubjects.map((s) => s.nombre)];
 
   $: if (open && professor && !wasOpen) {
     wasOpen = true;
@@ -196,19 +196,19 @@
     }
     submitting = true;
     try {
-      await api(`/professors/${professor.slug}/reviews`, {
+      await api(`/profesores/${professor.slug}/resenas`, {
         method: 'POST',
         body: {
-          rating: Number(rating),
-          difficulty: Number(difficulty),
-          would_take_again: Number(wouldTakeAgain),
-          subject,
-          period,
-          tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
-          comment: comment.trim(),
+          calificacion: Number(rating),
+          dificultad: Number(difficulty),
+          volveria_a_tomar: Number(wouldTakeAgain),
+          materia: subject,
+          periodo: period,
+          etiquetas: tags.split(',').map((t) => t.trim()).filter(Boolean),
+          comentario: comment.trim(),
           alias: alias.trim(),
-          turnstile_token: turnstileToken,
-          website
+          token_turnstile: turnstileToken,
+          sitio_web: website
         }
       });
       submitted = true;
@@ -258,7 +258,7 @@
     <form class="review-form" on:submit|preventDefault={submit} novalidate>
       <div class="review-for">
         <span class="review-for-label">Reseña anónima para</span>
-        <strong>{professor.name}</strong>
+        <strong>{professor.nombre}</strong>
       </div>
 
       <fieldset class="rating-block" class:has-error={fieldErrors.rating}>
@@ -330,7 +330,7 @@
             {#if otherSubjects.length}
               <optgroup label="Todas las materias">
                 {#each otherSubjects as s}
-                  <option value={s.name}>{s.name}</option>
+                  <option value={s.nombre}>{s.nombre}</option>
                 {/each}
               </optgroup>
             {/if}

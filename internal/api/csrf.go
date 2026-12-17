@@ -66,7 +66,7 @@ func (s *Server) csrfMiddleware(next http.Handler) http.Handler {
 			})
 		}
 		if isUnsafeMethod(r.Method) {
-			isMachineRoute := strings.HasPrefix(r.URL.Path, "/api/exercises")
+			isMachineRoute := strings.HasPrefix(r.URL.Path, "/api/ejercicios")
 			if s.Store.ValidAPIToken(bearerToken(r)) || (isMachineRoute && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")) {
 				next.ServeHTTP(w, r)
 				return

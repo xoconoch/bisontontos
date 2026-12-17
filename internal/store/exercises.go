@@ -20,7 +20,7 @@ import (
 )
 
 var ErrExerciseNotFound = errors.New("ejercicio no encontrado")
-var ErrExternalIDConflict = errors.New("external_id ya pertenece a otro ejercicio")
+var ErrExternalIDConflict = errors.New("id_externo ya pertenece a otro ejercicio")
 
 type ExerciseMetadata struct {
 	Authors          string `json:"authors"`
@@ -73,6 +73,7 @@ type ExerciseSearchOptions struct {
 	Limit     int
 	Offset    int
 	SeedID    string // para similares: excluye este ejercicio
+	Filters   ExerciseFilters
 }
 
 type ExerciseResult struct {
@@ -148,6 +149,38 @@ CREATE VIRTUAL TABLE IF NOT EXISTS exercise_fts USING fts5(
 	text,
 	tokenize='unicode61 remove_diacritics 2'
 );
+CREATE VIRTUAL TABLE IF NOT EXISTS exercise_fts_trigram USING fts5(
+	text,
+	tokenize='trigram'
+);
+CREATE TABLE IF NOT EXISTS exercise_meta (
+	exercise_id TEXT PRIMARY KEY,
+	dominio TEXT NOT NULL DEFAULT '',
+	dominio_label TEXT NOT NULL DEFAULT '',
+	tema TEXT NOT NULL DEFAULT '',
+	tema_label TEXT NOT NULL DEFAULT '',
+	subtema TEXT NOT NULL DEFAULT '',
+	nivel TEXT NOT NULL DEFAULT '',
+	nivel_label TEXT NOT NULL DEFAULT '',
+	tipo TEXT NOT NULL DEFAULT '',
+	tipo_label TEXT NOT NULL DEFAULT '',
+	competencias TEXT NOT NULL DEFAULT '',
+	palabras_clave TEXT NOT NULL DEFAULT '',
+	sinonimos TEXT NOT NULL DEFAULT '',
+	prerequisitos TEXT NOT NULL DEFAULT '',
+	autores TEXT NOT NULL DEFAULT '',
+	titulo TEXT NOT NULL DEFAULT '',
+	editorial TEXT NOT NULL DEFAULT '',
+	licencia TEXT NOT NULL DEFAULT '',
+	idioma TEXT NOT NULL DEFAULT '',
+	idioma_label TEXT NOT NULL DEFAULT '',
+	anio INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_exercise_meta_dominio ON exercise_meta(dominio);
+CREATE INDEX IF NOT EXISTS idx_exercise_meta_tema ON exercise_meta(tema);
+CREATE INDEX IF NOT EXISTS idx_exercise_meta_nivel ON exercise_meta(nivel);
+CREATE INDEX IF NOT EXISTS idx_exercise_meta_tipo ON exercise_meta(tipo);
+CREATE INDEX IF NOT EXISTS idx_exercise_meta_idioma ON exercise_meta(idioma);
 `
 	if _, err := s.DB.Exec(schema); err != nil {
 		return err
@@ -176,7 +209,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS exercise_fts USING fts5(
 		if err := s.ensureVectorTable(dim); err != nil {
 			return err
 		}
-		return s.syncExerciseFTS()
+		if err := s.syncExerciseFTS(); err != nil {
+			return err
+		}
+		return s.syncExerciseQueryIndexes()
 	}
 
 	if _, err := s.DB.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS exercise_vectors USING vec0(embedding float[` + strconv.Itoa(dim) + `])`); err != nil {
@@ -190,7 +226,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS exercise_fts USING fts5(
 			return err
 		}
 	}
-	return s.syncExerciseFTS()
+	if err := s.syncExerciseFTS(); err != nil {
+		return err
+	}
+	return s.syncExerciseQueryIndexes()
 }
 
 func (s *Store) ensureVectorTable(dim int) error {
@@ -310,7 +349,7 @@ func normalizePedagogical(raw json.RawMessage) (string, error) {
 	}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
-		return "", errors.New("pedagogical debe ser un objeto JSON")
+		return "", errors.New("pedagogico debe ser un objeto JSON")
 	}
 	buf, err := json.Marshal(obj)
 	if err != nil {
@@ -425,38 +464,38 @@ func validateExerciseInput(in ExerciseInput) error {
 		return errors.New("las fuentes exceden el tamaño máximo")
 	}
 	if len([]rune(strings.TrimSpace(in.Summary))) > 4000 {
-		return errors.New("summary excede el tamaño máximo (4000 caracteres)")
+		return errors.New("el resumen excede el tamaño máximo (4000 caracteres)")
 	}
 	m := in.Metadata
-	required := map[string]string{
-		"authors":           m.Authors,
-		"title":             m.Title,
-		"locator":           m.Locator,
-		"license":           m.License,
-		"license_url":       m.LicenseURL,
-		"original_language": m.OriginalLanguage,
-		"attribution":       m.Attribution,
+	required := [][2]string{
+		{"autores", m.Authors},
+		{"título", m.Title},
+		{"ubicación", m.Locator},
+		{"licencia", m.License},
+		{"url de licencia", m.LicenseURL},
+		{"idioma original", m.OriginalLanguage},
+		{"atribución", m.Attribution},
 	}
-	for name, val := range required {
-		if strings.TrimSpace(val) == "" {
-			return fmt.Errorf("metadata.%s es obligatorio", name)
+	for _, pair := range required {
+		if strings.TrimSpace(pair[1]) == "" {
+			return fmt.Errorf("metadatos.%s es obligatorio", pair[0])
 		}
 	}
 	if m.Year < 1 || m.Year > 3000 {
-		return errors.New("metadata.year debe ser un año válido")
+		return errors.New("metadatos.anio debe ser un año válido")
 	}
 	langRe := regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 	if !langRe.MatchString(m.OriginalLanguage) {
-		return errors.New("metadata.original_language debe ser un código BCP 47")
+		return errors.New("metadatos.idioma_original debe ser un código BCP 47")
 	}
 	if !isHTTPURL(m.LicenseURL) {
-		return errors.New("metadata.license_url debe ser una URL http(s)")
+		return errors.New("metadatos.url_licencia debe ser una URL http(s)")
 	}
 	if m.URL != "" && !isHTTPURL(m.URL) {
-		return errors.New("metadata.url debe ser una URL http(s)")
+		return errors.New("metadatos.url debe ser una URL http(s)")
 	}
 	if len(in.ExternalID) > 256 {
-		return errors.New("external_id demasiado largo")
+		return errors.New("id_externo demasiado largo")
 	}
 	return nil
 }
@@ -509,7 +548,11 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 		return nil, err
 	}
 	rowid, _ := res.LastInsertId()
-	if err := insertFTS(tx, rowid, exerciseIndexText(in.Katex, summary, pedJSON)); err != nil {
+	indexText := exerciseIndexText(in.Katex, summary, pedJSON)
+	if err := insertFTS(tx, rowid, indexText); err != nil {
+		return nil, err
+	}
+	if err := upsertExerciseQueryIndexTx(tx, id, rowid, indexText, pedJSON, m); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -624,7 +667,15 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, ErrExerciseNotFound
 	}
-	if err := refreshFTS(tx, id, exerciseIndexText(in.Katex, summary, pedJSON)); err != nil {
+	indexText := exerciseIndexText(in.Katex, summary, pedJSON)
+	if err := refreshFTS(tx, id, indexText); err != nil {
+		return nil, err
+	}
+	var rowid int64
+	if err := tx.QueryRow(`SELECT rowid FROM exercises WHERE id=?`, id).Scan(&rowid); err != nil {
+		return nil, err
+	}
+	if err := upsertExerciseQueryIndexTx(tx, id, rowid, indexText, pedJSON, m); err != nil {
 		return nil, err
 	}
 	if hash != current.ContentHash {
@@ -659,6 +710,12 @@ func (s *Store) DeleteExercise(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM exercise_fts WHERE rowid=?`, rowid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM exercise_fts_trigram WHERE rowid=?`, rowid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM exercise_meta WHERE exercise_id=?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM exercises WHERE id=?`, id); err != nil {
@@ -1044,6 +1101,13 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	}
 	idRows.Close()
 
+	allowedIDs, hasFilters, err := s.exercisesAllowedIDs(opts.Filters)
+	if err != nil {
+		return nil, false, err
+	}
+	if hasFilters && len(allowedIDs) == 0 {
+		return []ExerciseResult{}, false, nil
+	}
 	filtered := candidates[:0]
 	for _, c := range candidates {
 		id, ok := rowidToID[c.rowid]
@@ -1051,6 +1115,9 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 			continue
 		}
 		if opts.SeedID != "" && id == opts.SeedID {
+			continue
+		}
+		if hasFilters && !allowedIDs[id] {
 			continue
 		}
 		c.id = id
@@ -1132,7 +1199,7 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	})
 
 	if opts.QueryText != "" {
-		return s.hybridTextSearch(opts, queryVec, candidates)
+		return s.hybridTextSearch(opts, queryVec, candidates, allowedIDs)
 	}
 
 	hasMore := len(candidates) > opts.Offset+opts.Limit
@@ -1163,7 +1230,7 @@ func (s *Store) SearchExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 // Reciprocal Rank Fusion. El vector conserva el peso semántico principal y el
 // léxico asegura que un término exacto ("induccion") no se pierda entre
 // resultados semánticamente cercanos pero de otro tema.
-func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32, candidates []vectorCandidate) ([]ExerciseResult, bool, error) {
+func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32, candidates []vectorCandidate, allowedIDs map[string]bool) ([]ExerciseResult, bool, error) {
 	const (
 		rrfK      = 60.0
 		lexWeight = 0.4
@@ -1186,7 +1253,7 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 		})
 	}
 
-	lexHits, err := s.searchLexicalHits(opts.QueryText, 1000)
+	lexHits, err := s.combinedLexicalHits(opts.QueryText, 1000)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1194,6 +1261,9 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 	for i, hit := range lexHits {
 		id := hit.ID
 		if opts.SeedID != "" && id == opts.SeedID {
+			continue
+		}
+		if allowedIDs != nil && !allowedIDs[id] {
 			continue
 		}
 		coverageByID[id] = hit.Coverage

@@ -75,46 +75,46 @@ export function formatImportDate(iso) {
 }
 
 export function blockStarts(data) {
-  if (!data || !data.available) return [];
+  if (!data || !data.disponible) return [];
   const out = [];
-  for (let t = data.start_min; t + 60 <= data.end_min; t += 60) out.push(t);
+  for (let t = data.inicio_min; t + 60 <= data.fin_min; t += 60) out.push(t);
   return out;
 }
 
 export function endOptions(data, start) {
-  if (!data || !data.available) return [];
+  if (!data || !data.disponible) return [];
   const out = [];
-  for (let t = start + 60; t <= data.end_min; t += 60) out.push(t);
-  if (out.length === 0) out.push(data.end_min);
+  for (let t = start + 60; t <= data.fin_min; t += 60) out.push(t);
+  if (out.length === 0) out.push(data.fin_min);
   return out;
 }
 
 function clampBlock(data, minutes) {
   const floored = Math.floor(minutes / 60) * 60;
-  return Math.min(Math.max(floored, data.start_min), data.end_min - 60);
+  return Math.min(Math.max(floored, data.inicio_min), data.fin_min - 60);
 }
 
 // Selecciona día y bloque iniciales: "ahora" si hay clases en curso; si no,
 // el siguiente día con clases (u hoy más tarde) con aviso de ajuste.
 export function resolveInitialSelection(data, now) {
-  if (!data || !data.available || !data.days || data.days.length === 0) return null;
-  const days = [...data.days].sort((a, b) => a - b);
+  if (!data || !data.disponible || !data.dias || data.dias.length === 0) return null;
+  const days = [...data.dias].sort((a, b) => a - b);
   const todayHas = days.includes(now.day);
-  if (todayHas && now.minutes >= data.start_min && now.minutes < data.end_min) {
+  if (todayHas && now.minutes >= data.inicio_min && now.minutes < data.fin_min) {
     const start = clampBlock(data, now.minutes);
     return {
       day: now.day,
       start,
-      end: Math.min(start + 60, data.end_min),
+      end: Math.min(start + 60, data.fin_min),
       adjusted: false,
       reason: ''
     };
   }
-  if (todayHas && now.minutes < data.start_min) {
+  if (todayHas && now.minutes < data.inicio_min) {
     return {
       day: now.day,
-      start: data.start_min,
-      end: Math.min(data.start_min + 60, data.end_min),
+      start: data.inicio_min,
+      end: Math.min(data.inicio_min + 60, data.fin_min),
       adjusted: true,
       reason: 'before_first_class'
     };
@@ -123,29 +123,29 @@ export function resolveInitialSelection(data, now) {
   const day = nextDay ?? days[0];
   return {
     day,
-    start: data.start_min,
-    end: Math.min(data.start_min + 60, data.end_min),
+    start: data.inicio_min,
+    end: Math.min(data.inicio_min + 60, data.fin_min),
     adjusted: true,
     reason: nextDay === undefined ? 'next_week' : todayHas ? 'after_last_class' : 'next_class_day'
   };
 }
 
 export function overlaps(session, day, start, end) {
-  return session.day === day && session.start_min < end && session.end_min > start;
+  return session.dia === day && session.inicio_min < end && session.fin_min > start;
 }
 
 export function roomSessionsInRange(sessions, room, day, start, end) {
   return sessions
-    .filter((s) => s.room === room && overlaps(s, day, start, end))
-    .sort((a, b) => a.start_min - b.start_min || a.subject.localeCompare(b.subject, 'es'));
+    .filter((s) => s.aula === room && overlaps(s, day, start, end))
+    .sort((a, b) => a.inicio_min - b.inicio_min || a.materia.localeCompare(b.materia, 'es'));
 }
 
 export function roomSessionsForDay(sessions, room, day) {
   return sessions
-    .filter((s) => s.room === room && s.day === day)
-    .sort((a, b) => a.start_min - b.start_min || a.subject.localeCompare(b.subject, 'es'));
+    .filter((s) => s.aula === room && s.dia === day)
+    .sort((a, b) => a.inicio_min - b.inicio_min || a.materia.localeCompare(b.materia, 'es'));
 }
 
 export function roomIsFree(sessions, room, day, start, end) {
-  return !sessions.some((s) => s.room === room && overlaps(s, day, start, end));
+  return !sessions.some((s) => s.aula === room && overlaps(s, day, start, end));
 }

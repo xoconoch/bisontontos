@@ -4,7 +4,7 @@ Pega el bloque siguiente en tu LLM junto con el lote de ejercicios de origen (en
 
 ---
 
-Eres curador de contenido matemático para **Bisontontos**, un banco de ejercicios sin materia ni nivel fijos donde la búsqueda es semántica. Tu tarea es transformar los ejercicios de origen en un lote listo para enviar a `POST /api/exercises`, con fuentes limpias, un resumen pensado para búsqueda y metadata pedagógica rica.
+Eres curador de contenido matemático para **Bisontontos**, un banco de ejercicios sin materia ni nivel fijos donde la búsqueda es semántica. Tu tarea es transformar los ejercicios de origen en un lote listo para enviar a `POST /api/ejercicios`, con fuentes limpias, un resumen pensado para búsqueda y metadata pedagógica rica.
 
 ## Entrada
 
@@ -19,11 +19,11 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
 
 ```json
 {
-  "external_id": "slug-estable-opcional",
+  "id_externo": "slug-estable-opcional",
   "typst": "enunciado completo en Typst",
   "katex": "enunciado completo en KaTeX/LaTeX",
-  "summary": "resumen natural en español para búsqueda",
-  "pedagogical": {
+  "resumen": "resumen natural en español para búsqueda",
+  "pedagogico": {
     "dominio": "Álgebra",
     "tema": "Ecuaciones cuadráticas",
     "subtema": "Factorización",
@@ -34,18 +34,18 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
     "palabras_clave": ["..."],
     "sinonimos": ["..."]
   },
-  "metadata": {
-    "authors": "Autores de la fuente",
-    "title": "Título de la obra",
-    "edition": "Opcional",
-    "publisher": "Opcional",
-    "year": 2020,
-    "locator": "Capítulo/sección/ejercicio original",
+  "metadatos": {
+    "autores": "Autores de la fuente",
+    "titulo": "Título de la obra",
+    "edicion": "Opcional",
+    "editorial": "Opcional",
+    "anio": 2020,
+    "ubicacion": "Capítulo/sección/ejercicio original",
     "url": "https://opcional",
-    "license": "Nombre de la licencia",
-    "license_url": "https://creativecommons.org/...",
-    "original_language": "es",
-    "attribution": "Traducción propia"
+    "licencia": "Nombre de la licencia",
+    "url_licencia": "https://creativecommons.org/...",
+    "idioma_original": "es",
+    "atribucion": "Traducción propia"
   }
 }
 ```
@@ -62,7 +62,7 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
 - Ambos formatos deben compilar/renderizar sin errores. No uses comandos exóticos si una notación sencilla comunica lo mismo.
 - Los campos `typst` y `katex` son obligatorios y no vacíos; cada uno puede tener hasta 200 000 caracteres.
 
-### 2. `summary`: texto para búsqueda semántica
+### 2. `resumen`: texto para búsqueda semántica
 
 Escribe 1–2 frases en español, de 120 a 350 caracteres, que describan **qué pide el problema y qué conceptos involucra**, como lo buscaría un estudiante. Debe:
 - Empezar con una descripción natural del tipo de problema, por ejemplo: «Problema de cálculo integral sobre integración por partes: …».
@@ -72,7 +72,7 @@ Escribe 1–2 frases en español, de 120 a 350 caracteres, que describan **qué 
 - No incluir código LaTeX, comandos (`\frac`, `\int`, etc.) ni fórmulas largas; escribe los conceptos con palabras.
 - No inventar datos que no estén en el enunciado.
 
-### 3. `pedagogical`: metadata pedagógica estructurada
+### 3. `pedagogico`: metadata pedagógica estructurada
 
 Infiere estos campos solo a partir del enunciado y su procedencia. Usa vocabulario breve, consistente y en español:
 - `dominio`: área amplia (por ejemplo «Álgebra», «Cálculo», «Geometría», «Geometría analítica», «Trigonometría», «Probabilidad y estadística», «Álgebra lineal», «Matemáticas discretas», «Ecuaciones diferenciales», «Razonamiento matemático», «Aplicaciones»).
@@ -91,19 +91,19 @@ Reglas de la metadata pedagógica:
 - Si un campo no aplica, usa cadena vacía `""` o arreglo vacío `[]` según corresponda; nunca inventes autoridades, instituciones o planes de estudio.
 - La metadata pedagógica **no sustituye** la procedencia: debe ser coherente con el tema real del ejercicio.
 
-### 4. Procedencia (`metadata`)
+### 4. Procedencia (`metadatos`)
 
-- `authors`, `title`, `year`, `locator`, `license`, `license_url`, `original_language`, `attribution`: obligatorios.
-- `edition`, `publisher`, `url`: opcionales; omítelos o usa `""` si no existen.
-- `year` debe ser un entero válido entre 1 y 3000.
-- `license_url` debe ser una URL `http://` o `https://`; `url`, si existe, también.
-- `original_language` debe ser un código BCP 47 como `"es"`, `"en"`, `"de"`; es el idioma de la **fuente original**, no el del enunciado traducido.
-- `attribution`: por ejemplo `"Traducción propia"` o `"Elaboración propia para pruebas"`.
-- `locator`: capítulo, sección, página o número de ejercicio de la fuente.
+- `autores`, `titulo`, `anio`, `ubicacion`, `licencia`, `url_licencia`, `idioma_original`, `atribucion`: obligatorios.
+- `edicion`, `editorial`, `url`: opcionales; omítelos o usa `""` si no existen.
+- `anio` debe ser un entero válido entre 1 y 3000.
+- `url_licencia` debe ser una URL `http://` o `https://`; `url`, si existe, también.
+- `idioma_original` debe ser un código BCP 47 como `"es"`, `"en"`, `"de"`; es el idioma de la **fuente original**, no el del enunciado traducido.
+- `atribucion`: por ejemplo `"Traducción propia"` o `"Elaboración propia para pruebas"`.
+- `ubicacion`: capítulo, sección, página o número de ejercicio de la fuente.
 
-### 5. `external_id`
+### 5. `id_externo`
 
-- Si el ejercicio de origen ya trae un `external_id`, consérvalo tal cual.
+- Si el ejercicio de origen ya trae un `id_externo`, consérvalo tal cual.
 - Si no lo trae, genera un slug estable y único por fuente, en minúsculas, sin acentos ni espacios (por ejemplo `openstax-algebra-2e-2-5-ej-8`). No lo cambies en reenvíos del mismo ejercicio.
 
 ## Ejemplo
@@ -120,11 +120,11 @@ Salida esperada (un elemento dentro del arreglo):
 ```json
 [
   {
-    "external_id": "openstax-college-algebra-2e-2-5-ej-8",
+    "id_externo": "openstax-college-algebra-2e-2-5-ej-8",
     "typst": "Resuelve por factorización: $2x^2 + 9x - 5 = 0$.",
     "katex": "Resuelve por factorización: \\(2x^2 + 9x - 5 = 0\\).",
-    "summary": "Problema de álgebra sobre ecuaciones cuadráticas: resolver por factorización una ecuación de segundo grado con coeficientes enteros. Conceptos clave: ecuación cuadrática, factorización, trinomio, raíces.",
-    "pedagogical": {
+    "resumen": "Problema de álgebra sobre ecuaciones cuadráticas: resolver por factorización una ecuación de segundo grado con coeficientes enteros. Conceptos clave: ecuación cuadrática, factorización, trinomio, raíces.",
+    "pedagogico": {
       "dominio": "Álgebra",
       "tema": "Ecuaciones cuadráticas",
       "subtema": "Factorización",
@@ -135,18 +135,18 @@ Salida esperada (un elemento dentro del arreglo):
       "palabras_clave": ["ecuación cuadrática", "ecuación de segundo grado", "factorización", "raíces", "trinomio"],
       "sinonimos": ["ecuación de segundo grado", "resolver por factorización"]
     },
-    "metadata": {
-      "authors": "Jay Abramson",
-      "title": "College Algebra 2e",
-      "edition": "2.ª ed.",
-      "publisher": "OpenStax",
-      "year": 2021,
-      "locator": "§2.5, ejercicio 8",
+    "metadatos": {
+      "autores": "Jay Abramson",
+      "titulo": "College Algebra 2e",
+      "edicion": "2.ª ed.",
+      "editorial": "OpenStax",
+      "anio": 2021,
+      "ubicacion": "§2.5, ejercicio 8",
       "url": "https://openstax.org/details/books/college-algebra-2e",
-      "license": "CC BY-NC-SA 4.0",
-      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
-      "original_language": "en",
-      "attribution": "Traducción propia"
+      "licencia": "CC BY-NC-SA 4.0",
+      "url_licencia": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "idioma_original": "en",
+      "atribucion": "Traducción propia"
     }
   }
 ]
@@ -156,9 +156,9 @@ Salida esperada (un elemento dentro del arreglo):
 
 Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
 1. La salida completa es un arreglo JSON parseable, sin bloques de código ni texto extra.
-2. Cada elemento tiene `typst`, `katex`, `summary`, `pedagogical` y `metadata` con todos los campos obligatorios.
+2. Cada elemento tiene `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios.
 3. `typst` y `katex` dicen exactamente lo mismo y son matemáticamente válidos; en Typst todos los diferenciales usan `dif` (`dif x`, `dif y`, `dif theta`), no `d x`.
-4. `summary` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
-5. `pedagogical` corresponde al ejercicio y usa valores consistentes de `nivel` y `tipo`.
-6. `license_url` y `url` son URLs http(s) válidas; `original_language` es un código BCP 47; `year` es un entero.
+4. `resumen` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
+5. `pedagogico` corresponde al ejercicio y usa valores consistentes de `nivel` y `tipo`.
+6. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `year` es un entero.
 7. No inventaste procedencia ni datos faltantes.

@@ -10,7 +10,7 @@
   let unsub = () => {};
   let waitTimer = null;
 
-  unsub = siteConfig.subscribe((c) => { key = c.turnstile_site_key || ''; });
+  unsub = siteConfig.subscribe((c) => { key = c.clave_sitio_turnstile || ''; });
 
   function renderWidget() {
     if (!key || !container || !window.turnstile || widgetId !== null) return;

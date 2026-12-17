@@ -19,8 +19,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		subjects = []store.Subject{}
 	}
 	writeJSON(w, 200, map[string]any{
-		"turnstile_site_key": s.TurnstileKey,
-		"subjects":           subjects,
+		"clave_sitio_turnstile": s.TurnstileKey,
+		"materias":              subjectsToES(subjects),
 	})
 }
 
@@ -30,24 +30,49 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudieron obtener estadísticas")
 		return
 	}
-	writeJSON(w, 200, st)
+	writeJSON(w, 200, map[string]any{
+		"profesores":          st["professors"],
+		"verificados":         st["verified"],
+		"resenas":             st["reviews"],
+		"resenas_importadas":  st["imported_reviews"],
+		"vinculos_pendientes": st["pending_links"],
+		"reportes_abiertos":   st["open_reports"],
+	})
 }
 
 func (s *Server) handleListProfessors(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("page"))
+	page, _ := strconv.Atoi(q.Get("pagina"))
 	if page < 1 {
 		page = 1
 	}
-	limit, _ := strconv.Atoi(q.Get("limit"))
+	limit, _ := strconv.Atoi(q.Get("limite"))
 	if limit <= 0 || limit > 100 {
 		limit = 24
 	}
+	verified := ""
+	switch q.Get("verificado") {
+	case "si":
+		verified = "verified"
+	case "no":
+		verified = "unverified"
+	}
+	sortParam := ""
+	switch q.Get("orden") {
+	case "nombre":
+		sortParam = "name"
+	case "promedio":
+		sortParam = "rating"
+	case "recientes":
+		sortParam = "recent"
+	case "resenas":
+		sortParam = "reviews"
+	}
 	f := store.ProfessorFilter{
-		Query:      strings.TrimSpace(q.Get("q")),
-		Verified:   q.Get("verified"),
-		Department: strings.TrimSpace(q.Get("department")),
-		Sort:       q.Get("sort"),
+		Query:      strings.TrimSpace(q.Get("texto")),
+		Verified:   verified,
+		Department: strings.TrimSpace(q.Get("departamento")),
+		Sort:       sortParam,
 		Limit:      limit,
 		Offset:     (page - 1) * limit,
 	}
@@ -56,14 +81,15 @@ func (s *Server) handleListProfessors(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudo listar profesores")
 		return
 	}
-	if items == nil {
-		items = []store.Professor{}
+	out := make([]professorES, 0, len(items))
+	for i := range items {
+		out = append(out, professorToES(&items[i]))
 	}
 	writeJSON(w, 200, map[string]any{
-		"items": items,
-		"total": total,
-		"page":  page,
-		"limit": limit,
+		"elementos": out,
+		"total":     total,
+		"pagina":    page,
+		"limite":    limit,
 	})
 }
 
@@ -78,7 +104,7 @@ func (s *Server) handleGetProfessor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "error al consultar profesor")
 		return
 	}
-	writeJSON(w, 200, p)
+	writeJSON(w, 200, professorToES(p))
 }
 
 func (s *Server) handleListReviews(w http.ResponseWriter, r *http.Request) {
@@ -93,17 +119,14 @@ func (s *Server) handleListReviews(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudieron cargar reseñas")
 		return
 	}
-	if reviews == nil {
-		reviews = []store.Review{}
-	}
-	writeJSON(w, 200, map[string]any{"items": reviews})
+	writeJSON(w, 200, map[string]any{"elementos": reviewsToES(reviews)})
 }
 
 func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name           string `json:"name"`
-		TurnstileToken string `json:"turnstile_token"`
-		Honeypot       string `json:"website"`
+		Name           string `json:"nombre"`
+		TurnstileToken string `json:"token_turnstile"`
+		Honeypot       string `json:"sitio_web"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -131,8 +154,8 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 	existing, _ := s.Store.ProfessorByNormalized(norm)
 	if len(existing) > 0 {
 		writeJSON(w, 409, map[string]any{
-			"error":    "ya existe un profesor con ese nombre",
-			"existing": existing[0],
+			"error":     "ya existe un profesor con ese nombre",
+			"existente": professorToES(&existing[0]),
 		})
 		return
 	}
@@ -145,7 +168,7 @@ func (s *Server) handleCreateProfessor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudo crear el profesor")
 		return
 	}
-	writeJSON(w, 201, p)
+	writeJSON(w, 201, professorToES(p))
 }
 
 func ptrInt(v int) *int { return &v }
@@ -158,16 +181,16 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Rating         *int     `json:"rating"`
-		Difficulty     *int     `json:"difficulty"`
-		WouldTakeAgain *int     `json:"would_take_again"`
-		Comment        string   `json:"comment"`
-		Subject        string   `json:"subject"`
-		Period         string   `json:"period"`
-		Tags           []string `json:"tags"`
+		Rating         *int     `json:"calificacion"`
+		Difficulty     *int     `json:"dificultad"`
+		WouldTakeAgain *int     `json:"volveria_a_tomar"`
+		Comment        string   `json:"comentario"`
+		Subject        string   `json:"materia"`
+		Period         string   `json:"periodo"`
+		Tags           []string `json:"etiquetas"`
 		Alias          string   `json:"alias"`
-		TurnstileToken string   `json:"turnstile_token"`
-		Honeypot       string   `json:"website"`
+		TurnstileToken string   `json:"token_turnstile"`
+		Honeypot       string   `json:"sitio_web"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -254,9 +277,9 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Reason         string `json:"reason"`
-		Details        string `json:"details"`
-		TurnstileToken string `json:"turnstile_token"`
+		Reason         string `json:"motivo"`
+		Details        string `json:"detalles"`
+		TurnstileToken string `json:"token_turnstile"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -290,17 +313,17 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudo enviar el reporte")
 		return
 	}
-	writeJSON(w, 201, map[string]any{"ok": true})
+	writeJSON(w, 201, map[string]any{"correcto": true})
 }
 
 func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ProfessorID    *int64 `json:"professor_id"`
-		Name           string `json:"name"`
-		Email          string `json:"email"`
-		Message        string `json:"message"`
-		Website        string `json:"website"`
-		TurnstileToken string `json:"turnstile_token"`
+		ProfessorID    *int64 `json:"id_profesor"`
+		Name           string `json:"nombre"`
+		Email          string `json:"correo"`
+		Message        string `json:"mensaje"`
+		Website        string `json:"sitio_web"`
+		TurnstileToken string `json:"token_turnstile"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, 400, "solicitud inválida")
@@ -338,7 +361,7 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "no se pudo guardar la solicitud")
 		return
 	}
-	writeJSON(w, 201, map[string]any{"ok": true})
+	writeJSON(w, 201, map[string]any{"correcto": true})
 }
 
 func round2(v float64) float64 {
@@ -354,5 +377,5 @@ func (s *Server) handleRecentReviews(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []store.Review{}
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, 200, map[string]any{"elementos": reviewsToES(items)})
 }

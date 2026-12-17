@@ -1,7 +1,7 @@
 import { writable } from 'svelte/store';
 import { api } from './api.js';
 
-const defaultConfig = { turnstile_site_key: '', subjects: [] };
+const defaultConfig = { clave_sitio_turnstile: '', materias: [] };
 export const siteConfig = writable(defaultConfig);
 export const stats = writable(null);
 
@@ -11,7 +11,7 @@ export async function loadConfig(force = false) {
     return window.__btConfig;
   }
   try {
-    const cfg = await api('/config');
+    const cfg = await api('/configuracion');
     const normalized = { ...defaultConfig, ...cfg };
     if (typeof window !== 'undefined') window.__btConfig = normalized;
     siteConfig.set(normalized);
@@ -23,7 +23,7 @@ export async function loadConfig(force = false) {
 
 export async function loadStats() {
   try {
-    const st = await api('/stats');
+    const st = await api('/estadisticas');
     stats.set(st);
     return st;
   } catch {

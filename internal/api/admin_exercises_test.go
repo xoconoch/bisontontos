@@ -74,7 +74,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 	}
 
 	// El token creado en admin sirve para el API de ejercicios con Bearer.
-	req := httptest.NewRequest(http.MethodPost, "/api/exercises", bytes.NewReader([]byte(`[]`)))
+	req := httptest.NewRequest(http.MethodPost, "/api/ejercicios", bytes.NewReader([]byte(`[]`)))
 	req.Header.Set("Authorization", "Bearer "+tokRes.Token)
 	req.Header.Set("Content-Type", "application/json")
 	tokenRec := httptest.NewRecorder()
@@ -132,7 +132,7 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 	if created.ID == "" {
 		t.Fatalf("sin id: %s", rec.Body.String())
 	}
-	getReq := httptest.NewRequest(http.MethodGet, "/api/exercises/"+created.ID, nil)
+	getReq := httptest.NewRequest(http.MethodGet, "/api/ejercicios/"+created.ID, nil)
 	getRec := httptest.NewRecorder()
 	handler.ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusOK {

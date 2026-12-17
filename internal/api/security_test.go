@@ -267,7 +267,7 @@ func TestTOTPRequiredAndNoReplay(t *testing.T) {
 func TestCSRFRejectsUnsafeRequestsWithoutToken(t *testing.T) {
 	srv := newTestServer(t, nil)
 	handler := srv.Routes()
-	req := httptest.NewRequest(http.MethodPost, "/api/requests", strings.NewReader(`{"name":"Ana","email":"ana@example.com","message":"Hola, quiero reportar un error"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/solicitudes", strings.NewReader(`{"nombre":"Ana","correo":"ana@example.com","mensaje":"Hola, quiero reportar un error"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "127.0.0.1:5555"
 	rec := httptest.NewRecorder()
@@ -311,9 +311,9 @@ func TestPublicWriteEndpointsRequireTurnstile(t *testing.T) {
 	requests := []struct {
 		name, path, body string
 	}{
-		{"review report", "/api/reviews/1/report", `{"reason":"Spam"}`},
-		{"request", "/api/requests", `{"name":"Ana","email":"ana@example.com","message":"Hola, quiero reportar un error"}`},
-		{"aula report", "/api/aulas/report", `{"room":"101","day":1,"start_min":420,"end_min":480}`},
+		{"review report", "/api/resenas/1/reportar", `{"motivo":"Spam"}`},
+		{"request", "/api/solicitudes", `{"nombre":"Ana","correo":"ana@example.com","mensaje":"Hola, quiero reportar un error"}`},
+		{"aula report", "/api/aulas/reportar", `{"aula":"101","dia":1,"inicio_min":420,"fin_min":480}`},
 	}
 	for _, tc := range requests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestPublicWriteEndpointsRequireTurnstile(t *testing.T) {
 func TestReportReviewRequiresExistingReview(t *testing.T) {
 	srv := newTestServer(t, nil)
 	handler := srv.Routes()
-	req := httptest.NewRequest(http.MethodPost, "/api/reviews/99999/report", strings.NewReader(`{"reason":"Spam"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/resenas/99999/reportar", strings.NewReader(`{"motivo":"Spam"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "127.0.0.1:5555"
 	withCSRF(req)

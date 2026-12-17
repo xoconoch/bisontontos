@@ -22,7 +22,7 @@
     sortRooms
   } from '$lib/aulas.js';
 
-  const CACHE_KEY = 'bt-aulas-v1';
+  const CACHE_KEY = 'bt-aulas-v2';
 
   let data = null;
   let loading = true;
@@ -49,9 +49,9 @@
 
   let clockTimer = null;
 
-  $: available = Boolean(data && data.available);
-  $: roomList = available ? sortRooms(data.rooms || []) : [];
-  $: sessions = available ? data.sessions || [] : [];
+  $: available = Boolean(data && data.disponible);
+  $: roomList = available ? sortRooms(data.aulas || []) : [];
+  $: sessions = available ? data.sesiones || [] : [];
   $: blocks = available ? blockStarts(data) : [];
   $: endChoices = available ? endOptions(data, startMin) : [];
   $: freeRooms = available ? roomList.filter((room) => roomIsFree(sessions, room, selectedDay, startMin, endMin)) : [];
@@ -119,7 +119,7 @@
   function applyData(payload, cached) {
     data = payload;
     fromCache = cached;
-    if (payload && payload.available) {
+    if (payload && payload.disponible) {
       nowInfo = nowInMonterrey();
       const selection = resolveInitialSelection(payload, nowInfo);
       if (selection) {
@@ -172,7 +172,7 @@
         restored = false;
       }
       if (!restored) {
-        if (data && data.available) {
+        if (data && data.disponible) {
           fromCache = true;
         } else {
           error = e && e.message ? e.message : 'No se pudo cargar el horario de aulas';
@@ -209,8 +209,8 @@
     const value = Number(raw);
     if (!Number.isFinite(value)) return;
     startMin = value;
-    if (endMin <= startMin) endMin = Math.min(startMin + 60, data.end_min);
-    if (endMin > data.end_min) endMin = data.end_min;
+    if (endMin <= startMin) endMin = Math.min(startMin + 60, data.fin_min);
+    if (endMin > data.fin_min) endMin = data.fin_min;
     adjustedNotice = '';
     detailRoom = null;
   }
@@ -218,15 +218,15 @@
   function chooseEnd(raw) {
     const value = Number(raw);
     if (!Number.isFinite(value) || value <= startMin) return;
-    endMin = Math.min(value, data.end_min);
+    endMin = Math.min(value, data.fin_min);
     adjustedNotice = '';
     detailRoom = null;
   }
 
   function quickDuration(hours) {
     if (!available) return;
-    endMin = Math.min(startMin + hours * 60, data.end_min);
-    if (endMin <= startMin) endMin = Math.min(startMin + 60, data.end_min);
+    endMin = Math.min(startMin + hours * 60, data.fin_min);
+    if (endMin <= startMin) endMin = Math.min(startMin + 60, data.fin_min);
     adjustedNotice = '';
     detailRoom = null;
     haptic(5);
@@ -276,8 +276,8 @@
     const value = Number(raw);
     if (!Number.isFinite(value)) return;
     let nextEnd = reportForm.end_min;
-    if (nextEnd <= value) nextEnd = Math.min(value + 60, data.end_min);
-    if (nextEnd > data.end_min) nextEnd = data.end_min;
+    if (nextEnd <= value) nextEnd = Math.min(value + 60, data.fin_min);
+    if (nextEnd > data.fin_min) nextEnd = data.fin_min;
     updateReport({ start_min: value, end_min: nextEnd });
   }
 
@@ -286,19 +286,19 @@
     reportBusy = true;
     reportError = '';
     try {
-      const res = await api('/aulas/report', {
+      const res = await api('/aulas/reportar', {
         method: 'POST',
         body: {
-          room: reportForm.room,
-          day: Number(reportForm.day),
-          start_min: Number(reportForm.start_min),
-          end_min: Number(reportForm.end_min),
-          note: reportForm.note,
-          website: reportForm.website,
-          turnstile_token: reportToken
+          aula: reportForm.room,
+          dia: Number(reportForm.day),
+          inicio_min: Number(reportForm.start_min),
+          fin_min: Number(reportForm.end_min),
+          nota: reportForm.note,
+          sitio_web: reportForm.website,
+          token_turnstile: reportToken
         }
       });
-      toast(res.message || 'Reporte enviado. Quedará pendiente de revisión.', { type: 'success', duration: 3800 });
+      toast(res.mensaje || 'Reporte enviado. Quedará pendiente de revisión.', { type: 'success', duration: 3800 });
       haptic(8);
       detailRoom = null;
       reporting = false;
@@ -336,14 +336,14 @@
     <Icon name="info" size={26} />
     <h2>Horario no disponible</h2>
     <p>Todavía no hay un semestre activo con clases presenciales cargadas. No se asume ninguna aula como libre sin datos oficiales.</p>
-    {#if data && data.semester}
-      <p class="state-meta">Semestre activo: {data.semester}</p>
+    {#if data && data.semestre}
+      <p class="state-meta">Semestre activo: {data.semestre}</p>
     {/if}
   </div>
 {:else}
   <section class="controls-bar" aria-label="Elegir día y horario">
     <div class="day-scroll" role="group" aria-label="Día de consulta">
-      {#each data.days as day}
+      {#each data.dias as day}
         <button
           class="day-chip"
           class:active={selectedDay === day}
@@ -402,7 +402,7 @@
   </section>
 
   {#if fromCache || !$isOnline}
-    <p class="offline-chip"><Icon name="wifi-off" size={13} /> Sin conexión · datos del {formatImportDate(data.imported_at)}</p>
+    <p class="offline-chip"><Icon name="wifi-off" size={13} /> Sin conexión · datos del {formatImportDate(data.importado_en)}</p>
   {/if}
 
   {#if adjustedNotice}
@@ -517,7 +517,7 @@
             on:change={(e) => updateReport({ day: Number(e.currentTarget.value) })}
             disabled={reportBusy}
           >
-            {#each data.days as day}
+            {#each data.dias as day}
               <option value={String(day)}>{DAY_NAMES[day]}</option>
             {/each}
           </select>
@@ -598,18 +598,18 @@
         <div class="detail-blocking">
           <p class="detail-label">Ocupada por</p>
           {#each blockingSessions as s}
-            <div class="session-row blocking" class:manual={s.kind === 'manual'}>
-              <span class="session-time">{formatTimeRange(s.start_min, s.end_min)}</span>
-              {#if s.kind === 'manual'}
+            <div class="session-row blocking" class:manual={s.tipo === 'manual'}>
+              <span class="session-time">{formatTimeRange(s.inicio_min, s.fin_min)}</span>
+              {#if s.tipo === 'manual'}
                 <span class="session-info">
                   <b>Ocupación reportada</b>
-                  <small>{s.note ? s.note : 'Ajuste manual revisado por el admin.'}</small>
+                  <small>{s.nota ? s.nota : 'Ajuste manual revisado por el admin.'}</small>
                 </span>
               {:else}
                 <span class="session-info">
-                  <b>{s.subject}</b>
+                  <b>{s.materia}</b>
                   <small>
-                    {#if s.group_name}Grupo {s.group_name}{/if}{#if s.group_name && s.teacher} · {/if}{s.teacher}
+                    {#if s.grupo}Grupo {s.grupo}{/if}{#if s.grupo && s.profesor} · {/if}{s.profesor}
                   </small>
                 </span>
               {/if}
@@ -642,20 +642,20 @@
     {:else}
       <div class="session-list">
         {#each daySessions as s}
-          {@const conflicts = s.start_min < endMin && s.end_min > startMin}
-          <div class="session-row" class:blocking={conflicts} class:manual={s.kind === 'manual'}>
-            <span class="session-time">{formatTimeRange(s.start_min, s.end_min)}</span>
-            {#if s.kind === 'manual'}
+          {@const conflicts = s.inicio_min < endMin && s.fin_min > startMin}
+          <div class="session-row" class:blocking={conflicts} class:manual={s.tipo === 'manual'}>
+            <span class="session-time">{formatTimeRange(s.inicio_min, s.fin_min)}</span>
+            {#if s.tipo === 'manual'}
               <span class="session-info">
                 <b>Ocupación reportada</b>
-                <small>{s.note ? s.note : 'Ajuste manual revisado por el admin.'}</small>
+                <small>{s.nota ? s.nota : 'Ajuste manual revisado por el admin.'}</small>
               </span>
             {:else}
               <span class="session-info">
-                <b>{s.subject}</b>
+                <b>{s.materia}</b>
                 <small>
-                  {#if s.group_name}Grupo {s.group_name}{/if}{#if s.group_name && s.teacher} · {/if}{s.teacher}
-                  {#if s.modality && s.modality !== 'PRESENCIAL'} · {s.modality}{/if}
+                  {#if s.grupo}Grupo {s.grupo}{/if}{#if s.grupo && s.profesor} · {/if}{s.profesor}
+                  {#if s.modalidad && s.modalidad !== 'PRESENCIAL'} · {s.modalidad}{/if}
                 </small>
               </span>
             {/if}
@@ -669,11 +669,11 @@
 <Sheet open={sourceOpen} title="Fuente y limitaciones" on:close={() => (sourceOpen = false)}>
   <div class="source-sheet">
     <div class="source-row">
-      <span class="semester-pill">{data?.semester}</span>
-      <span>Actualizado {formatImportDate(data?.imported_at)}</span>
+      <span class="semester-pill">{data?.semestre}</span>
+      <span>Actualizado {formatImportDate(data?.importado_en)}</span>
     </div>
-    {#if data?.source_url && /^https?:\/\//i.test(data.source_url)}
-      <a class="source-pdf" href={data.source_url} target="_blank" rel="noopener noreferrer">
+    {#if data?.url_fuente && /^https?:\/\//i.test(data.url_fuente)}
+      <a class="source-pdf" href={data.url_fuente} target="_blank" rel="noopener noreferrer">
         Ver PDF oficial <Icon name="external" size={14} />
       </a>
     {/if}
