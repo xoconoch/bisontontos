@@ -256,13 +256,13 @@ func (s *Server) Routes() http.Handler {
 		r.Get("/admin/tokens", s.adminOnly(s.handleAdminListTokens))
 		r.Post("/admin/tokens", s.adminOnly(s.handleAdminCreateToken))
 		r.Delete("/admin/tokens/{id}", s.adminOnly(s.handleAdminRevokeToken))
-		r.Post("/admin/exercises", s.adminOnly(s.handleAdminCreateExercise))
-		r.Get("/admin/exercises/{id}/relations", s.adminOnly(s.handleAdminListExerciseRelations))
-		r.Post("/admin/exercises/{id}/relations", s.adminOnly(s.handleAdminAddExerciseRelation))
-		r.Delete("/admin/exercises/{id}/relations/{relationId}", s.adminOnly(s.handleAdminDeleteExerciseRelation))
-		r.Post("/admin/exercises/{id}/figures", s.adminOnly(s.handleAdminAddExerciseFigure))
-		r.Delete("/admin/exercises/{id}/figures/{figureId}", s.adminOnly(s.handleAdminRemoveExerciseFigure))
-		r.Post("/admin/figuras", s.adminOnly(s.handleUploadFigure))
+		r.Post("/admin/exercises", s.adminOrScope("exercises:write", s.handleAdminCreateExercise))
+		r.Get("/admin/exercises/{id}/relations", s.adminOrScope("exercises:write", s.handleAdminListExerciseRelations))
+		r.Post("/admin/exercises/{id}/relations", s.adminOrScope("exercises:write", s.handleAdminAddExerciseRelation))
+		r.Delete("/admin/exercises/{id}/relations/{relationId}", s.adminOrScope("exercises:write", s.handleAdminDeleteExerciseRelation))
+		r.Post("/admin/exercises/{id}/figures", s.adminOrScope("exercises:write", s.handleAdminAddExerciseFigure))
+		r.Delete("/admin/exercises/{id}/figures/{figureId}", s.adminOrScope("exercises:write", s.handleAdminRemoveExerciseFigure))
+		r.Post("/admin/figuras", s.adminOrScope("exercises:write", s.handleUploadFigure))
 	})
 	return r
 }
@@ -415,6 +415,31 @@ func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.validSession(r) {
 			writeErr(w, http.StatusUnauthorized, "sesión requerida")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// adminOrScope permite entrar con sesión admin o con un token de API del scope
+// indicado, para que agentes y automatizaciones puedan gestionar ejercicios.
+func (s *Server) adminOrScope(scope string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.validSession(r) {
+			next(w, r)
+			return
+		}
+		token, ok, err := s.authenticateAPI(r, scope)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "no se pudo validar el token")
+			return
+		}
+		if !ok {
+			if token != nil {
+				writeErr(w, http.StatusForbidden, "el token no tiene el scope requerido")
+			} else {
+				writeErr(w, http.StatusUnauthorized, "sesión requerida o token de API inválido")
+			}
 			return
 		}
 		next(w, r)

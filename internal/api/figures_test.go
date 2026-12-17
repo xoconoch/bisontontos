@@ -112,4 +112,48 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 		ex.Figuras[0].Leyenda != "Figura 1" {
 		t.Fatalf("figuras de respuesta inesperadas: %s", exRec.Body.String())
 	}
+
+	// El token exercises:write también puede administrar relaciones manuales.
+	targetPayload := exercisePayload(`Objetivo relacionado.`)
+	targetPayload["id_externo"] = "fig-exercise-target"
+	targetBody, _ := json.Marshal([]any{targetPayload})
+	targetReq := httptest.NewRequest(http.MethodPost, "/api/ejercicios", bytes.NewReader(targetBody))
+	targetReq.Header.Set("Content-Type", "application/json")
+	targetReq.Header.Set("Authorization", "Bearer "+token)
+	targetRec := httptest.NewRecorder()
+	h.ServeHTTP(targetRec, targetReq)
+	if targetRec.Code != http.StatusCreated {
+		t.Fatalf("create target status=%d body=%s", targetRec.Code, targetRec.Body.String())
+	}
+	_ = json.Unmarshal(targetRec.Body.Bytes(), &created)
+	if len(created.Elementos) != 1 {
+		t.Fatalf("target inesperado: %s", targetRec.Body.String())
+	}
+	relationBody, _ := json.Marshal(map[string]any{
+		"destino_id": created.Elementos[0].ID, "texto": "", "ocurrencia": 1,
+	})
+	// Usamos el ejercicio original como origen; recuperamos su id del create anterior.
+	var createdSource struct {
+		Elementos []struct {
+			ID string `json:"id"`
+		} `json:"elementos"`
+	}
+	_ = json.Unmarshal(postRec.Body.Bytes(), &createdSource)
+	relReq := httptest.NewRequest(http.MethodPost,
+		"/api/admin/exercises/"+createdSource.Elementos[0].ID+"/relations", bytes.NewReader(relationBody))
+	relReq.Header.Set("Content-Type", "application/json")
+	relReq.Header.Set("Authorization", "Bearer "+token)
+	relRec := httptest.NewRecorder()
+	h.ServeHTTP(relRec, relReq)
+	if relRec.Code != http.StatusCreated {
+		t.Fatalf("create relation with token status=%d body=%s", relRec.Code, relRec.Body.String())
+	}
+	listReq := httptest.NewRequest(http.MethodGet,
+		"/api/admin/exercises/"+createdSource.Elementos[0].ID+"/relations", nil)
+	listReq.Header.Set("Authorization", "Bearer "+token)
+	listRec := httptest.NewRecorder()
+	h.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), `"origen":"manual"`) {
+		t.Fatalf("list relations with token status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
 }
