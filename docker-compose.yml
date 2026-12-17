@@ -20,9 +20,4 @@ services:
     devices:
       - /dev/dri:/dev/dri
     volumes:
-      - bisontontos_ml_hf:/root/.cache/huggingface
-      - bisontontos_ml_ov:/root/.cache/onnx-openvino
-volumes:
-  bisontontos_data:
-  bisontontos_ml_hf:
-  bisontontos_ml_ov:
+      - ./bisontontos_ml:/root
