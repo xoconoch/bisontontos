@@ -10,7 +10,7 @@ services:
     volumes:
       - ./bisontontos_data:/data
   bisontontos-ml:
-    image: ghcr.io/xoconoch/bisontontos-ml:latest
+    image: ghcr.io/xoconoch/bisontontos-ml:openvino
     restart: unless-stopped
     profiles: ["ml"]
     env_file:
