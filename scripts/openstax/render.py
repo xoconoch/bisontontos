@@ -264,15 +264,24 @@ def render_statement_es(
             continue
         if mode == "katex":
             line2 = MATH_RE.sub(lambda m: math_katex(m.group(1)), line)
+            line2 = re.sub(
+                r"\{\{math:([^{}]+)\}\}",
+                lambda m: "\\(" + m.group(1).strip() + "\\)",
+                line2,
+            )
             out_lines.append(line2)
         else:
-            token_re = re.compile(r"⟦(m\d+)⟧|\{\{figura:[\w-]+\}\}")
+            token_re = re.compile(
+                r"⟦(m\d+)⟧|\{\{math:([^{}]+)\}\}|\{\{figura:[\w-]+\}\}"
+            )
             pos = 0
             pieces: list[str] = []
             for m in token_re.finditer(line):
                 pieces.append(escape_typst_text(line[pos : m.start()]))
                 if m.group(1):
                     pieces.append(math_typst(m.group(1)))
+                elif m.group(2):
+                    pieces.append("$" + m.group(2).strip() + "$")
                 else:
                     pieces.append(m.group(0))
                 pos = m.end()
