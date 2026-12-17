@@ -37,27 +37,30 @@ type ExerciseMetadata struct {
 }
 
 type Exercise struct {
-	ID           string           `json:"id"`
-	ExternalID   string           `json:"external_id,omitempty"`
-	Typst        string           `json:"typst"`
-	Katex        string           `json:"katex"`
-	Summary      string           `json:"summary"`
-	Pedagogical  json.RawMessage  `json:"pedagogical"`
-	Metadata     ExerciseMetadata `json:"metadata"`
-	ContentHash  string           `json:"-"`
-	EmbeddedHash string           `json:"-"`
-	Embedded     bool             `json:"embedded"`
-	CreatedAt    string           `json:"created_at"`
-	UpdatedAt    string           `json:"updated_at"`
+	ID             string                 `json:"id"`
+	ExternalID     string                 `json:"external_id,omitempty"`
+	Typst          string                 `json:"typst"`
+	Katex          string                 `json:"katex"`
+	Summary        string                 `json:"summary"`
+	Pedagogical    json.RawMessage        `json:"pedagogical"`
+	Identification ExerciseIdentification `json:"identification"`
+	Metadata       ExerciseMetadata       `json:"metadata"`
+	References     []ExerciseReference    `json:"references,omitempty"`
+	ContentHash    string                 `json:"-"`
+	EmbeddedHash   string                 `json:"-"`
+	Embedded       bool                   `json:"embedded"`
+	CreatedAt      string                 `json:"created_at"`
+	UpdatedAt      string                 `json:"updated_at"`
 }
 
 type ExerciseInput struct {
-	ExternalID  string           `json:"external_id"`
-	Typst       string           `json:"typst"`
-	Katex       string           `json:"katex"`
-	Summary     string           `json:"summary"`
-	Pedagogical json.RawMessage  `json:"pedagogical"`
-	Metadata    ExerciseMetadata `json:"metadata"`
+	ExternalID     string                 `json:"external_id"`
+	Typst          string                 `json:"typst"`
+	Katex          string                 `json:"katex"`
+	Summary        string                 `json:"summary"`
+	Pedagogical    json.RawMessage        `json:"pedagogical"`
+	Identification ExerciseIdentification `json:"identification"`
+	Metadata       ExerciseMetadata       `json:"metadata"`
 }
 
 type PendingEmbedding struct {
@@ -129,6 +132,10 @@ CREATE TABLE IF NOT EXISTS exercises (
 	license_url TEXT NOT NULL,
 	original_language TEXT NOT NULL,
 	attribution TEXT NOT NULL,
+	numero_ejercicio TEXT NOT NULL DEFAULT '',
+	seccion TEXT NOT NULL DEFAULT '',
+	capitulo TEXT NOT NULL DEFAULT '',
+	tipo_ejercicio TEXT NOT NULL DEFAULT '',
 	content_hash TEXT NOT NULL,
 	embedded_hash TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL,
@@ -174,7 +181,24 @@ CREATE TABLE IF NOT EXISTS exercise_meta (
 	licencia TEXT NOT NULL DEFAULT '',
 	idioma TEXT NOT NULL DEFAULT '',
 	idioma_label TEXT NOT NULL DEFAULT '',
-	anio INTEGER NOT NULL DEFAULT 0
+	anio INTEGER NOT NULL DEFAULT 0,
+	numero_ejercicio TEXT NOT NULL DEFAULT '',
+	seccion TEXT NOT NULL DEFAULT '',
+	capitulo TEXT NOT NULL DEFAULT '',
+	tipo_ejercicio TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS exercise_references (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	source_id TEXT NOT NULL REFERENCES exercises(id) ON DELETE CASCADE,
+	target_id TEXT REFERENCES exercises(id) ON DELETE SET NULL,
+	raw_text TEXT NOT NULL,
+	start_pos INTEGER NOT NULL DEFAULT 0,
+	end_pos INTEGER NOT NULL DEFAULT 0,
+	kind TEXT NOT NULL,
+	expected_titulo TEXT NOT NULL DEFAULT '',
+	expected_seccion TEXT NOT NULL DEFAULT '',
+	expected_numero TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_exercise_meta_dominio ON exercise_meta(dominio);
 CREATE INDEX IF NOT EXISTS idx_exercise_meta_tema ON exercise_meta(tema);
@@ -186,6 +210,9 @@ CREATE INDEX IF NOT EXISTS idx_exercise_meta_idioma ON exercise_meta(idioma);
 		return err
 	}
 	if err := s.ensureExerciseColumns(); err != nil {
+		return err
+	}
+	if err := s.ensureExerciseReferenceIndexes(); err != nil {
 		return err
 	}
 
@@ -405,35 +432,70 @@ func exerciseIndexText(katex, summary, pedJSON string) string {
 }
 
 func (s *Store) ensureExerciseColumns() error {
-	rows, err := s.DB.Query(`PRAGMA table_info(exercises)`)
-	if err != nil {
-		return err
-	}
-	cols := map[string]bool{}
-	for rows.Next() {
-		var cid int
-		var name, typ string
-		var notnull int
-		var dflt sql.NullString
-		var pk int
-		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+	addColumns := func(table string, columns [][2]string) error {
+		rows, err := s.DB.Query(`PRAGMA table_info(` + table + `)`)
+		if err != nil {
+			return err
+		}
+		cols := map[string]bool{}
+		for rows.Next() {
+			var cid int
+			var name, typ string
+			var notnull int
+			var dflt sql.NullString
+			var pk int
+			if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+				rows.Close()
+				return err
+			}
+			cols[name] = true
+		}
+		if err := rows.Err(); err != nil {
 			rows.Close()
 			return err
 		}
-		cols[name] = true
-	}
-	if err := rows.Err(); err != nil {
 		rows.Close()
+		for _, col := range columns {
+			if cols[col[0]] {
+				continue
+			}
+			if _, err := s.DB.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := addColumns("exercises", [][2]string{
+		{"summary", "TEXT NOT NULL DEFAULT ''"},
+		{"pedagogical_json", "TEXT NOT NULL DEFAULT '{}'"},
+		{"numero_ejercicio", "TEXT NOT NULL DEFAULT ''"},
+		{"seccion", "TEXT NOT NULL DEFAULT ''"},
+		{"capitulo", "TEXT NOT NULL DEFAULT ''"},
+		{"tipo_ejercicio", "TEXT NOT NULL DEFAULT ''"},
+	}); err != nil {
 		return err
 	}
-	rows.Close()
-	if !cols["summary"] {
-		if _, err := s.DB.Exec(`ALTER TABLE exercises ADD COLUMN summary TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
+	if err := addColumns("exercise_meta", [][2]string{
+		{"numero_ejercicio", "TEXT NOT NULL DEFAULT ''"},
+		{"seccion", "TEXT NOT NULL DEFAULT ''"},
+		{"capitulo", "TEXT NOT NULL DEFAULT ''"},
+		{"tipo_ejercicio", "TEXT NOT NULL DEFAULT ''"},
+	}); err != nil {
+		return err
 	}
-	if !cols["pedagogical_json"] {
-		if _, err := s.DB.Exec(`ALTER TABLE exercises ADD COLUMN pedagogical_json TEXT NOT NULL DEFAULT '{}'`); err != nil {
+	return nil
+}
+
+func (s *Store) ensureExerciseReferenceIndexes() error {
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_exercise_meta_numero ON exercise_meta(numero_ejercicio)`,
+		`CREATE INDEX IF NOT EXISTS idx_exercise_meta_seccion ON exercise_meta(seccion)`,
+		`CREATE INDEX IF NOT EXISTS idx_exercise_meta_capitulo ON exercise_meta(capitulo)`,
+		`CREATE INDEX IF NOT EXISTS idx_exercise_refs_source ON exercise_references(source_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_exercise_refs_target ON exercise_references(target_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_exercise_refs_expected ON exercise_references(expected_titulo, expected_seccion, expected_numero)`,
+	} {
+		if _, err := s.DB.Exec(stmt); err != nil {
 			return err
 		}
 	}
@@ -454,6 +516,9 @@ func newExerciseID() (string, error) {
 }
 
 func validateExerciseInput(in ExerciseInput) error {
+	if _, err := validateExerciseIdentification(in.Identification); err != nil {
+		return err
+	}
 	if strings.TrimSpace(in.Typst) == "" {
 		return errors.New("typst es obligatorio")
 	}
@@ -510,6 +575,11 @@ func isHTTPURL(v string) bool {
 
 // CreateExercise crea un ejercicio nuevo y le asigna un id opaco.
 func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
+	ident, err := validateExerciseIdentification(in.Identification)
+	if err != nil {
+		return nil, err
+	}
+	in.Identification = ident
 	if err := validateExerciseInput(in); err != nil {
 		return nil, err
 	}
@@ -537,10 +607,14 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 	defer tx.Rollback()
 	res, err := tx.Exec(`INSERT INTO exercises (
 		id, external_id, typst, katex, summary, pedagogical_json, authors, title, edition, publisher, year, locator, url,
-		license, license_url, original_language, attribution, content_hash, embedded_hash, created_at, updated_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?)`,
+		license, license_url, original_language, attribution,
+		numero_ejercicio, seccion, capitulo, tipo_ejercicio,
+		content_hash, embedded_hash, created_at, updated_at
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,?)`,
 		id, external, in.Typst, in.Katex, summary, pedJSON, m.Authors, m.Title, m.Edition, m.Publisher, m.Year, m.Locator, m.URL,
-		m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution, hash, now, now)
+		m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution,
+		ident.NumeroEjercicio, ident.Seccion, ident.Capitulo, ident.TipoEjercicio,
+		hash, now, now)
 	if err != nil {
 		if IsUniqueErr(err) {
 			return nil, ErrExternalIDConflict
@@ -552,7 +626,15 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 	if err := insertFTS(tx, rowid, indexText); err != nil {
 		return nil, err
 	}
-	if err := upsertExerciseQueryIndexTx(tx, id, rowid, indexText, pedJSON, m); err != nil {
+	if err := upsertExerciseQueryIndexTx(tx, id, rowid, indexText, pedJSON, m, ident); err != nil {
+		return nil, err
+	}
+	keys, err := replaceExerciseReferencesTx(tx, id, in.Katex, m.Title, ident)
+	if err != nil {
+		return nil, err
+	}
+	keys[identificationReferenceKey(m.Title, ident)] = true
+	if err := s.resolveReferenceKeysTx(tx, keys); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -583,6 +665,7 @@ func (s *Store) UpsertByExternalID(in ExerciseInput) (*Exercise, bool, error) {
 func (s *Store) GetExercise(id string) (*Exercise, error) {
 	row := s.DB.QueryRow(`SELECT id, COALESCE(external_id,''), typst, katex, summary, pedagogical_json,
 		authors, title, edition, publisher, year, locator, url, license, license_url, original_language, attribution,
+		numero_ejercicio, seccion, capitulo, tipo_ejercicio,
 		content_hash, embedded_hash, created_at, updated_at FROM exercises WHERE id=?`, id)
 	var ex Exercise
 	var m ExerciseMetadata
@@ -590,6 +673,8 @@ func (s *Store) GetExercise(id string) (*Exercise, error) {
 	err := row.Scan(&ex.ID, &ex.ExternalID, &ex.Typst, &ex.Katex, &ex.Summary, &pedJSON,
 		&m.Authors, &m.Title, &m.Edition, &m.Publisher,
 		&m.Year, &m.Locator, &m.URL, &m.License, &m.LicenseURL, &m.OriginalLanguage, &m.Attribution,
+		&ex.Identification.NumeroEjercicio, &ex.Identification.Seccion,
+		&ex.Identification.Capitulo, &ex.Identification.TipoEjercicio,
 		&ex.ContentHash, &ex.EmbeddedHash, &ex.CreatedAt, &ex.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrExerciseNotFound
@@ -602,6 +687,11 @@ func (s *Store) GetExercise(id string) (*Exercise, error) {
 		pedJSON = "{}"
 	}
 	ex.Pedagogical = json.RawMessage(pedJSON)
+	refs, err := s.loadExerciseReferences(id)
+	if err != nil {
+		return nil, err
+	}
+	ex.References = refs
 	ex.Embedded = ex.EmbeddedHash != "" && ex.EmbeddedHash == ex.ContentHash
 	return &ex, nil
 }
@@ -609,6 +699,11 @@ func (s *Store) GetExercise(id string) (*Exercise, error) {
 // UpdateExercise actualiza un ejercicio conservando su id. Si cambia el texto
 // a embeber, elimina el vector vigente y lo deja pendiente.
 func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
+	ident, err := validateExerciseIdentification(in.Identification)
+	if err != nil {
+		return nil, err
+	}
+	in.Identification = ident
 	if err := validateExerciseInput(in); err != nil {
 		return nil, err
 	}
@@ -616,6 +711,7 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	if err != nil {
 		return nil, err
 	}
+	oldKey := identificationReferenceKey(current.Metadata.Title, current.Identification)
 	pedJSON, err := normalizePedagogical(in.Pedagogical)
 	if err != nil {
 		return nil, err
@@ -654,9 +750,11 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	res, err := tx.Exec(`UPDATE exercises SET external_id=?, typst=?, katex=?, summary=?, pedagogical_json=?,
 		authors=?, title=?, edition=?, publisher=?,
 		year=?, locator=?, url=?, license=?, license_url=?, original_language=?, attribution=?,
+		numero_ejercicio=?, seccion=?, capitulo=?, tipo_ejercicio=?,
 		content_hash=?, updated_at=? WHERE id=?`,
 		external, in.Typst, in.Katex, summary, pedJSON, m.Authors, m.Title, m.Edition, m.Publisher,
 		m.Year, m.Locator, m.URL, m.License, m.LicenseURL, m.OriginalLanguage, m.Attribution,
+		ident.NumeroEjercicio, ident.Seccion, ident.Capitulo, ident.TipoEjercicio,
 		hash, now, id)
 	if err != nil {
 		if IsUniqueErr(err) {
@@ -675,7 +773,22 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	if err := tx.QueryRow(`SELECT rowid FROM exercises WHERE id=?`, id).Scan(&rowid); err != nil {
 		return nil, err
 	}
-	if err := upsertExerciseQueryIndexTx(tx, id, rowid, indexText, pedJSON, m); err != nil {
+	if err := upsertExerciseQueryIndexTx(tx, id, rowid, indexText, pedJSON, m, ident); err != nil {
+		return nil, err
+	}
+	newKey := identificationReferenceKey(m.Title, ident)
+	if err := clearMismatchedTargetReferencesTx(tx, id, newKey); err != nil {
+		return nil, err
+	}
+	keys, err := replaceExerciseReferencesTx(tx, id, in.Katex, m.Title, ident)
+	if err != nil {
+		return nil, err
+	}
+	keys[newKey] = true
+	if oldKey.complete() {
+		keys[oldKey] = true
+	}
+	if err := s.resolveReferenceKeysTx(tx, keys); err != nil {
 		return nil, err
 	}
 	if hash != current.ContentHash {
@@ -690,9 +803,11 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 }
 
 func (s *Store) DeleteExercise(id string) error {
-	if _, err := s.GetExercise(id); err != nil {
+	current, err := s.GetExercise(id)
+	if err != nil {
 		return err
 	}
+	oldKey := identificationReferenceKey(current.Metadata.Title, current.Identification)
 	dim, _, err := s.embeddingConfigFromDB()
 	if err != nil {
 		return err
@@ -715,13 +830,24 @@ func (s *Store) DeleteExercise(id string) error {
 	if _, err := tx.Exec(`DELETE FROM exercise_fts_trigram WHERE rowid=?`, rowid); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM exercise_references WHERE source_id=?`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM exercise_meta WHERE exercise_id=?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM exercises WHERE id=?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if oldKey.complete() {
+		if err := s.resolvePendingReferenceKeyTx(tx, oldKey); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ListPendingEmbeddings devuelve ejercicios sin vector vigente.

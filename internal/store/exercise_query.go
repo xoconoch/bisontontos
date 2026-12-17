@@ -25,18 +25,26 @@ type ExerciseFilters struct {
 	Licencia     []string
 	Idioma       []string
 	Anio         []string
+	Ejercicio    []string
+	Seccion      []string
+	Capitulo     []string
 }
 
 func (f ExerciseFilters) hasAny() bool {
 	for _, list := range [][]string{
 		f.Dominio, f.Tema, f.Subtema, f.Nivel, f.Tipo, f.Competencia, f.PalabraClave,
 		f.Autor, f.Titulo, f.Editorial, f.Licencia, f.Idioma, f.Anio,
+		f.Ejercicio, f.Seccion, f.Capitulo,
 	} {
 		if len(list) > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+func (f ExerciseFilters) hasExercise() bool {
+	return len(normalizeFilterList(f.Ejercicio)) > 0
 }
 
 func normalizeFilterValue(raw string) string {
@@ -106,55 +114,63 @@ func extractPedList(ped map[string]any, key string) string {
 }
 
 type exerciseMeta struct {
-	Dominio       string
-	DominioLabel  string
-	Tema          string
-	TemaLabel     string
-	Subtema       string
-	Nivel         string
-	NivelLabel    string
-	Tipo          string
-	TipoLabel     string
-	Competencias  string
-	PalabrasClave string
-	Sinonimos     string
-	Prerequisitos string
-	Autores       string
-	Titulo        string
-	Editorial     string
-	Licencia      string
-	Idioma        string
-	IdiomaLabel   string
-	Anio          int
+	Dominio         string
+	DominioLabel    string
+	Tema            string
+	TemaLabel       string
+	Subtema         string
+	Nivel           string
+	NivelLabel      string
+	Tipo            string
+	TipoLabel       string
+	Competencias    string
+	PalabrasClave   string
+	Sinonimos       string
+	Prerequisitos   string
+	Autores         string
+	Titulo          string
+	Editorial       string
+	Licencia        string
+	Idioma          string
+	IdiomaLabel     string
+	Anio            int
+	NumeroEjercicio string
+	Seccion         string
+	Capitulo        string
+	TipoEjercicio   string
 }
 
-func buildExerciseMeta(pedJSON string, m ExerciseMetadata) exerciseMeta {
+func buildExerciseMeta(pedJSON string, m ExerciseMetadata, ident ExerciseIdentification) exerciseMeta {
 	var ped map[string]any
 	_ = json.Unmarshal([]byte(pedJSON), &ped)
 	if ped == nil {
 		ped = map[string]any{}
 	}
 	return exerciseMeta{
-		Dominio:       extractPedString(ped, "dominio"),
-		DominioLabel:  extractPedLabel(ped, "dominio"),
-		Tema:          extractPedString(ped, "tema"),
-		TemaLabel:     extractPedLabel(ped, "tema"),
-		Subtema:       extractPedString(ped, "subtema"),
-		Nivel:         extractPedString(ped, "nivel"),
-		NivelLabel:    extractPedLabel(ped, "nivel"),
-		Tipo:          extractPedString(ped, "tipo"),
-		TipoLabel:     extractPedLabel(ped, "tipo"),
-		Competencias:  extractPedList(ped, "competencias"),
-		PalabrasClave: extractPedList(ped, "palabras_clave"),
-		Sinonimos:     extractPedList(ped, "sinonimos"),
-		Prerequisitos: extractPedList(ped, "prerequisitos"),
-		Autores:       normalizeFilterValue(m.Authors),
-		Titulo:        normalizeFilterValue(m.Title),
-		Editorial:     normalizeFilterValue(m.Publisher),
-		Licencia:      normalizeFilterValue(m.License),
-		Idioma:        normalizeFilterValue(m.OriginalLanguage),
-		IdiomaLabel:   strings.TrimSpace(m.OriginalLanguage),
-		Anio:          m.Year,
+		Dominio:         extractPedString(ped, "dominio"),
+		DominioLabel:    extractPedLabel(ped, "dominio"),
+		Tema:            extractPedString(ped, "tema"),
+		TemaLabel:       extractPedLabel(ped, "tema"),
+		Subtema:         extractPedString(ped, "subtema"),
+		Nivel:           extractPedString(ped, "nivel"),
+		NivelLabel:      extractPedLabel(ped, "nivel"),
+		Tipo:            extractPedString(ped, "tipo"),
+		TipoLabel:       extractPedLabel(ped, "tipo"),
+		Competencias:    extractPedList(ped, "competencias"),
+		PalabrasClave:   extractPedList(ped, "palabras_clave"),
+		Sinonimos:       extractPedList(ped, "sinonimos"),
+		Prerequisitos:   extractPedList(ped, "prerequisitos"),
+		Autores:         normalizeFilterValue(m.Authors),
+		Titulo:          normalizeFilterValue(m.Title),
+		Editorial:       normalizeFilterValue(m.Publisher),
+		Licencia:        normalizeFilterValue(m.License),
+		Idioma:          normalizeFilterValue(m.OriginalLanguage),
+		IdiomaLabel:     strings.TrimSpace(m.OriginalLanguage),
+		Anio:            m.Year,
+		NumeroEjercicio: normalizeReferenceNumber(ident.NumeroEjercicio),
+		Seccion:         normalizeFilterValue(ident.Seccion),
+		Capitulo:        normalizeFilterValue(ident.Capitulo),
+		TipoEjercicio:   normalizeFilterValue(ident.TipoEjercicio),
 	}
 }
 
@@ -163,14 +179,15 @@ func exerciseTrigramText(indexText string, m ExerciseMetadata) string {
 	return normalizeFilterValue(indexText + " " + extra)
 }
 
-func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, pedJSON string, m ExerciseMetadata) error {
-	meta := buildExerciseMeta(pedJSON, m)
+func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, pedJSON string, m ExerciseMetadata, ident ExerciseIdentification) error {
+	meta := buildExerciseMeta(pedJSON, m, ident)
 	if _, err := tx.Exec(`INSERT INTO exercise_meta (
 		exercise_id, dominio, dominio_label, tema, tema_label, subtema,
 		nivel, nivel_label, tipo, tipo_label, competencias, palabras_clave,
 		sinonimos, prerequisitos, autores, titulo, editorial, licencia,
-		idioma, idioma_label, anio
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		idioma, idioma_label, anio,
+		numero_ejercicio, seccion, capitulo, tipo_ejercicio
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 	ON CONFLICT(exercise_id) DO UPDATE SET
 		dominio=excluded.dominio, dominio_label=excluded.dominio_label,
 		tema=excluded.tema, tema_label=excluded.tema_label, subtema=excluded.subtema,
@@ -180,12 +197,15 @@ func upsertExerciseQueryIndexTx(tx *sql.Tx, id string, rowid int64, indexText, p
 		sinonimos=excluded.sinonimos, prerequisitos=excluded.prerequisitos,
 		autores=excluded.autores, titulo=excluded.titulo, editorial=excluded.editorial,
 		licencia=excluded.licencia, idioma=excluded.idioma,
-		idioma_label=excluded.idioma_label, anio=excluded.anio`,
+		idioma_label=excluded.idioma_label, anio=excluded.anio,
+		numero_ejercicio=excluded.numero_ejercicio, seccion=excluded.seccion,
+		capitulo=excluded.capitulo, tipo_ejercicio=excluded.tipo_ejercicio`,
 		id, meta.Dominio, meta.DominioLabel, meta.Tema, meta.TemaLabel, meta.Subtema,
 		meta.Nivel, meta.NivelLabel, meta.Tipo, meta.TipoLabel,
 		meta.Competencias, meta.PalabrasClave, meta.Sinonimos, meta.Prerequisitos,
 		meta.Autores, meta.Titulo, meta.Editorial, meta.Licencia,
-		meta.Idioma, meta.IdiomaLabel, meta.Anio); err != nil {
+		meta.Idioma, meta.IdiomaLabel, meta.Anio,
+		meta.NumeroEjercicio, meta.Seccion, meta.Capitulo, meta.TipoEjercicio); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM exercise_fts_trigram WHERE rowid=?`, rowid); err != nil {
@@ -223,7 +243,8 @@ func (s *Store) syncExerciseQueryIndexes() error {
 		return err
 	}
 	rows, err := tx.Query(`SELECT rowid, id, katex, summary, pedagogical_json, authors, title, edition, publisher,
-		year, locator, url, license, license_url, original_language, attribution FROM exercises`)
+		year, locator, url, license, license_url, original_language, attribution,
+		numero_ejercicio, seccion, capitulo, tipo_ejercicio FROM exercises`)
 	if err != nil {
 		return err
 	}
@@ -234,6 +255,7 @@ func (s *Store) syncExerciseQueryIndexes() error {
 		summ  string
 		ped   string
 		m     ExerciseMetadata
+		ident ExerciseIdentification
 	}
 	var all []row
 	for rows.Next() {
@@ -241,7 +263,8 @@ func (s *Store) syncExerciseQueryIndexes() error {
 		if err := rows.Scan(&r.rowid, &r.id, &r.katex, &r.summ, &r.ped,
 			&r.m.Authors, &r.m.Title, &r.m.Edition, &r.m.Publisher, &r.m.Year,
 			&r.m.Locator, &r.m.URL, &r.m.License, &r.m.LicenseURL,
-			&r.m.OriginalLanguage, &r.m.Attribution); err != nil {
+			&r.m.OriginalLanguage, &r.m.Attribution,
+			&r.ident.NumeroEjercicio, &r.ident.Seccion, &r.ident.Capitulo, &r.ident.TipoEjercicio); err != nil {
 			rows.Close()
 			return err
 		}
@@ -254,7 +277,7 @@ func (s *Store) syncExerciseQueryIndexes() error {
 	rows.Close()
 	for _, r := range all {
 		indexText := exerciseIndexText(r.katex, r.summ, r.ped)
-		if err := upsertExerciseQueryIndexTx(tx, r.id, r.rowid, indexText, r.ped, r.m); err != nil {
+		if err := upsertExerciseQueryIndexTx(tx, r.id, r.rowid, indexText, r.ped, r.m, r.ident); err != nil {
 			return err
 		}
 	}
@@ -321,6 +344,18 @@ func buildExerciseFilterWhere(f ExerciseFilters, exclude string) (string, []any)
 	addLike("m.editorial", "editorial", f.Editorial)
 	addLike("m.licencia", "licencia", f.Licencia)
 	addMultiExact("m.idioma", "idioma", f.Idioma)
+	if exclude != "ejercicio" {
+		if vals := normalizeFilterList(f.Ejercicio); len(vals) > 0 {
+			parts := make([]string, len(vals))
+			for i, v := range vals {
+				parts[i] = "m.numero_ejercicio = ?"
+				args = append(args, normalizeReferenceNumber(v))
+			}
+			clauses = append(clauses, "("+strings.Join(parts, " OR ")+")")
+		}
+	}
+	addMultiExact("m.seccion", "seccion", f.Seccion)
+	addMultiExact("m.capitulo", "capitulo", f.Capitulo)
 	if exclude != "anio" {
 		if vals := normalizeFilterList(f.Anio); len(vals) > 0 {
 			parts := make([]string, len(vals))
@@ -588,7 +623,8 @@ func (s *Store) TextExerciseIDs(raw string) (map[string]bool, error) {
 }
 
 // BrowseExercises lista ejercicios aplicando filtros y orden estable por
-// actualización descendente.
+// actualización descendente. Si hay filtro de ejercicio, muestra primero todas
+// las coincidencias primarias y luego los ejercicios que enlazan a alguna.
 func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, bool, error) {
 	if opts.Limit <= 0 {
 		opts.Limit = 20
@@ -601,32 +637,92 @@ func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, b
 	}
 	where, args := buildExerciseFilterWhere(opts.Filters, "")
 	query := `SELECT e.id FROM exercises e JOIN exercise_meta m ON m.exercise_id = e.id WHERE 1=1` + where
-	query += ` ORDER BY e.updated_at DESC, e.id ASC LIMIT ? OFFSET ?`
-	args = append(args, opts.Limit+1, opts.Offset)
+	query += ` ORDER BY e.updated_at DESC, e.id ASC`
 	rows, err := s.DB.Query(query, args...)
 	if err != nil {
 		return nil, false, err
 	}
-	var ids []string
+	var rawIDs []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
 			return nil, false, err
 		}
-		ids = append(ids, id)
+		rawIDs = append(rawIDs, id)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return nil, false, err
 	}
 	rows.Close()
-	hasMore := len(ids) > opts.Limit
-	if hasMore {
-		ids = ids[:opts.Limit]
+
+	ids := rawIDs
+	if opts.Filters.hasExercise() && len(rawIDs) > 0 {
+		primarySet := make(map[string]bool, len(rawIDs))
+		for _, id := range rawIDs {
+			primarySet[id] = true
+		}
+		linked := map[string]string{} // id -> updated_at
+		for start := 0; start < len(rawIDs); start += 500 {
+			end := start + 500
+			if end > len(rawIDs) {
+				end = len(rawIDs)
+			}
+			chunk := rawIDs[start:end]
+			placeholders := make([]string, len(chunk))
+			refArgs := make([]any, len(chunk))
+			for i, id := range chunk {
+				placeholders[i] = "?"
+				refArgs[i] = id
+			}
+			refRows, err := s.DB.Query(`SELECT DISTINCT e.id, e.updated_at
+				FROM exercise_references r JOIN exercises e ON e.id = r.source_id
+				WHERE r.target_id IN (`+strings.Join(placeholders, ",")+`)`, refArgs...)
+			if err != nil {
+				return nil, false, err
+			}
+			for refRows.Next() {
+				var id, updatedAt string
+				if err := refRows.Scan(&id, &updatedAt); err != nil {
+					refRows.Close()
+					return nil, false, err
+				}
+				if primarySet[id] {
+					continue
+				}
+				linked[id] = updatedAt
+			}
+			if err := refRows.Err(); err != nil {
+				refRows.Close()
+				return nil, false, err
+			}
+			refRows.Close()
+		}
+		linkedIDs := make([]string, 0, len(linked))
+		for id := range linked {
+			linkedIDs = append(linkedIDs, id)
+		}
+		sort.Slice(linkedIDs, func(i, j int) bool {
+			a, b := linkedIDs[i], linkedIDs[j]
+			if linked[a] != linked[b] {
+				return linked[a] > linked[b]
+			}
+			return a < b
+		})
+		ids = append(append([]string{}, rawIDs...), linkedIDs...)
 	}
-	results := make([]ExerciseResult, 0, len(ids))
-	for _, id := range ids {
+	hasMore := len(ids) > opts.Offset+opts.Limit
+	pageIDs := []string{}
+	if opts.Offset < len(ids) {
+		end := opts.Offset + opts.Limit
+		if end > len(ids) {
+			end = len(ids)
+		}
+		pageIDs = ids[opts.Offset:end]
+	}
+	results := make([]ExerciseResult, 0, len(pageIDs))
+	for _, id := range pageIDs {
 		ex, err := s.GetExercise(id)
 		if err != nil {
 			continue

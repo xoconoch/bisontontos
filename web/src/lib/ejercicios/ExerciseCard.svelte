@@ -34,7 +34,7 @@
   </header>
 
   <div class="ex-body">
-    <MathText source={exercise.katex} />
+    <MathText source={exercise.katex} references={exercise.referencias || []} />
   </div>
 
   <footer class="ex-source" aria-label="Referencia bibliográfica">

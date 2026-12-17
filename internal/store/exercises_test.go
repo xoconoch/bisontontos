@@ -11,6 +11,9 @@ func testExerciseInput(katex string) ExerciseInput {
 	return ExerciseInput{
 		Typst: "Resuelve $x$",
 		Katex: katex,
+		Identification: ExerciseIdentification{
+			NumeroEjercicio: "1", Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
+		},
 		Metadata: ExerciseMetadata{
 			Authors:          "OpenStax",
 			Title:            "Algebra",

@@ -15,6 +15,9 @@ func exercisePayload(katex string) map[string]any {
 		"typst":   "Resuelve $x$",
 		"katex":   katex,
 		"resumen": "Problema de álgebra sobre ecuaciones cuadráticas y factorización.",
+		"identificacion": map[string]any{
+			"numero_ejercicio": "1", "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
+		},
 		"pedagogico": map[string]any{
 			"dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Factorización",
 			"nivel": "introductorio", "tipo": "cálculo",
@@ -194,6 +197,9 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 		Typst:   "Resuelve $x^2 = 9$.",
 		Katex:   `Resuelve \(x^2 = 9\).`,
 		Summary: "Problema de álgebra sobre ecuaciones cuadráticas y raíces.",
+		Identification: store.ExerciseIdentification{
+			NumeroEjercicio: "1", Seccion: "1.1", Capitulo: "1", TipoEjercicio: "regular",
+		},
 		Pedagogical: json.RawMessage(`{
 			"dominio":"Álgebra","tema":"Ecuaciones cuadráticas","subtema":"Raíces",
 			"nivel":"introductorio","tipo":"cálculo",
@@ -222,6 +228,7 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 	}`)
 	calc.Metadata.Title = "Discrete Math"
 	calc.Metadata.Authors = "Rosen"
+	calc.Identification.NumeroEjercicio = "1"
 	ex2, err := srv.Store.CreateExercise(calc)
 	if err != nil {
 		t.Fatal(err)
@@ -291,5 +298,109 @@ func TestExerciseFiltersFacetsAndFuzzy(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &facets)
 	if facets.Facetas.Dominios["Álgebra"] != 1 || facets.Facetas.Niveles["intermedio"] != 1 {
 		t.Fatalf("facetas inesperadas: %s", rec.Body.String())
+	}
+}
+
+func TestExerciseIdentificationFiltersAndReferences(t *testing.T) {
+	srv := newTestServer(t, func() {
+		t.Setenv("ML_URL", "")
+	})
+	handler := srv.Routes()
+	makeInput := func(num, katex string) store.ExerciseInput {
+		return store.ExerciseInput{
+			Typst:   "Enunciado",
+			Katex:   katex,
+			Summary: "Ejercicio de cálculo sobre funciones hiperbólicas.",
+			Identification: store.ExerciseIdentification{
+				NumeroEjercicio: num, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular",
+			},
+			Pedagogical: json.RawMessage(`{
+				"dominio":"Cálculo","tema":"Funciones hiperbólicas","subtema":"Identidades",
+				"nivel":"intermedio","tipo":"demostración",
+				"competencias":["demostrar"],"palabras_clave":["hiperbólicas"],
+				"sinonimos":["senh"]
+			}`),
+			Metadata: store.ExerciseMetadata{
+				Authors: "OpenStax", Title: "Calculus Volume 1", Edition: "1",
+				Publisher: "OpenStax", Year: 2020, Locator: "§6.9, ejercicio " + num,
+				URL: "https://example.com", License: "CC BY 4.0",
+				LicenseURL:       "https://creativecommons.org/licenses/by/4.0/",
+				OriginalLanguage: "en", Attribution: "Traducción propia",
+			},
+		}
+	}
+	target, err := srv.Store.CreateExercise(makeInput("383", `Pruebe que \(\sinh(x+y)=\sinh(x)\cosh(y)+\cosh(x)\sinh(y)\).`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := srv.Store.CreateExercise(makeInput("384", `Tome la derivada de la expresión anterior para hallar una expresión para \(\cosh(x+y)\).`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := get("/api/ejercicios?ejercicio=383&seccion=6.9&capitulo=6&titulo=calculus")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("filtro ejercicio status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Elementos []struct {
+			ID             string `json:"id"`
+			Identificacion struct {
+				NumeroEjercicio string `json:"numero_ejercicio"`
+				Seccion         string `json:"seccion"`
+				Capitulo        string `json:"capitulo"`
+				TipoEjercicio   string `json:"tipo_ejercicio"`
+			} `json:"identificacion"`
+			Referencias []struct {
+				Texto                  string `json:"texto"`
+				Inicio                 int    `json:"inicio"`
+				Fin                    int    `json:"fin"`
+				DestinoID              string `json:"destino_id"`
+				DestinoTitulo          string `json:"destino_titulo"`
+				DestinoNumeroEjercicio string `json:"destino_numero_ejercicio"`
+				DestinoSeccion         string `json:"destino_seccion"`
+			} `json:"referencias"`
+		} `json:"elementos"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if len(out.Elementos) != 2 || out.Elementos[0].ID != target.ID || out.Elementos[1].ID != source.ID {
+		t.Fatalf("orden agrupado inesperado: %s", rec.Body.String())
+	}
+	if out.Elementos[0].Identificacion.NumeroEjercicio != "383" ||
+		out.Elementos[0].Identificacion.Seccion != "6.9" ||
+		out.Elementos[0].Identificacion.Capitulo != "6" ||
+		out.Elementos[0].Identificacion.TipoEjercicio != "regular" {
+		t.Fatalf("identificación inesperada: %s", rec.Body.String())
+	}
+	if len(out.Elementos[1].Referencias) != 1 ||
+		out.Elementos[1].Referencias[0].Texto != "expresión anterior" ||
+		out.Elementos[1].Referencias[0].DestinoID != target.ID ||
+		out.Elementos[1].Referencias[0].DestinoNumeroEjercicio != "383" ||
+		out.Elementos[1].Referencias[0].DestinoSeccion != "6.9" ||
+		out.Elementos[1].Referencias[0].DestinoTitulo != "Calculus Volume 1" {
+		t.Fatalf("referencias inesperadas: %s", rec.Body.String())
+	}
+
+	// La identificación es obligatoria al crear por API pública.
+	token, _, err := srv.Store.CreateAPIToken("pusher", "exercises:write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := exercisePayload("Problema sin identificación")
+	delete(payload, "identificacion")
+	body, _ := json.Marshal([]any{payload})
+	req := httptest.NewRequest(http.MethodPost, "/api/ejercicios", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, req)
+	if postRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("sin identificación status=%d body=%s", postRec.Code, postRec.Body.String())
 	}
 }

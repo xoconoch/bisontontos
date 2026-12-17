@@ -61,6 +61,9 @@ curl -X POST http://localhost:8080/api/ejercicios \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '[{
     "id_externo": "algebra-1",
+    "identificacion": {
+      "numero_ejercicio": "8", "seccion": "2.5", "capitulo": "2", "tipo_ejercicio": "regular"
+    },
     "typst": "Resuelve $2x^2 + 9x - 5 = 0$.",
     "katex": "Resuelve \\(2x^2 + 9x - 5 = 0\\).",
     "resumen": "Ejercicio sobre ecuaciones cuadráticas: resolver por factorización un trinomio con coeficientes enteros.",
@@ -84,7 +87,8 @@ curl -X POST http://localhost:8080/api/ejercicios \
 - Toda la API pública está en español (rutas, parámetros, claves de respuesta, enums y errores). La API de escritura de ejercicios usa el mismo esquema en español.
 - `POST /api/ejercicios` acepta un ejercicio, un arreglo o `{"ejercicios": [...]}`; crea o actualiza por `id_externo` (si se envía) y devuelve `{"elementos":[{"id","id_externo","creado"}],"creados":N,"actualizados":M}`.
 - `GET /api/ejercicios/{id}`, `PUT /api/ejercicios/{id}` y `DELETE /api/ejercicios/{id}` (escritura con token scope `exercises:write`).
-- `GET /api/ejercicios` es público (con rate limit por IP) y unifica explorar, filtrar y buscar. Parámetros: `texto` (opcional), filtros pedagógicos `dominio`, `tema`, `subtema`, `nivel`, `tipo`, `competencia`, `palabra_clave`; filtros bibliográficos `autor`, `titulo`, `editorial`, `anio`, `licencia`, `idioma`; paginación `limite`, `desplazamiento`; y `modo=crudo|centrado|hibrido` (por defecto `crudo`). Los filtros se pueden repetir o separar con coma (OR dentro del mismo filtro, AND entre filtros) y se normalizan sin acentos ni mayúsculas. Sin `texto` explora por `actualizado_en` descendente; con `texto` intenta búsqueda semántica y combina el ranking vectorial con el índice léxico FTS5 (BM25 con prefijos) y búsqueda difusa por trigramas/edición; si el servicio ML no está disponible degrada a búsqueda léxica y responde `degradado: true`.
+- `GET /api/ejercicios` es público (con rate limit por IP) y unifica explorar, filtrar y buscar. Parámetros: `texto` (opcional), filtros pedagógicos `dominio`, `tema`, `subtema`, `nivel`, `tipo`, `competencia`, `palabra_clave`; filtros bibliográficos `autor`, `titulo`, `editorial`, `anio`, `licencia`, `idioma`; filtros de identificación `ejercicio`, `seccion`, `capitulo`; paginación `limite`, `desplazamiento`; y `modo=crudo|centrado|hibrido` (por defecto `crudo`). Los filtros se pueden repetir o separar con coma (OR dentro del mismo filtro, AND entre filtros) y se normalizan sin acentos ni mayúsculas. Cuando se usa `ejercicio`, primero se devuelven todas las coincidencias primarias y después los ejercicios que enlazan a alguna de ellas. Sin `texto` explora por `actualizado_en` descendente; con `texto` intenta búsqueda semántica y combina el ranking vectorial con el índice léxico FTS5 (BM25 con prefijos) y búsqueda difusa por trigramas/edición; si el servicio ML no está disponible degrada a búsqueda léxica y responde `degradado: true`.
+- Cada ejercicio incluye `identificacion` obligatoria al crear o actualizar: `{ "numero_ejercicio": "384", "seccion": "6.9", "capitulo": "6", "tipo_ejercicio": "regular|adicional|repaso" }`. Las referencias textuales como «ejercicio anterior», «expresión anterior» o «ejercicio 12» se resuelven por obra, sección y número y se devuelven en `referencias` para que la web las convierta en hipervínculos.
 - `GET /api/ejercicios/facetas` devuelve conteos disyuntivos por `dominios`, `temas`, `niveles`, `tipos` e `idiomas`, aplicando el resto de filtros y `texto`.
 - `GET /api/ejercicios/{id}/similares` usa solo el vector almacenado. Todas las respuestas usan `elementos`, `limite`, `desplazamiento`, `hay_mas` y `modo`.
 - Al cambiar `katex` o `resumen` de un ejercicio su vector se invalida y queda pendiente; queda excluido de resultados vectoriales hasta que se recalcule. `DELETE` es duro.

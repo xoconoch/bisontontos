@@ -12,7 +12,8 @@
 
   const FILTER_KEYS = [
     'dominio', 'tema', 'subtema', 'nivel', 'tipo', 'competencia', 'palabra_clave',
-    'autor', 'titulo', 'editorial', 'licencia', 'idioma', 'anio'
+    'autor', 'titulo', 'editorial', 'licencia', 'idioma', 'anio',
+    'ejercicio', 'seccion', 'capitulo'
   ];
   const FILTER_ALIASES = {
     dominio: 'dominio', dominios: 'dominio',
@@ -25,11 +26,14 @@
     'palabra-clave': 'palabra_clave', 'palabras-clave': 'palabra_clave',
     'palabra clave': 'palabra_clave', 'palabras clave': 'palabra_clave',
     autor: 'autor', autores: 'autor',
-    titulo: 'titulo',
+    titulo: 'titulo', titulos: 'titulo',
     editorial: 'editorial',
     licencia: 'licencia',
-    idioma: 'idioma',
-    anio: 'anio'
+    idioma: 'idioma', idiomas: 'idioma',
+    anio: 'anio', ano: 'anio', año: 'anio', años: 'anio', anos: 'anio',
+    ejercicio: 'ejercicio', ejercicios: 'ejercicio',
+    seccion: 'seccion', sección: 'seccion', secciones: 'seccion',
+    capitulo: 'capitulo', capítulo: 'capitulo', capitulos: 'capitulo', capítulos: 'capitulo'
   };
   const FILTER_KEY_PATTERN = new RegExp(
     `(?:^|\\s)(${Object.keys(FILTER_ALIASES)
@@ -419,6 +423,9 @@
           <li><code>licencia:</code> CC BY 4.0</li>
           <li><code>idioma:</code> en</li>
           <li><code>anio:</code> 2021</li>
+          <li><code>ejercicio:</code> 384</li>
+          <li><code>seccion:</code> 6.9</li>
+          <li><code>capitulo:</code> 6</li>
         </ul>
       </div>
     </details>

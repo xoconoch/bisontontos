@@ -88,6 +88,17 @@ func (s *Server) handleAdminRevokeToken(w http.ResponseWriter, r *http.Request) 
 }
 
 func validateManualExercise(in store.ExerciseInput) error {
+	ident := in.Identification
+	for _, field := range [][2]string{
+		{"numero_ejercicio", ident.NumeroEjercicio},
+		{"seccion", ident.Seccion},
+		{"capitulo", ident.Capitulo},
+		{"tipo_ejercicio", ident.TipoEjercicio},
+	} {
+		if strings.TrimSpace(field[1]) == "" {
+			return errors.New("identificacion." + field[0] + " es obligatorio en la carga manual")
+		}
+	}
 	if strings.TrimSpace(in.Summary) == "" {
 		return errors.New("summary es obligatorio en la carga manual")
 	}

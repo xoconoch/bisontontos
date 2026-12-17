@@ -222,17 +222,57 @@ func metadataFromES(m exerciseMetadataES) store.ExerciseMetadata {
 	}
 }
 
+type exerciseIdentificationES struct {
+	NumeroEjercicio string `json:"numero_ejercicio"`
+	Seccion         string `json:"seccion"`
+	Capitulo        string `json:"capitulo"`
+	TipoEjercicio   string `json:"tipo_ejercicio"`
+}
+
+func identificationToES(i store.ExerciseIdentification) exerciseIdentificationES {
+	return exerciseIdentificationES{
+		NumeroEjercicio: i.NumeroEjercicio,
+		Seccion:         i.Seccion,
+		Capitulo:        i.Capitulo,
+		TipoEjercicio:   i.TipoEjercicio,
+	}
+}
+
+func identificationFromES(i exerciseIdentificationES) store.ExerciseIdentification {
+	return store.ExerciseIdentification{
+		NumeroEjercicio: i.NumeroEjercicio,
+		Seccion:         i.Seccion,
+		Capitulo:        i.Capitulo,
+		TipoEjercicio:   i.TipoEjercicio,
+	}
+}
+
+type exerciseReferenceES struct {
+	Texto                  string `json:"texto"`
+	Inicio                 int    `json:"inicio"`
+	Fin                    int    `json:"fin"`
+	DestinoID              string `json:"destino_id,omitempty"`
+	DestinoIDExterno       string `json:"destino_id_externo,omitempty"`
+	DestinoTitulo          string `json:"destino_titulo,omitempty"`
+	DestinoNumeroEjercicio string `json:"destino_numero_ejercicio,omitempty"`
+	DestinoSeccion         string `json:"destino_seccion,omitempty"`
+	DestinoCapitulo        string `json:"destino_capitulo,omitempty"`
+	DestinoTipoEjercicio   string `json:"destino_tipo_ejercicio,omitempty"`
+}
+
 type exerciseES struct {
-	ID            string             `json:"id"`
-	IDExterno     string             `json:"id_externo,omitempty"`
-	Typst         string             `json:"typst"`
-	Katex         string             `json:"katex"`
-	Resumen       string             `json:"resumen"`
-	Pedagogico    json.RawMessage    `json:"pedagogico"`
-	Metadatos     exerciseMetadataES `json:"metadatos"`
-	Embebido      bool               `json:"embebido"`
-	CreadoEn      string             `json:"creado_en"`
-	ActualizadoEn string             `json:"actualizado_en"`
+	ID             string                   `json:"id"`
+	IDExterno      string                   `json:"id_externo,omitempty"`
+	Typst          string                   `json:"typst"`
+	Katex          string                   `json:"katex"`
+	Resumen        string                   `json:"resumen"`
+	Pedagogico     json.RawMessage          `json:"pedagogico"`
+	Identificacion exerciseIdentificationES `json:"identificacion"`
+	Metadatos      exerciseMetadataES       `json:"metadatos"`
+	Referencias    []exerciseReferenceES    `json:"referencias"`
+	Embebido       bool                     `json:"embebido"`
+	CreadoEn       string                   `json:"creado_en"`
+	ActualizadoEn  string                   `json:"actualizado_en"`
 }
 
 type exerciseResultES struct {
@@ -246,9 +286,21 @@ func exerciseToES(ex store.Exercise) exerciseES {
 	if len(ped) == 0 {
 		ped = json.RawMessage(`{}`)
 	}
+	refs := make([]exerciseReferenceES, 0, len(ex.References))
+	for _, r := range ex.References {
+		refs = append(refs, exerciseReferenceES{
+			Texto: r.Texto, Inicio: r.Inicio, Fin: r.Fin,
+			DestinoID: r.DestinoID, DestinoIDExterno: r.DestinoIDExterno,
+			DestinoTitulo: r.DestinoTitulo, DestinoNumeroEjercicio: r.DestinoNumeroEjercicio,
+			DestinoSeccion: r.DestinoSeccion, DestinoCapitulo: r.DestinoCapitulo,
+			DestinoTipoEjercicio: r.DestinoTipoEjercicio,
+		})
+	}
 	return exerciseES{
 		ID: ex.ID, IDExterno: ex.ExternalID, Typst: ex.Typst, Katex: ex.Katex,
-		Resumen: ex.Summary, Pedagogico: ped, Metadatos: metadataToES(ex.Metadata),
+		Resumen: ex.Summary, Pedagogico: ped,
+		Identificacion: identificationToES(ex.Identification),
+		Metadatos:      metadataToES(ex.Metadata), Referencias: refs,
 		Embebido: ex.Embedded, CreadoEn: ex.CreatedAt, ActualizadoEn: ex.UpdatedAt,
 	}
 }
@@ -283,18 +335,20 @@ type exerciseMetadataInputES struct {
 }
 
 type exerciseInputES struct {
-	IDExterno  string                  `json:"id_externo"`
-	Typst      string                  `json:"typst"`
-	Katex      string                  `json:"katex"`
-	Resumen    string                  `json:"resumen"`
-	Pedagogico json.RawMessage         `json:"pedagogico"`
-	Metadatos  exerciseMetadataInputES `json:"metadatos"`
+	IDExterno      string                   `json:"id_externo"`
+	Typst          string                   `json:"typst"`
+	Katex          string                   `json:"katex"`
+	Resumen        string                   `json:"resumen"`
+	Pedagogico     json.RawMessage          `json:"pedagogico"`
+	Identificacion exerciseIdentificationES `json:"identificacion"`
+	Metadatos      exerciseMetadataInputES  `json:"metadatos"`
 }
 
 func exerciseInputFromES(in exerciseInputES) store.ExerciseInput {
 	return store.ExerciseInput{
 		ExternalID: in.IDExterno, Typst: in.Typst, Katex: in.Katex, Summary: in.Resumen,
-		Pedagogical: in.Pedagogico,
+		Pedagogical:    in.Pedagogico,
+		Identification: identificationFromES(in.Identificacion),
 		Metadata: metadataFromES(exerciseMetadataES{
 			Autores: in.Metadatos.Autores, Titulo: in.Metadatos.Titulo,
 			Edicion: in.Metadatos.Edicion, Editorial: in.Metadatos.Editorial,

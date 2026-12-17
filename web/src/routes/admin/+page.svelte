@@ -75,6 +75,7 @@
   });
   const emptyExerciseForm = () => ({
     external_id: '', typst: '', katex: '', summary: '',
+    identification: { numero_ejercicio: '', seccion: '', capitulo: '', tipo_ejercicio: 'regular' },
     pedagogical: emptyPedagogical(),
     metadata: {
       authors: '', title: '', edition: '', publisher: '', year: '',
@@ -841,8 +842,11 @@
       palabras_clave: splitList(p.palabras_clave),
       sinonimos: splitList(p.sinonimos)
     };
+    const i = f.identification;
     const requiredStrings = {
       typst: f.typst, katex: f.katex, summary: f.summary,
+      numero_ejercicio: i.numero_ejercicio, seccion: i.seccion,
+      capitulo: i.capitulo, tipo_ejercicio: i.tipo_ejercicio,
       dominio: p.dominio, tema: p.tema, subtema: p.subtema, nivel: p.nivel, tipo: p.tipo,
       authors: m.authors, title: m.title, edition: m.edition, publisher: m.publisher,
       locator: m.locator, url: m.url, license: m.license, license_url: m.license_url,
@@ -868,6 +872,12 @@
       typst: f.typst,
       katex: f.katex,
       summary: f.summary,
+      identification: {
+        numero_ejercicio: i.numero_ejercicio.trim(),
+        seccion: i.seccion.trim(),
+        capitulo: i.capitulo.trim(),
+        tipo_ejercicio: i.tipo_ejercicio
+      },
       pedagogical: {
         dominio: p.dominio.trim(),
         tema: p.tema.trim(),
@@ -1710,6 +1720,30 @@
       <h3>Fuentes</h3>
       <label class="field" for="ex-extid">ID externo (opcional, para upsert por API)</label>
       <input id="ex-extid" type="text" bind:value={exerciseForm.external_id} autocapitalize="none" spellcheck="false" placeholder="opcional" />
+
+      <h3>Identificación</h3>
+      <div class="exercise-admin-grid">
+        <div>
+          <label class="field" for="ex-numero">Número de ejercicio *</label>
+          <input id="ex-numero" type="text" required bind:value={exerciseForm.identification.numero_ejercicio} placeholder="384 o 21(A)" />
+        </div>
+        <div>
+          <label class="field" for="ex-seccion">Sección *</label>
+          <input id="ex-seccion" type="text" required bind:value={exerciseForm.identification.seccion} placeholder="6.9" />
+        </div>
+        <div>
+          <label class="field" for="ex-capitulo">Capítulo *</label>
+          <input id="ex-capitulo" type="text" required bind:value={exerciseForm.identification.capitulo} placeholder="6" />
+        </div>
+        <div>
+          <label class="field" for="ex-tipo-ejercicio">Tipo de ejercicio *</label>
+          <select id="ex-tipo-ejercicio" required bind:value={exerciseForm.identification.tipo_ejercicio}>
+            <option value="regular">Regular</option>
+            <option value="adicional">Adicional</option>
+            <option value="repaso">Repaso</option>
+          </select>
+        </div>
+      </div>
       <label class="field" for="ex-typst">Fuente Typst *</label>
       <textarea id="ex-typst" rows="8" required bind:value={exerciseForm.typst} spellcheck="false" placeholder="Resuelve $x^2 - 9 = 0$."></textarea>
       <label class="field" for="ex-katex">Fuente KaTeX *</label>

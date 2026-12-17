@@ -20,6 +20,12 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
 ```json
 {
   "id_externo": "slug-estable-opcional",
+  "identificacion": {
+    "numero_ejercicio": "384",
+    "seccion": "6.9",
+    "capitulo": "6",
+    "tipo_ejercicio": "regular | adicional | repaso"
+  },
   "typst": "enunciado completo en Typst",
   "katex": "enunciado completo en KaTeX/LaTeX",
   "resumen": "resumen natural en español para búsqueda",
@@ -59,13 +65,18 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
 - `katex`: conserva la sintaxis original o traduce la presentación a KaTeX válido. Usa `\(...\)` para matemáticas en línea y `\[...\]` para bloques desplegados. No envuelvas texto normal en fórmulas.
 - `typst`: debe representar **el mismo enunciado** que `katex`, con matemáticas en `$...$` (o `$ ... $`) y texto normal fuera de las fórmulas. Escapa correctamente `$` si aparece como signo monetario.
 - **Diferenciales en Typst:** usa siempre el operador `dif` en lugar de `d`. Escribe `$integral_0^1 x^2 dif x$`, `$integral (3x^2 + 2x) dif x$`, `$frac(dif y, dif x)$` y `$integral_0^(2pi) f(theta) dif theta$`; nunca `$d x$`, `$d y$` ni `$d theta$`. En KaTeX mantén la notación habitual (`\,dx`, `\frac{dy}{dx}`).
-- Ambos formatos deben compilar/renderizar sin errores. No uses comandos exóticos si una notación sencilla comunica lo mismo.
+- **Notación matemática idiomática y estándar:** cada formato debe usar su propia sintaxis convencional, sin mezclar lenguajes ni sustituir símbolos por comillas o caracteres Unicode sueltos.
+  - **Funciones hiperbólicas y trigonométricas:** usa siempre los nombres internacionales estándar. En KaTeX escribe `\sinh`, `\cosh`, `\tanh`, `\coth`, `\operatorname{sech}`, `\operatorname{csch}`; en Typst escribe `sinh`, `cosh`, `tanh`, `coth`, `sech`, `csch`. Nunca escribas `senh`, `senoh`, `\operatorname{senh}` ni `"senoh"`. Si la fuente usa «senh» o «senoh», normalízalo a `sinh` (por ejemplo, `senoh(x)` → `\sinh(x)` en KaTeX y `$sinh(x)$` en Typst).
+  - **Primos y subíndices:** coloca los primos pegados a la base, antes de subíndices o superíndices. En KaTeX escribe `a'''_b` (o `a^{\prime\prime\prime}_b` si hace falta), `f''(x)` y `y'' = y`; en Typst escribe `$a'''_b$` (equivalente a `$a^'''_b$`), `$f''(x)$` y `$y'' = y$`. Nunca representes derivadas o primos con comillas rectas, comillas tipográficas ni caracteres Unicode de primo (`"`, `″`, `′`): no escribas `y"″"=y` ni `y″=y`.
+  - **Pureza de sintaxis:** no uses comandos LaTeX como `\sinh`, `\frac` o `\int` dentro de `typst`, ni sintaxis o funciones de Typst dentro de `katex`. No inventes comandos exóticos si una notación estándar y sencilla comunica lo mismo.
+- Ambos formatos deben compilar/renderizar sin errores.
 - Los campos `typst` y `katex` son obligatorios y no vacíos; cada uno puede tener hasta 200 000 caracteres.
 
-### 1.1 Enunciados autocontenidos (sin referencias a otros ejercicios)
+### 1.1 Referencias entre ejercicios e instrucciones de sección
 
-- En Bisontontos cada ejercicio es una **cápsula autocontenida**: en la página no se muestran todos los ejercicios de la fuente y no existe una secuencia visible ni un contexto compartido entre ejercicios. El enunciado debe entenderse por sí solo.
-- No dejes referencias como «el ejercicio anterior», «la expresión anterior», «el resultado del inciso anterior», «como se vio arriba», «la figura anterior», «el mismo procedimiento» u otras que dependan de material externo al ejercicio.
+- En Bisontontos un ejercicio puede remitir a otro de la misma obra y sección usando fórmulas explícitas como «el ejercicio anterior», «la expresión anterior», «el resultado anterior», «la función anterior», «el inciso anterior», «el ejercicio 12» o «el ejercicio 21(A)». **Conserva esas referencias tal como aparecen en el original**: el visor las convierte automáticamente en hipervínculos cuando el ejercicio destino existe y se identifica de forma única por obra, sección y número de ejercicio.
+- No sustituyas ni borres esas referencias enlazables; tampoco las amplíes con el contenido del otro ejercicio. Los plurales ambiguos como «los ejercicios anteriores» no se enlazan automáticamente: si son imprescindibles y el antecedente está en la entrada, intégralo explícitamente; si no, repórtalo como contexto faltante.
+- No dejes referencias vagas que no puedan enlazarse y dependan de material externo al ejercicio, como «como se vio arriba», «la figura anterior» o «el mismo procedimiento». Si el antecedente de una referencia no enlazable sí está incluido en el material de entrada, intégralo explícitamente en el enunciado (tanto en `typst` como en `katex`), sin resolver el ejercicio ni agregar información que no esté en la fuente. Si no está, detente y reporta el ejercicio afectado y el contexto faltante; no incluyas en el JSON un enunciado que siga dependiendo de información ausente.
 - **Instrucciones generales de sección o conjunto:** frases como «Para los siguientes ejercicios…», «En los ejercicios 1–10…», «Resuelva los ejercicios siguientes…», «Use la fórmula dada…», «Simplifique las expresiones siguientes…» o similares no son contexto visible para el estudiante y no deben omitirse. Si el material de entrada incluye esas indicaciones generales (encabezado de sección, instrucciones del lote, notación o convenciones compartidas), incorpora la parte que aplique a cada ejercicio directamente en su enunciado, tanto en `typst` como en `katex`, eliminando la referencia al conjunto («los siguientes ejercicios», numeración de la sección, etc.). Hazlo sin duplicar literalmente instrucciones ajenas al ejercicio ni resolverlo.
 - Si una sección comparte datos, tablas, funciones, figuras o definiciones entre varios ejercicios y están disponibles en la entrada, inclúyelos o tradúcelos explícitamente en cada ejercicio afectado para que cada cápsula sea autónoma.
 - **Ejemplo de instrucción de sección:** si la entrada es:
@@ -84,9 +95,18 @@ Devuelve **únicamente un arreglo JSON válido**, sin markdown, sin comentarios 
   - `Use la regla de la cadena para [enunciado C].` → referencia de origen: ejercicio 21(C)
 
   La instrucción común se integra en cada `typst` y `katex`; la referencia «21(A)», «21(B)», «21(C)» se conserva para la procedencia (`metadatos.ubicacion` y, si aplica, `id_externo`), no como una instrucción que dependa de la sección.
-- Si el enunciado de origen contiene una referencia a una expresión, ejercicio, inciso, figura, tabla o resultado previo **y ese antecedente sí está incluido en el material de entrada**, intégralo explícitamente en el enunciado (tanto en `typst` como en `katex`) para hacerlo autocontenido, sin resolver el ejercicio ni agregar información que no esté en la fuente. Por ejemplo, «Tome la derivada de la expresión anterior para hallar una expresión para $\operatorname{senh}(2x)$» debe sustituir «la expresión anterior» por la expresión concreta si esta aparece en la entrada; si no aparece, no inventes cuál era.
-- Si el antecedente **no** está en el material de entrada, no lo reconstruyas por suposición ni inventes una expresión: detente y reporta el ejercicio afectado y el contexto faltante. No incluyas en el JSON un enunciado que siga dependiendo de información ausente.
-- Limpia artefactos de extracción como expresiones o frases duplicadas (por ejemplo `senoh(2x).senoh(2x)` o «senoh» por «senh» cuando el contexto lo haga evidente) sin cambiar el significado matemático. Si la intención no es clara o el símbolo es ambiguo, repórtalo como contexto faltante en lugar de adivinar.
+- Si el enunciado de origen contiene una referencia no enlazable a una expresión, figura, tabla o resultado previo **y ese antecedente sí está incluido en el material de entrada**, intégralo explícitamente en el enunciado (tanto en `typst` como en `katex`) para hacerlo autocontenido, sin resolver el ejercicio ni agregar información que no esté en la fuente. Si el antecedente **no** está en el material de entrada, no lo reconstruyas por suposición ni inventes una expresión: detente y reporta el ejercicio afectado y el contexto faltante.
+- Limpia artefactos de extracción como expresiones o frases duplicadas (por ejemplo `senoh(2x).senoh(2x)`) y normaliza variantes ortográficas de funciones a su nombre estándar (por ejemplo «senoh» o «senh» → `sinh`) sin cambiar el significado matemático. Si la intención no es clara o el símbolo es ambiguo, repórtalo como contexto faltante en lugar de adivinar.
+
+### 1.2 Identificación estructurada (obligatoria)
+
+Todos los ejercicios deben incluir el objeto `identificacion` con los cuatro campos como cadenas no vacías:
+- `numero_ejercicio`: número o clave del ejercicio en la fuente (`"384"`, `"21(A)"`); escribe solo el número o clave, sin la palabra «ejercicio».
+- `seccion`: sección de la obra (`"6.9"`, `"4.5"`, `"review-1"`).
+- `capitulo`: capítulo de la obra (`"6"`, `"1"`).
+- `tipo_ejercicio`: exactamente uno de `"regular"`, `"adicional"` o `"repaso"`.
+
+La identificación debe ser coherente con `metadatos.ubicacion` y `id_externo`. Si la fuente no permite determinar alguno de estos datos, detente y repórtalo; no inventes valores.
 
 ### 2. `resumen`: texto para búsqueda semántica
 
@@ -147,6 +167,12 @@ Salida esperada (un elemento dentro del arreglo):
 [
   {
     "id_externo": "openstax-college-algebra-2e-2-5-ej-8",
+    "identificacion": {
+      "numero_ejercicio": "8",
+      "seccion": "2.5",
+      "capitulo": "2",
+      "tipo_ejercicio": "regular"
+    },
     "typst": "Resuelve por factorización: $2x^2 + 9x - 5 = 0$.",
     "katex": "Resuelve por factorización: \\(2x^2 + 9x - 5 = 0\\).",
     "resumen": "Problema de álgebra sobre ecuaciones cuadráticas: resolver por factorización una ecuación de segundo grado con coeficientes enteros. Conceptos clave: ecuación cuadrática, factorización, trinomio, raíces.",
@@ -182,10 +208,11 @@ Salida esperada (un elemento dentro del arreglo):
 
 Verifica mentalmente todo lo siguiente antes de emitir el JSON final:
 1. La salida completa es un arreglo JSON parseable, sin bloques de código ni texto extra.
-2. Cada elemento tiene `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios.
+2. Cada elemento tiene `identificacion`, `typst`, `katex`, `resumen`, `pedagogico` y `metadatos` con todos los campos obligatorios; `identificacion` incluye los cuatro campos no vacíos y `tipo_ejercicio` usa un valor permitido.
 3. `typst` y `katex` dicen exactamente lo mismo y son matemáticamente válidos; en Typst todos los diferenciales usan `dif` (`dif x`, `dif y`, `dif theta`), no `d x`.
-4. Cada enunciado es autocontenido: no contiene referencias a «la expresión anterior», «los siguientes ejercicios», otros ejercicios, incisos, figuras, secciones o resultados externos; si se integraron antecedentes o instrucciones generales de sección, aparecen explícitamente en ambos formatos; si faltaba contexto, el ejercicio se reportó y no se incluyó.
+4. Las referencias a otros ejercicios usan solo fórmulas enlazables como «el ejercicio anterior», «la expresión anterior» o «el ejercicio 12», sin referencias vagas como «como se vio arriba»; las instrucciones generales de sección se integraron en ambos formatos y no quedan referencias a «los siguientes ejercicios» ni a contexto externo no enlazable.
 5. `resumen` está en español, no revela la respuesta, no contiene LaTeX y tiene entre 120 y 350 caracteres (nunca más de 4000).
 6. `pedagogico` corresponde al ejercicio y usa valores consistentes de `nivel` y `tipo`.
 7. `url_licencia` y `url` son URLs http(s) válidas; `idioma_original` es un código BCP 47; `year` es un entero.
 8. No inventaste procedencia ni datos faltantes.
+9. La notación es idiomática y estándar en cada formato: no aparece «senoh» ni «senh» (solo `\sinh`/`sinh`), los primos están pegados a la base y antes de subíndices (`a'''_b`, `y'' = y`) sin comillas ni caracteres Unicode de primo, y `typst` y `katex` no mezclan la sintaxis del otro formato.

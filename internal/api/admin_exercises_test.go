@@ -105,6 +105,9 @@ func TestAdminTokensAndManualExercise(t *testing.T) {
 		"typst":       "Resuelve $x^2 = 9$.",
 		"katex":       `Resuelve \(x^2 = 9\).`,
 		"summary":     "Problema de álgebra sobre ecuaciones cuadráticas: resolver una ecuación de segundo grado.",
+		"identification": map[string]any{
+			"numero_ejercicio": "1", "seccion": "1.1", "capitulo": "1", "tipo_ejercicio": "regular",
+		},
 		"pedagogical": map[string]any{
 			"dominio": "Álgebra", "tema": "Ecuaciones cuadráticas", "subtema": "Raíces",
 			"nivel": "introductorio", "tipo": "cálculo",

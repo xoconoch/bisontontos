@@ -87,6 +87,9 @@ func parseExerciseFilters(r *http.Request) store.ExerciseFilters {
 		Licencia:     parseListParam(q["licencia"]),
 		Idioma:       parseListParam(q["idioma"]),
 		Anio:         parseListParam(q["anio"]),
+		Ejercicio:    parseListParam(q["ejercicio"]),
+		Seccion:      parseListParam(q["seccion"]),
+		Capitulo:     parseListParam(q["capitulo"]),
 	}
 }
 
