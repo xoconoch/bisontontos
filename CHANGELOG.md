@@ -2,6 +2,18 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.0.3] - 2026-12-17
+
+### Interfaz
+- Los enunciados de ejercicios conservan los saltos de línea (`white-space: pre-wrap` en `MathText`), mostrando cada inciso e ítem en su propia línea.
+
+### Contenido y documentación
+- `docs/prompt-ejercicios.md` ahora exige concordancia singular/plural al integrar instrucciones generales, formato de incisos en líneas separadas y evitar calcos como «Evalúa los valores funcionales dados en …».
+- Pipeline local de extracción, curación, validación y carga de OpenStax en `scripts/openstax/`.
+
+### Versión
+- Versión `1.0.3`.
+
 ## [1.0.2] - 2026-12-17
 
 ### Docker

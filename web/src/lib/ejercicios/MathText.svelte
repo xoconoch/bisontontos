@@ -146,6 +146,7 @@
     font-size: 1.12rem;
     line-height: 1.72;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 
   .math-text :global(.katex-display) {

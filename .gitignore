@@ -10,3 +10,5 @@ web/build/*
 !web/build/.keep
 bisontontos_data_test/
 docker-compose.test.yml
+__pycache__/
+*.pyc
