@@ -69,6 +69,15 @@
 
   let actionSheet = null;
 
+  let exerciseForm = emptyExerciseForm();
+  let exerciseBusy = false;
+  let createdExerciseId = '';
+  let apiTokens = [];
+  let tokenForm = { name: '', scopes: 'exercises:write' };
+  let tokenBusy = false;
+  let createdToken = '';
+  let revokingTokenId = null;
+
   const tabs = [
     ['resumen', 'Resumen'],
     ['pendientes', 'Vinculaciones'],
@@ -77,8 +86,24 @@
     ['materias', 'Materias'],
     ['aulas', 'Aulas'],
     ['reportes', 'Reportes'],
-    ['solicitudes', 'Solicitudes']
+    ['solicitudes', 'Solicitudes'],
+    ['ejercicios', 'Ejercicios'],
+    ['tokens', 'Tokens API']
   ];
+
+  const emptyPedagogical = () => ({
+    dominio: '', tema: '', subtema: '', nivel: 'introductorio', tipo: 'cálculo',
+    competencias: '', prerequisitos: '', palabras_clave: '', sinonimos: ''
+  });
+  const emptyExerciseForm = () => ({
+    external_id: '', typst: '', katex: '', summary: '',
+    pedagogical: emptyPedagogical(),
+    metadata: {
+      authors: '', title: '', edition: '', publisher: '', year: '',
+      locator: '', url: '', license: '', license_url: '',
+      original_language: 'es', attribution: 'Traducción propia'
+    }
+  });
 
   $: mergeSource = adminSubjects.find((s) => s.id === Number(mergeSourceId)) || null;
   $: mergeTargets = adminSubjects.filter((s) => s.id !== Number(mergeSourceId));
@@ -229,6 +254,9 @@
       } else if (tab === 'solicitudes') {
         const data = await api('/admin/requests');
         requests = data.items || [];
+      } else if (tab === 'tokens') {
+        const data = await api('/admin/tokens');
+        apiTokens = data.items || [];
       }
     } catch (e) {
       error = e.message;
@@ -794,6 +822,143 @@
       showError(e.message);
     }
   }
+
+  function splitList(raw) {
+    return String(raw || '')
+      .split(/[\n,]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  async function createExerciseManual() {
+    const f = exerciseForm;
+    const p = f.pedagogical;
+    const m = f.metadata;
+    const listFields = {
+      competencias: splitList(p.competencias),
+      prerequisitos: splitList(p.prerequisitos),
+      palabras_clave: splitList(p.palabras_clave),
+      sinonimos: splitList(p.sinonimos)
+    };
+    const requiredStrings = {
+      typst: f.typst, katex: f.katex, summary: f.summary,
+      dominio: p.dominio, tema: p.tema, subtema: p.subtema, nivel: p.nivel, tipo: p.tipo,
+      authors: m.authors, title: m.title, edition: m.edition, publisher: m.publisher,
+      locator: m.locator, url: m.url, license: m.license, license_url: m.license_url,
+      original_language: m.original_language, attribution: m.attribution
+    };
+    const missing = Object.entries(requiredStrings).find(([, value]) => !String(value || '').trim());
+    if (missing) {
+      showError(`Falta el campo obligatorio: ${missing[0]}`);
+      return;
+    }
+    if (!Number.isFinite(Number(m.year)) || Number(m.year) <= 0) {
+      showError('El año debe ser un número válido');
+      return;
+    }
+    for (const [key, list] of Object.entries(listFields)) {
+      if (list.length === 0) {
+        showError(`Agrega al menos un elemento en ${key}`);
+        return;
+      }
+    }
+    const payload = {
+      external_id: f.external_id.trim(),
+      typst: f.typst,
+      katex: f.katex,
+      summary: f.summary,
+      pedagogical: {
+        dominio: p.dominio.trim(),
+        tema: p.tema.trim(),
+        subtema: p.subtema.trim(),
+        nivel: p.nivel,
+        tipo: p.tipo,
+        ...listFields
+      },
+      metadata: {
+        authors: m.authors.trim(),
+        title: m.title.trim(),
+        edition: m.edition.trim(),
+        publisher: m.publisher.trim(),
+        year: Number(m.year),
+        locator: m.locator.trim(),
+        url: m.url.trim(),
+        license: m.license.trim(),
+        license_url: m.license_url.trim(),
+        original_language: m.original_language.trim(),
+        attribution: m.attribution.trim()
+      }
+    };
+    exerciseBusy = true;
+    error = '';
+    try {
+      const res = await api('/admin/exercises', { method: 'POST', body: payload });
+      createdExerciseId = res.id;
+      showOk(`Ejercicio creado (${res.id}). El worker lo embebirá en segundo plano.`);
+      exerciseForm = emptyExerciseForm();
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      exerciseBusy = false;
+    }
+  }
+
+  async function createApiToken() {
+    const name = tokenForm.name.trim();
+    if (!name) {
+      showError('Escribe un nombre para el token');
+      return;
+    }
+    tokenBusy = true;
+    error = '';
+    try {
+      const res = await api('/admin/tokens', {
+        method: 'POST',
+        body: { name, scopes: tokenForm.scopes.trim() || 'exercises:write' }
+      });
+      createdToken = res.token || '';
+      tokenForm = { name: '', scopes: 'exercises:write' };
+      showOk('Token creado. Cópialo ahora: no se volverá a mostrar.');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      tokenBusy = false;
+    }
+  }
+
+  async function copyCreatedToken() {
+    if (!createdToken) return;
+    try {
+      await navigator.clipboard.writeText(createdToken);
+      toast('Token copiado', { type: 'success', duration: 2400 });
+    } catch {
+      showError('No se pudo copiar; selecciona el token manualmente');
+    }
+  }
+
+  async function revokeApiToken(tok) {
+    const confirmed = await confirmSheet({
+      title: '¿Revocar token?',
+      message: `El token «${tok.name}» dejará de funcionar inmediatamente.`,
+      confirmLabel: 'Revocar',
+      cancelLabel: 'Cancelar',
+      danger: true
+    });
+    if (!confirmed) return;
+    revokingTokenId = tok.id;
+    try {
+      await api(`/admin/tokens/${tok.id}`, { method: 'DELETE' });
+      showOk('Token revocado');
+      await loadTab();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      revokingTokenId = null;
+    }
+  }
+
 </script>
 
 <svelte:head><title>Admin | Bisontontos</title></svelte:head>
@@ -1531,6 +1696,190 @@
         {/each}
       </div>
     {/if}
+  {:else if tab === 'ejercicios'}
+    <h2>Insertar ejercicio manualmente</h2>
+    <p class="hint">Todos los campos son obligatorios. En Typst usa <code>dif x</code> para diferenciales (no <code>d x</code>). El ejercicio se guardará y el worker lo embebirá en segundo plano.</p>
+    {#if createdExerciseId}
+      <div class="lead-box" style="margin-bottom:12px">
+        <strong>Último ejercicio creado:</strong> <code>{createdExerciseId}</code>
+        <span class="badge ok">Guardado</span>
+      </div>
+    {/if}
+    <form class="exercise-admin-form" on:submit|preventDefault={createExerciseManual} novalidate>
+      <h3>Fuentes</h3>
+      <label class="field" for="ex-extid">ID externo (opcional, para upsert por API)</label>
+      <input id="ex-extid" type="text" bind:value={exerciseForm.external_id} autocapitalize="none" spellcheck="false" placeholder="opcional" />
+      <label class="field" for="ex-typst">Fuente Typst *</label>
+      <textarea id="ex-typst" rows="8" required bind:value={exerciseForm.typst} spellcheck="false" placeholder="Resuelve $x^2 - 9 = 0$."></textarea>
+      <label class="field" for="ex-katex">Fuente KaTeX *</label>
+      <textarea id="ex-katex" rows="8" required bind:value={exerciseForm.katex} spellcheck="false" placeholder="Resuelve \(x^2 - 9 = 0\)."></textarea>
+      <label class="field" for="ex-summary">Resumen para búsqueda *</label>
+      <textarea id="ex-summary" rows="3" required maxlength="4000" bind:value={exerciseForm.summary} placeholder="Problema de álgebra sobre ecuaciones cuadráticas: ..."></textarea>
+
+      <h3>Metadata pedagógica</h3>
+      <div class="exercise-admin-grid">
+        <div>
+          <label class="field" for="ex-dominio">Dominio *</label>
+          <input id="ex-dominio" type="text" required bind:value={exerciseForm.pedagogical.dominio} placeholder="Álgebra" />
+        </div>
+        <div>
+          <label class="field" for="ex-tema">Tema *</label>
+          <input id="ex-tema" type="text" required bind:value={exerciseForm.pedagogical.tema} placeholder="Ecuaciones cuadráticas" />
+        </div>
+        <div>
+          <label class="field" for="ex-subtema">Subtema *</label>
+          <input id="ex-subtema" type="text" required bind:value={exerciseForm.pedagogical.subtema} placeholder="Factorización" />
+        </div>
+        <div>
+          <label class="field" for="ex-nivel">Nivel *</label>
+          <select id="ex-nivel" required bind:value={exerciseForm.pedagogical.nivel}>
+            <option value="introductorio">Introductorio</option>
+            <option value="intermedio">Intermedio</option>
+            <option value="avanzado">Avanzado</option>
+          </select>
+        </div>
+        <div>
+          <label class="field" for="ex-tipo">Tipo *</label>
+          <select id="ex-tipo" required bind:value={exerciseForm.pedagogical.tipo}>
+            <option value="cálculo">Cálculo</option>
+            <option value="demostración">Demostración</option>
+            <option value="problema verbal">Problema verbal</option>
+            <option value="conceptual">Conceptual</option>
+          </select>
+        </div>
+        <div>
+          <label class="field" for="ex-origlang">Idioma original *</label>
+          <input id="ex-origlang" type="text" required bind:value={exerciseForm.metadata.original_language} placeholder="es o en" autocapitalize="none" spellcheck="false" />
+        </div>
+      </div>
+      <label class="field" for="ex-comp">Competencias * (separadas por coma o salto de línea)</label>
+      <input id="ex-comp" type="text" required bind:value={exerciseForm.pedagogical.competencias} placeholder="resolver ecuaciones cuadráticas, factorizar" />
+      <label class="field" for="ex-prereq">Prerrequisitos * (separados por coma o salto de línea)</label>
+      <input id="ex-prereq" type="text" required bind:value={exerciseForm.pedagogical.prerequisitos} placeholder="factorización, productos notables" />
+      <label class="field" for="ex-palabras">Palabras clave * (separadas por coma o salto de línea)</label>
+      <input id="ex-palabras" type="text" required bind:value={exerciseForm.pedagogical.palabras_clave} placeholder="ecuación cuadrática, raíces" />
+      <label class="field" for="ex-sinonimos">Sinónimos * (separados por coma o salto de línea)</label>
+      <input id="ex-sinonimos" type="text" required bind:value={exerciseForm.pedagogical.sinonimos} placeholder="ecuación de segundo grado" />
+
+      <h3>Procedencia y licencia</h3>
+      <div class="exercise-admin-grid">
+        <div>
+          <label class="field" for="ex-authors">Autores *</label>
+          <input id="ex-authors" type="text" required bind:value={exerciseForm.metadata.authors} />
+        </div>
+        <div>
+          <label class="field" for="ex-title">Obra / título *</label>
+          <input id="ex-title" type="text" required bind:value={exerciseForm.metadata.title} />
+        </div>
+        <div>
+          <label class="field" for="ex-edition">Edición *</label>
+          <input id="ex-edition" type="text" required bind:value={exerciseForm.metadata.edition} />
+        </div>
+        <div>
+          <label class="field" for="ex-publisher">Editorial / institución *</label>
+          <input id="ex-publisher" type="text" required bind:value={exerciseForm.metadata.publisher} />
+        </div>
+        <div>
+          <label class="field" for="ex-year">Año *</label>
+          <input id="ex-year" type="number" min="1" max="3000" required bind:value={exerciseForm.metadata.year} />
+        </div>
+        <div>
+          <label class="field" for="ex-locator">Localizador *</label>
+          <input id="ex-locator" type="text" required bind:value={exerciseForm.metadata.locator} placeholder="§2.5, ejercicio 8" />
+        </div>
+        <div>
+          <label class="field" for="ex-url">URL de la fuente *</label>
+          <input id="ex-url" type="url" required bind:value={exerciseForm.metadata.url} placeholder="https://..." autocapitalize="none" spellcheck="false" />
+        </div>
+        <div>
+          <label class="field" for="ex-license">Licencia *</label>
+          <input id="ex-license" type="text" required bind:value={exerciseForm.metadata.license} placeholder="CC BY 4.0" />
+        </div>
+        <div>
+          <label class="field" for="ex-license-url">URL de la licencia *</label>
+          <input id="ex-license-url" type="url" required bind:value={exerciseForm.metadata.license_url} placeholder="https://creativecommons.org/..." autocapitalize="none" spellcheck="false" />
+        </div>
+        <div>
+          <label class="field" for="ex-attribution">Atribución *</label>
+          <input id="ex-attribution" type="text" required bind:value={exerciseForm.metadata.attribution} />
+        </div>
+      </div>
+      <div class="admin-btn-row">
+        <button class="btn aqua" type="submit" disabled={exerciseBusy}>{exerciseBusy ? 'Guardando...' : 'Crear ejercicio'}</button>
+      </div>
+    </form>
+  {:else if tab === 'tokens'}
+    <h2>Tokens de API</h2>
+    <p class="hint">Los tokens permiten enviar ejercicios por <code>POST /api/exercises</code> con <code>Authorization: Bearer ...</code>. Se muestran en claro una sola vez al crearlos.</p>
+    <form class="token-create-form" on:submit|preventDefault={createApiToken} novalidate>
+      <div class="exercise-admin-grid">
+        <div>
+          <label class="field" for="token-name">Nombre *</label>
+          <input id="token-name" type="text" required bind:value={tokenForm.name} placeholder="pusher" />
+        </div>
+        <div>
+          <label class="field" for="token-scopes">Scopes *</label>
+          <input id="token-scopes" type="text" required bind:value={tokenForm.scopes} placeholder="exercises:write" autocapitalize="none" spellcheck="false" />
+        </div>
+      </div>
+      <div class="admin-btn-row">
+        <button class="btn aqua" type="submit" disabled={tokenBusy}>{tokenBusy ? 'Generando...' : 'Generar token'}</button>
+      </div>
+    </form>
+
+    {#if createdToken}
+      <div class="token-reveal">
+        <strong>Token creado — cópialo ahora:</strong>
+        <code class="token-value">{createdToken}</code>
+        <button class="btn small" type="button" on:click={copyCreatedToken}><Icon name="copy" size={14} /> Copiar token</button>
+      </div>
+    {/if}
+
+    <h3>Tokens existentes</h3>
+    {#if apiTokens.length === 0}
+      <p class="hint">Aún no hay tokens creados.</p>
+    {:else}
+      <div class="table-scroll desktop-table">
+        <table class="admin-table">
+          <thead><tr><th>ID</th><th>Nombre</th><th>Scopes</th><th>Creado</th><th>Último uso</th><th>Estado</th><th></th></tr></thead>
+          <tbody>
+            {#each apiTokens as tok}
+              <tr>
+                <td>{tok.id}</td>
+                <td><strong>{tok.name}</strong></td>
+                <td>{tok.scopes}</td>
+                <td>{fmtDateTime(tok.created_at)}</td>
+                <td>{tok.last_used_at ? fmtDateTime(tok.last_used_at) : '—'}</td>
+                <td>{#if tok.revoked_at}<span class="badge">Revocado</span>{:else}<span class="badge ok">Activo</span>{/if}</td>
+                <td>
+                  {#if !tok.revoked_at}
+                    <button class="btn small danger" type="button" disabled={revokingTokenId === tok.id} on:click={() => revokeApiToken(tok)}>
+                      {revokingTokenId === tok.id ? 'Revocando...' : 'Revocar'}
+                    </button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile-cards">
+        {#each apiTokens as tok}
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <strong>{tok.name}</strong>
+              {#if tok.revoked_at}<span class="badge">Revocado</span>{:else}<span class="badge ok">Activo</span>{/if}
+            </div>
+            <p class="admin-card-meta">#{tok.id} · {tok.scopes} · creado {fmtDateTime(tok.created_at)}{#if tok.last_used_at} · último uso {fmtDateTime(tok.last_used_at)}{/if}</p>
+            {#if !tok.revoked_at}
+              <button class="btn small danger" type="button" disabled={revokingTokenId === tok.id} on:click={() => revokeApiToken(tok)}>
+                {revokingTokenId === tok.id ? 'Revocando...' : 'Revocar token'}
+              </button>
+            {/if}
+          </article>
+        {/each}
+      </div>
+    {/if}
   {/if}
 {/if}
 
@@ -1851,5 +2200,53 @@
     .admin-search-btn { min-height: 44px; }
     .merge-row .btn { min-height: 44px; }
     .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 0; }
+  }
+
+  .exercise-admin-form h3,
+  .token-create-form h3 { margin: 18px 0 4px; font-size: 0.88rem; letter-spacing: 0.01em; }
+  .exercise-admin-form textarea {
+    width: 100%;
+    min-height: 110px;
+    padding: 10px 12px;
+    border: 1.5px solid #2a1820;
+    border-radius: 10px;
+    background-color: #fff8f4;
+    color: #2a1820;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    resize: vertical;
+  }
+  .exercise-admin-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 4px 12px;
+  }
+  .exercise-admin-grid .field { margin: 6px 0 2px; }
+  .token-reveal {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 14px 0;
+    padding: 12px 14px;
+    border: 1.5px solid rgba(90, 16, 56, 0.4);
+    border-radius: 12px;
+    background: rgba(255, 225, 239, 0.5);
+    color: #3b242c;
+    font-size: 0.84rem;
+  }
+  .token-value {
+    display: block;
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid rgba(35, 23, 28, 0.3);
+    border-radius: 8px;
+    background: #fff;
+    color: #23171c;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+    user-select: all;
   }
 </style>

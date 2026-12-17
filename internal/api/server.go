@@ -250,6 +250,10 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/admin/import/misprofesores", s.adminOnly(s.handleImportMisProfesores))
 		r.Get("/admin/import/status", s.adminOnly(s.handleImportStatus))
 		r.Get("/admin/security-events", s.adminOnly(s.handleAdminSecurityEvents))
+		r.Get("/admin/tokens", s.adminOnly(s.handleAdminListTokens))
+		r.Post("/admin/tokens", s.adminOnly(s.handleAdminCreateToken))
+		r.Delete("/admin/tokens/{id}", s.adminOnly(s.handleAdminRevokeToken))
+		r.Post("/admin/exercises", s.adminOnly(s.handleAdminCreateExercise))
 	})
 	return r
 }
