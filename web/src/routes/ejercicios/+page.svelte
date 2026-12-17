@@ -182,14 +182,25 @@
   let seed = $state(null);
   let searchInput = $state(null);
   let highlightEl = $state(null);
+  let helpEl = $state(null);
   let debounceTimer = $state(null);
   let requestSeq = 0;
 
 
+  function onDocumentPointerDown(event) {
+    if (helpEl && helpEl.open && !helpEl.contains(event.target)) {
+      helpEl.open = false;
+    }
+  }
+
   onMount(() => {
     mounted = true;
     syncFromURL();
-    return () => clearTimeout(debounceTimer);
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    return () => {
+      clearTimeout(debounceTimer);
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+    };
   });
 
 
@@ -407,7 +418,7 @@
         <Icon name="close" size={16} strokeWidth={2.4} />
       </button>
     {/if}
-    <details class="search-help">
+    <details class="search-help" bind:this={helpEl}>
       <summary class="search-help-toggle" aria-label="Ver filtros de búsqueda disponibles">
         <span aria-hidden="true">?</span>
       </summary>
