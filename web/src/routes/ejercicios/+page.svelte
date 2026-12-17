@@ -112,11 +112,30 @@
       const end = i + 1 < matches.length ? matches[i + 1].keyStart : text.length;
       const keyEnd = matches[i].keyEnd;
       segments.push({ text: text.slice(matches[i].keyStart, keyEnd), kind: 'key' });
-      if (end > keyEnd) {
-        const rawValue = text.slice(keyEnd, end);
-        const value = rawValue.trim().replace(/^["']|["']$/g, '');
-        segments.push({ text: rawValue, kind: value ? 'value' : 'empty' });
+      if (end <= keyEnd) continue;
+      const rawValue = text.slice(keyEnd, end);
+      const trimmed = rawValue.trim();
+      if (!trimmed) {
+        segments.push({ text: rawValue, kind: 'empty' });
+        continue;
       }
+      let valueEnd = rawValue.length;
+      let rest = '';
+      const quote = trimmed[0];
+      if (quote === '"' || quote === "'") {
+        const close = trimmed.indexOf(quote, 1);
+        if (close > 0) {
+          const leadLen = rawValue.length - rawValue.trimStart().length;
+          valueEnd = leadLen + close + 1;
+          rest = rawValue.slice(valueEnd);
+          if (!rest.trim()) {
+            valueEnd = rawValue.length;
+            rest = '';
+          }
+        }
+      }
+      segments.push({ text: rawValue.slice(0, valueEnd), kind: 'value' });
+      if (rest) segments.push({ text: rest, kind: 'text' });
     }
     return segments;
   }
