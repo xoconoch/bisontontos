@@ -27,7 +27,7 @@ import (
 var embeddedWeb embed.FS
 
 // version se puede sobrescribir en compilación con -ldflags "-X main.version=...".
-var version = "1.0.1"
+var version = "1.0.2"
 
 func main() {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")

@@ -2,6 +2,12 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.0.2] - 2026-12-17
+
+### Docker
+- El binario se empaqueta con UPX LZMA en el stage de build para reducir la imagen final `scratch` de ~19.7 MB a menos de 8 MB.
+- Versión `1.0.2`.
+
 ## [1.0.1] - 2026-12-17
 
 ### Contenido

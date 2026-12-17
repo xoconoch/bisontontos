@@ -1,4 +1,4 @@
-ARG VERSION=1.0.1
+ARG VERSION=1.0.2
 
 FROM node:24-alpine AS frontend
 WORKDIR /src/web
@@ -10,12 +10,13 @@ RUN npm run build
 FROM golang:1.27.5-alpine AS backend
 ARG VERSION
 WORKDIR /src
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates upx
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/web/build ./web/build
 RUN CGO_ENABLED=0 go build -tags nodynamic -buildvcs=false -ldflags="-s -w -X main.version=${VERSION}" -o /out/bisontontos . \
+    && upx --lzma -9 /out/bisontontos \
     && mkdir -p /out/data /out/tmp \
     && chown 10001:10001 /out/data \
     && chmod 1777 /out/tmp
