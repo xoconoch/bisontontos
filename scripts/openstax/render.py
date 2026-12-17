@@ -252,15 +252,27 @@ def render_statement_es(
 
     def math_katex(mid: str) -> str:
         m = math[mid]
-        mk = m["katex"]
+        mk = m["katex"].replace("\n", " ")
         if m.get("display"):
             return "\\[" + mk + "\\]"
         return "\\(" + mk + "\\)"
 
     out_lines: list[str] = []
     for line in text.split("\n"):
-        if line.strip() in rendered_tables:
-            out_lines.append(line.strip())
+        stripped = line.strip()
+        if stripped in rendered_tables:
+            out_lines.append(stripped)
+            continue
+        # Una fórmula sola en su propia línea se renderiza como bloque
+        # centrado (display math) en ambos formatos.
+        standalone = re.fullmatch(r"⟦(m\d+)⟧", stripped)
+        if standalone:
+            mid = standalone.group(1)
+            if mode == "katex":
+                mk = math[mid]["katex"].replace("\n", " ")
+                out_lines.append("\\[" + mk + "\\]")
+            else:
+                out_lines.append("$ " + math[mid]["typst"] + " $")
             continue
         if mode == "katex":
             line2 = MATH_RE.sub(lambda m: math_katex(m.group(1)), line)

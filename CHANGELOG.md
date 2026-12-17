@@ -2,6 +2,20 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.0.4] - 2026-12-17
+
+### Interfaz
+- Las fórmulas desplegadas solas se muestran centradas y con mayor tamaño (`1.2em`).
+- Los incisos se muestran con indentación (`padding-left: 1.5em`) y los saltos de línea se conservan.
+- Se corrigió el renderizado de fórmulas multilínea (matrices, funciones por partes y arreglos): el manejo de líneas ya no parte `\(...\)` ni `\[...\]` en varios bloques.
+
+### Contenido y documentación
+- `docs/prompt-ejercicios.md` añade reglas para escribir variables y ejes en modo matemático (`eje \(y\)`) y para usar matemática desplegada cuando una fórmula ocupa sola su línea.
+- El generador de payload convierte las fórmulas que ocupan solas su línea a matemática desplegada y elimina saltos de línea internos en KaTeX.
+
+### Versión
+- Versión `1.0.4`.
+
 ## [1.0.3] - 2026-12-17
 
 ### Interfaz

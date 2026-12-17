@@ -100,31 +100,108 @@
     events.sort((a, b) => a.start - b.start || a.end - b.end);
 
     el.replaceChildren();
+
+    // Cada línea lógica se renderiza en su propio bloque para conservar los
+    // saltos de línea e indentar los incisos (a., b., c., ...).
+    let currentLine = document.createElement('div');
+    currentLine.className = 'math-line';
+    let firstText = '';
+    el.appendChild(currentLine);
+
+    const finalizeLine = (lineEl, firstLineText) => {
+      if (/^\s*[a-h]\.\s/.test(firstLineText)) lineEl.classList.add('inciso');
+      if (!lineEl.childNodes.length) lineEl.classList.add('blank');
+    };
+
+    const startNewLine = () => {
+      finalizeLine(currentLine, firstText);
+      currentLine = document.createElement('div');
+      currentLine.className = 'math-line';
+      firstText = '';
+      el.appendChild(currentLine);
+    };
+
+    const appendText = (segment) => {
+      if (!segment) return;
+      let buf = '';
+      let delimiter = null; // '[' o '(' cuando estamos dentro de \(...\) o \[...\]
+
+      const flush = () => {
+        if (!buf) return;
+        if (!firstText && /\S/.test(buf)) firstText = buf;
+        currentLine.appendChild(document.createTextNode(buf));
+        buf = '';
+      };
+
+      for (let i = 0; i < segment.length; i++) {
+        const ch = segment[i];
+        if (ch === '\\' && i + 1 < segment.length) {
+          const next = segment[i + 1];
+          if (next === '\\') {
+            buf += ch + next;
+            i++;
+            continue;
+          }
+          if (!delimiter && (next === '[' || next === '(')) {
+            delimiter = next;
+          } else if (
+            (delimiter === '[' && next === ']') ||
+            (delimiter === '(' && next === ')')
+          ) {
+            delimiter = null;
+          }
+          if (next === '[' || next === ']' || next === '(' || next === ')') {
+            buf += ch + next;
+            i++;
+            continue;
+          }
+        }
+        if (ch === '\n' && !delimiter) {
+          flush();
+          startNewLine();
+          continue;
+        }
+        // Los saltos dentro de una fórmula no son saltos de línea visuales.
+        buf += ch === '\n' ? ' ' : ch;
+      }
+      flush();
+    };
+
     let cursor = 0;
     for (const event of events) {
       if (event.start < cursor) continue;
-      if (event.start > cursor) el.appendChild(document.createTextNode(text.slice(cursor, event.start)));
+      if (event.start > cursor) appendText(text.slice(cursor, event.start));
       if (event.kind === 'ref') {
         const link = document.createElement('a');
         link.className = 'math-ref-link';
         link.href = referenceHref(event.ref);
         link.textContent = text.slice(event.start, event.end);
-        el.appendChild(link);
+        currentLine.appendChild(link);
+        if (!firstText) firstText = link.textContent;
       } else {
         const fig = figureByID.get(event.figureID);
         if (fig) {
           usedFigureIDs.add(String(fig.id));
-          el.appendChild(createFigureElement(fig));
+          currentLine.appendChild(createFigureElement(fig));
         } else {
-          el.appendChild(document.createTextNode(text.slice(event.start, event.end)));
+          const literal = text.slice(event.start, event.end);
+          currentLine.appendChild(document.createTextNode(literal));
+          if (!firstText) firstText = literal;
         }
       }
       cursor = event.end;
     }
-    if (cursor < text.length) el.appendChild(document.createTextNode(text.slice(cursor)));
+    if (cursor < text.length) appendText(text.slice(cursor));
+    finalizeLine(currentLine, firstText);
+    if (currentLine.classList.contains('blank') && el.children.length > 1) {
+      currentLine.remove();
+    }
     for (const fig of figureList) {
       if (usedFigureIDs.has(String(fig.id || ''))) continue;
-      el.appendChild(createFigureElement(fig));
+      const figLine = document.createElement('div');
+      figLine.className = 'math-line';
+      figLine.appendChild(createFigureElement(fig));
+      el.appendChild(figLine);
     }
     renderMathInElement(el, options);
   }
@@ -149,11 +226,24 @@
     white-space: pre-wrap;
   }
 
+  .math-text :global(.math-line) {
+    white-space: pre-wrap;
+  }
+
+  .math-text :global(.math-line.inciso) {
+    padding-left: 1.5em;
+  }
+
+  .math-text :global(.math-line.blank) {
+    height: 0.9em;
+  }
+
   .math-text :global(.katex-display) {
-    margin: 0.8em 0;
+    margin: 0.9em 0;
     overflow-x: auto;
     overflow-y: hidden;
     padding: 2px 0;
+    text-align: center;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -162,6 +252,7 @@
   }
 
   .math-text :global(.katex-display > .katex) {
+    font-size: 1.2em;
     white-space: nowrap;
   }
 
