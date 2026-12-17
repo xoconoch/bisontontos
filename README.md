@@ -16,7 +16,7 @@ Técnicamente, el backend está en Go con SQLite y el frontend en SvelteKit como
 
 ## Levantar con Docker
 
-1. Copia `.env.example` a `.env` y define `ADMIN_PASSWORD` (mínimo 16 caracteres), `SESSION_SECRET` (mínimo 32 caracteres) y `ADMIN_TOTP_SECRET` (genéralo con `go run . -totp-setup`).
+1. Copia `.env.example` a `.env` y define `ADMIN_PASSWORD` (mínimo 16 caracteres), `SESSION_SECRET` (mínimo 32 caracteres) y `ADMIN_TOTP_SECRET` (genéralo con `go run . -totp-setup`). `docker-compose.yml` carga todas las variables de ambos servicios directamente desde `.env` con `env_file`, así que no hace falta duplicarlas en el compose.
 2. Configura la búsqueda semántica en `.env`: `ML_API_KEY`, `ML_URL`, `EMBEDDING_MODEL` y `EMBEDDING_DIM`. Si usas el contenedor `bisontontos-ml` incluido, deja `ML_URL=http://bisontontos-ml:8000`; si corre en otra máquina, apunta `ML_URL` a su URL. Para Intel GPU con OpenVINO se usa `PRIMARY_PROVIDER=OpenVINOExecutionProvider` y `PRIMARY_PROVIDER_OPTIONS` (ver `.env.example`); en una máquina sin `/dev/dri` elimina el bloque `devices` del servicio `bisontontos-ml` o usa `CPUExecutionProvider`.
 3. Ejecuta `docker compose --profile ml up -d` (o `docker compose up -d` si el servicio ML está en otra máquina y no quieres levantar el local). Si construyes las imágenes localmente, usa `docker build` en ambos repos antes de levantar.
 4. Espera a que el servicio ML descargue el modelo y responde `GET http://127.0.0.1:8000/health`; luego crea un token para el pusher de ejercicios:
