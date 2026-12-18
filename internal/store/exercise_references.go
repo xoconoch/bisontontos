@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -136,11 +137,23 @@ type parsedReference struct {
 	ExpectedTitulo  string
 	ExpectedSeccion string
 	ExpectedNumero  string
+	ExpectedNumeros []string
 }
+
+const (
+	referenceNumberPattern = `\d+(?:\s*\(\s*[A-Za-z]\s*\))?`
+	referenceRangeSep      = `(?:\s*(?:–|—|-)\s*|\s+(?:a|al)\s+)`
+	referenceItemPattern   = `(?:` + referenceNumberPattern + referenceRangeSep + referenceNumberPattern + `|` + referenceNumberPattern + `)`
+	referenceListSep       = `(?:\s*,\s*(?:(?:y|e|o|u)\s+)?|\s+(?:y|e|o|u)\s+)`
+)
 
 var (
 	exerciseMathSpanRE    = regexp.MustCompile(`(?s)\\\(.*?\\\)|\\\[.*?\\\]`)
-	exerciseReferenceRE   = regexp.MustCompile(`(?i)\bejercicio\s+(\d+(?:\s*\(\s*[A-Za-z]\s*\))?)|\b(?:ejercicio|expresi[oó]n|resultado|funci[oó]n|inciso|problema)\s+anterior\b`)
+	previousReferenceRE   = regexp.MustCompile(`(?i)\b(?:ejercicio|expresi[oó]n|resultado|funci[oó]n|inciso|problema)\s+anterior\b`)
+	explicitReferenceRE   = regexp.MustCompile(`(?i)\b(?:ejercicio|problema)\s+(` + referenceNumberPattern + `)`)
+	listReferenceRE       = regexp.MustCompile(`(?i)\b(?:ejercicios|problemas)\s+(` + referenceItemPattern + `(?:` + referenceListSep + referenceItemPattern + `)*)`)
+	listItemRE            = regexp.MustCompile(`(?i)` + referenceItemPattern)
+	rangeItemRE           = regexp.MustCompile(`(?i)^\s*(\d+)\s*(?:–|—|-|\s+(?:a|al)\s+)\s*(\d+)\s*$`)
 	exerciseNumberParenRE = regexp.MustCompile(`\s*\(\s*([a-z])\s*\)`)
 )
 
@@ -171,6 +184,40 @@ func plainTextByteSegments(s string) [][2]int {
 	return out
 }
 
+func parseListReferenceNumbers(expr string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(raw string) {
+		n := normalizeReferenceNumber(raw)
+		if n == "" || seen[n] {
+			return
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	for _, item := range listItemRE.FindAllString(expr, -1) {
+		item = strings.TrimSpace(item)
+		if m := rangeItemRE.FindStringSubmatch(item); len(m) == 3 {
+			a, errA := strconv.Atoi(m[1])
+			b, errB := strconv.Atoi(m[2])
+			if errA == nil && errB == nil && a > 0 && b > 0 {
+				if a <= b {
+					for n := a; n <= b; n++ {
+						add(strconv.Itoa(n))
+					}
+				} else {
+					for n := a; n >= b; n-- {
+						add(strconv.Itoa(n))
+					}
+				}
+				continue
+			}
+		}
+		add(item)
+	}
+	return out
+}
+
 func parseExerciseReferences(katex, title string, ident ExerciseIdentification) []parsedReference {
 	expectedTitulo := normalizeFilterValue(title)
 	expectedSeccion := normalizeFilterValue(ident.Seccion)
@@ -188,33 +235,68 @@ func parseExerciseReferences(katex, title string, ident ExerciseIdentification) 
 	if expectedTitulo == "" || expectedSeccion == "" {
 		return nil
 	}
-	var refs []parsedReference
+	type candidate struct {
+		start, end      int
+		kind            string
+		expectedNumero  string
+		expectedNumeros []string
+	}
+	var candidates []candidate
 	for _, seg := range plainTextByteSegments(katex) {
 		segment := katex[seg[0]:seg[1]]
-		matches := exerciseReferenceRE.FindAllStringSubmatchIndex(segment, -1)
-		for _, m := range matches {
-			startByte := seg[0] + m[0]
-			endByte := seg[0] + m[1]
-			expectedNumero := ""
-			kind := "previous"
-			if len(m) > 3 && m[2] >= 0 {
-				kind = "explicit"
-				expectedNumero = normalizeReferenceNumber(segment[m[2]:m[3]])
-			} else {
-				expectedNumero = previousNumero
-			}
-			if expectedNumero == "" {
+		for _, m := range previousReferenceRE.FindAllStringIndex(segment, -1) {
+			if previousNumero == "" {
 				continue
 			}
-			raw := katex[startByte:endByte]
-			startRune := utf8.RuneCountInString(katex[:startByte])
-			endRune := startRune + utf8.RuneCountInString(raw)
-			refs = append(refs, parsedReference{
-				RawText: raw, Start: startRune, End: endRune, Kind: kind,
-				ExpectedTitulo: expectedTitulo, ExpectedSeccion: expectedSeccion,
-				ExpectedNumero: expectedNumero,
+			candidates = append(candidates, candidate{
+				start: seg[0] + m[0], end: seg[0] + m[1],
+				kind: "previous", expectedNumero: previousNumero,
 			})
 		}
+		for _, m := range explicitReferenceRE.FindAllStringSubmatchIndex(segment, -1) {
+			if len(m) < 4 || m[2] < 0 {
+				continue
+			}
+			numero := normalizeReferenceNumber(segment[m[2]:m[3]])
+			if numero == "" {
+				continue
+			}
+			candidates = append(candidates, candidate{
+				start: seg[0] + m[0], end: seg[0] + m[1],
+				kind: "explicit", expectedNumero: numero,
+			})
+		}
+		for _, m := range listReferenceRE.FindAllStringSubmatchIndex(segment, -1) {
+			if len(m) < 4 || m[2] < 0 {
+				continue
+			}
+			numeros := parseListReferenceNumbers(segment[m[2]:m[3]])
+			if len(numeros) == 0 {
+				continue
+			}
+			candidates = append(candidates, candidate{
+				start: seg[0] + m[0], end: seg[0] + m[1],
+				kind: "list", expectedNumero: strings.Join(numeros, ","),
+				expectedNumeros: numeros,
+			})
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].start != candidates[j].start {
+			return candidates[i].start < candidates[j].start
+		}
+		return candidates[i].end < candidates[j].end
+	})
+	var refs []parsedReference
+	for _, c := range candidates {
+		raw := katex[c.start:c.end]
+		startRune := utf8.RuneCountInString(katex[:c.start])
+		endRune := startRune + utf8.RuneCountInString(raw)
+		refs = append(refs, parsedReference{
+			RawText: raw, Start: startRune, End: endRune, Kind: c.kind,
+			ExpectedTitulo: expectedTitulo, ExpectedSeccion: expectedSeccion,
+			ExpectedNumero: c.expectedNumero, ExpectedNumeros: c.expectedNumeros,
+		})
 	}
 	return refs
 }
@@ -234,7 +316,9 @@ func replaceExerciseReferencesTx(tx *sql.Tx, exerciseID, katex, title string, id
 			ref.ExpectedTitulo, ref.ExpectedSeccion, ref.ExpectedNumero, now); err != nil {
 			return nil, err
 		}
-		keys[referenceKey{Titulo: ref.ExpectedTitulo, Seccion: ref.ExpectedSeccion, Numero: ref.ExpectedNumero}] = true
+		if ref.Kind != "list" {
+			keys[referenceKey{Titulo: ref.ExpectedTitulo, Seccion: ref.ExpectedSeccion, Numero: ref.ExpectedNumero}] = true
+		}
 	}
 	return keys, nil
 }
@@ -330,15 +414,19 @@ type rawReferenceRow struct {
 	DestinoSeccion          string
 	DestinoCapitulo         string
 	DestinoTipoEjercicio    string
+	ExpectedTitulo          string
+	ExpectedSeccion         string
+	ExpectedNumero          string
 }
 
 func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []RelatedExercise, error) {
 	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos,
-		e.id, COALESCE(e.external_id,''), e.title,
-		e.seccion, e.capitulo, e.tipo_ejercicio
+		COALESCE(e.id,''), COALESCE(e.external_id,''), COALESCE(e.title,''),
+		COALESCE(e.seccion,''), COALESCE(e.capitulo,''), COALESCE(e.tipo_ejercicio,''),
+		r.expected_titulo, r.expected_seccion, r.expected_numero
 		FROM exercise_references r
-		JOIN exercises e ON e.id = r.target_id
-		WHERE r.source_id=? AND r.target_id IS NOT NULL
+		LEFT JOIN exercises e ON e.id = r.target_id
+		WHERE r.source_id=? AND (r.target_id IS NOT NULL OR r.kind='list')
 		ORDER BY r.start_pos ASC, r.id ASC`, id)
 	if err != nil {
 		return nil, nil, err
@@ -349,8 +437,18 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 		var r rawReferenceRow
 		if err := rows.Scan(&r.ID, &r.Kind, &r.Texto, &r.Inicio, &r.Fin,
 			&r.DestinoID, &r.DestinoIDExterno, &r.DestinoTitulo,
-			&r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
+			&r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio,
+			&r.ExpectedTitulo, &r.ExpectedSeccion, &r.ExpectedNumero); err != nil {
 			return nil, nil, err
+		}
+		if r.Kind == "list" {
+			r.DestinoTitulo = r.ExpectedTitulo
+			r.DestinoSeccion = r.ExpectedSeccion
+			for _, numero := range strings.Split(r.ExpectedNumero, ",") {
+				if numero = strings.TrimSpace(numero); numero != "" {
+					r.DestinoNumerosEjercicio = append(r.DestinoNumerosEjercicio, numero)
+				}
+			}
 		}
 		all = append(all, r)
 	}
@@ -361,13 +459,18 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 	if len(all) > 0 {
 		targetIDs := make([]string, 0, len(all))
 		for _, r := range all {
-			targetIDs = append(targetIDs, r.DestinoID)
+			if r.DestinoID != "" {
+				targetIDs = append(targetIDs, r.DestinoID)
+			}
 		}
 		numMap, err := loadExerciseNumbersByIDs(s.DB, targetIDs)
 		if err != nil {
 			return nil, nil, err
 		}
 		for i := range all {
+			if all[i].Kind == "list" {
+				continue
+			}
 			all[i].DestinoNumerosEjercicio = numMap[all[i].DestinoID]
 		}
 	}

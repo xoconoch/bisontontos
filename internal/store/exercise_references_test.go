@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -24,6 +25,74 @@ func TestParseExerciseReferences(t *testing.T) {
 	runeText := []rune(text)
 	if got := string(runeText[refs[0].Start:refs[0].End]); got != refs[0].RawText {
 		t.Fatalf("posiciones rune incorrectas: %q != %q", got, refs[0].RawText)
+	}
+}
+
+func TestParsePluralRangeAndProblemReferences(t *testing.T) {
+	ident := ExerciseIdentification{NumerosEjercicio: []string{"1162"}, Seccion: "14", Capitulo: "3", TipoEjercicio: "regular"}
+	text := `Usa los problemas 1148–1152, o bien los problemas 1154, 1156 y 1153. Consulta el problema 38 y los ejercicios 963 y 965; además, el problema anterior.`
+	refs := parseExerciseReferences(text, "Álgebra lineal", ident)
+	if len(refs) != 5 {
+		t.Fatalf("referencias = %+v", refs)
+	}
+	want := []struct {
+		raw  string
+		kind string
+		nums []string
+	}{
+		{"problemas 1148–1152", "list", []string{"1148", "1149", "1150", "1151", "1152"}},
+		{"problemas 1154, 1156 y 1153", "list", []string{"1154", "1156", "1153"}},
+		{"problema 38", "explicit", nil},
+		{"ejercicios 963 y 965", "list", []string{"963", "965"}},
+		{"problema anterior", "previous", nil},
+	}
+	for i, w := range want {
+		if refs[i].RawText != w.raw || refs[i].Kind != w.kind {
+			t.Fatalf("ref[%d] = %+v, quiero texto=%q kind=%q", i, refs[i], w.raw, w.kind)
+		}
+		if w.nums != nil && !reflect.DeepEqual(refs[i].ExpectedNumeros, w.nums) {
+			t.Fatalf("ref[%d] números = %v, quiero %v", i, refs[i].ExpectedNumeros, w.nums)
+		}
+	}
+	if refs[2].ExpectedNumero != "38" || refs[4].ExpectedNumero != "1161" {
+		t.Fatalf("números singulares = %q, %q", refs[2].ExpectedNumero, refs[4].ExpectedNumero)
+	}
+	runeText := []rune(text)
+	for _, r := range refs {
+		if got := string(runeText[r.Start:r.End]); got != r.RawText {
+			t.Fatalf("posiciones rune incorrectas: %q != %q", got, r.RawText)
+		}
+	}
+}
+
+func TestMultiNumberListReferences(t *testing.T) {
+	t.Setenv("EMBEDDING_DIM", "4")
+	t.Setenv("EMBEDDING_MODEL", "test")
+	st, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.DB.Close()
+
+	in := testExerciseInput(`Usa los problemas 1148–1150 y el problema 38.`)
+	in.Identification = ExerciseIdentification{NumerosEjercicio: []string{"1162"}, Seccion: "14", Capitulo: "3", TipoEjercicio: "regular"}
+	in.Metadata.Title = "Álgebra lineal"
+	ex, err := st.CreateExercise(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetExercise(ex.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.References) != 1 {
+		t.Fatalf("referencias = %+v", got.References)
+	}
+	ref := got.References[0]
+	if ref.Texto != "problemas 1148–1150" || ref.DestinoID != "" ||
+		!reflect.DeepEqual(ref.DestinoNumerosEjercicio, []string{"1148", "1149", "1150"}) ||
+		ref.DestinoTitulo != "algebra lineal" || ref.DestinoSeccion != "14" {
+		t.Fatalf("referencia de lista inesperada: %+v", ref)
 	}
 }
 

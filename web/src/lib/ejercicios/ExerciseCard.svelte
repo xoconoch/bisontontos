@@ -27,7 +27,7 @@
   function relatedHref(item) {
     const params = new URLSearchParams();
     const nums = Array.isArray(item.numeros_ejercicio) ? item.numeros_ejercicio : [];
-    if (nums.length) params.set('ejercicio', nums[0]);
+    if (nums.length) params.set('ejercicio', nums.join(','));
     if (item.seccion) params.set('seccion', item.seccion);
     if (item.titulo) params.set('titulo', item.titulo);
     return `/ejercicios?${params.toString()}`;
