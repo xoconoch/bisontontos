@@ -12,7 +12,6 @@ services:
   bisontontos-ml:
     image: ghcr.io/xoconoch/bisontontos-ml:openvino
     restart: unless-stopped
-    profiles: ["ml"]
     env_file:
       - .env
     ports:
