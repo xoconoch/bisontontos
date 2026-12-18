@@ -387,6 +387,77 @@ CHAPTER3_CV2_GROUP_RANGES: dict[str, list[tuple[int, int]]] = {
     "review-3": [(408, 411), (412, 417), (418, 422), (423, 425), (426, 427), (428, 429), (430, 431)],
 }
 
+# Rangos explícitos de los conjuntos de instrucciones del capítulo 5 de
+# OpenStax Calculus Volume 2 (Sucesiones y series).
+CHAPTER5_CV2_GROUP_RANGES: dict[str, list[tuple[int, int]]] = {
+    "5.1": [
+        (1, 4),
+        (12, 13),
+        (14, 18),
+        (19, 22),
+        (23, 26),
+        (27, 30),
+        (31, 37),
+        (40, 43),
+        (44, 45),
+        (46, 53),
+        (54, 57),
+        (65, 66),
+    ],
+    "5.2": [
+        (67, 70),
+        (71, 74),
+        (75, 78),
+        (79, 82),
+        (83, 86),
+        (87, 92),
+        (93, 96),
+        (97, 100),
+        (101, 104),
+        (105, 108),
+        (109, 114),
+        (117, 120),
+    ],
+    "5.3": [
+        (138, 151),
+        (152, 157),
+        (158, 164),
+        (165, 168),
+        (169, 172),
+        (173, 177),
+        (178, 182),
+    ],
+    "5.4": [(194, 206), (207, 229)],
+    "5.5": [
+        (250, 279),
+        (280, 285),
+        (286, 293),
+        (294, 297),
+        (306, 307),
+    ],
+    "5.6": [
+        (317, 327),
+        (328, 336),
+        (337, 337),
+        (338, 344),
+        (345, 346),
+        (347, 347),
+        (348, 359),
+        (360, 363),
+        (364, 367),
+        (376, 378),
+    ],
+    "review-5": [
+        (379, 382),
+        (383, 387),
+        (388, 392),
+        (393, 397),
+        (398, 399),
+        (401, 404),
+    ],
+}
+
+
 GROUP_RANGES_VOLUME1: dict[str, dict[str, list[tuple[int, int]]]] = {
     "1": CHAPTER1_GROUP_RANGES,
     "2": CHAPTER2_GROUP_RANGES,
@@ -399,6 +470,7 @@ GROUP_RANGES: dict[str, dict[str, dict[str, list[tuple[int, int]]]]] = {
     "openstax-calculus-volume-1": GROUP_RANGES_VOLUME1,
     "openstax-calculus-volume-2": {
         "3": CHAPTER3_CV2_GROUP_RANGES,
+        "5": CHAPTER5_CV2_GROUP_RANGES,
     },
 }
 
