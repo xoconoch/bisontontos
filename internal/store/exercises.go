@@ -166,7 +166,8 @@ CREATE INDEX IF NOT EXISTS idx_exercises_external ON exercises(external_id);
 CREATE TABLE IF NOT EXISTS embedding_settings (
 	id INTEGER PRIMARY KEY CHECK(id=1),
 	model TEXT NOT NULL,
-	dim INTEGER NOT NULL
+	dim INTEGER NOT NULL,
+	text_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS embedding_stats (
 	id INTEGER PRIMARY KEY CHECK(id=1),
@@ -251,6 +252,9 @@ CREATE INDEX IF NOT EXISTS idx_exercise_meta_idioma ON exercise_meta(idioma);
 	if err := s.ensureExerciseColumns(); err != nil {
 		return err
 	}
+	if err := s.ensureEmbeddingSettingsColumns(); err != nil {
+		return err
+	}
 	if err := s.migrateExerciseNumbers(); err != nil {
 		return err
 	}
@@ -259,20 +263,21 @@ CREATE INDEX IF NOT EXISTS idx_exercise_meta_idioma ON exercise_meta(idioma);
 	}
 
 	var storedModel string
-	var storedDim int
-	err = s.DB.QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&storedModel, &storedDim)
+	var storedDim, storedVersion int
+	err = s.DB.QueryRow(`SELECT model, dim, text_version FROM embedding_settings WHERE id=1`).Scan(&storedModel, &storedDim, &storedVersion)
 	needReset := false
 	if errors.Is(err, sql.ErrNoRows) {
 		needReset = true
 	} else if err != nil {
 		return err
-	} else if storedModel != model || storedDim != dim {
-		// Cambió el modelo o la dimensión: se invalidan todos los vectores.
+	} else if storedModel != model || storedDim != dim || storedVersion != exerciseEmbeddingVersion {
+		// Cambió el modelo, la dimensión o la versión del texto embebido:
+		// se invalidan todos los vectores.
 		needReset = true
 	}
 
 	if needReset {
-		if err := s.resetEmbeddingIndex(dim, model); err != nil {
+		if err := s.resetEmbeddingIndex(dim, model, exerciseEmbeddingVersion); err != nil {
 			return err
 		}
 		if err := s.ensureVectorTable(dim); err != nil {
@@ -306,7 +311,37 @@ func (s *Store) ensureVectorTable(dim int) error {
 	return err
 }
 
-func (s *Store) resetEmbeddingIndex(dim int, model string) error {
+func (s *Store) ensureEmbeddingSettingsColumns() error {
+	rows, err := s.DB.Query(`PRAGMA table_info(embedding_settings)`)
+	if err != nil {
+		return err
+	}
+	hasVersion := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "text_version" {
+			hasVersion = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if hasVersion {
+		return nil
+	}
+	_, err = s.DB.Exec(`ALTER TABLE embedding_settings ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+func (s *Store) resetEmbeddingIndex(dim int, model string, textVersion int) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -315,12 +350,34 @@ func (s *Store) resetEmbeddingIndex(dim int, model string) error {
 	if _, err := tx.Exec(`DROP TABLE IF EXISTS exercise_vectors`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO embedding_settings (id, model, dim) VALUES (1, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET model=excluded.model, dim=excluded.dim`, model, dim); err != nil {
+	if _, err := tx.Exec(`INSERT INTO embedding_settings (id, model, dim, text_version) VALUES (1, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET model=excluded.model, dim=excluded.dim, text_version=excluded.text_version`,
+		model, dim, textVersion); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE exercises SET embedded_hash='' WHERE embedded_hash != ''`); err != nil {
+	type hashUpdate struct{ id, hash string }
+	rows, err := tx.Query(`SELECT id, katex, summary, pedagogical_json FROM exercises`)
+	if err != nil {
 		return err
+	}
+	var updates []hashUpdate
+	for rows.Next() {
+		var id, katex, summary, pedJSON string
+		if err := rows.Scan(&id, &katex, &summary, &pedJSON); err != nil {
+			rows.Close()
+			return err
+		}
+		updates = append(updates, hashUpdate{id: id, hash: contentHashOf(ExerciseSearchText(katex, summary, pedJSON))})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, u := range updates {
+		if _, err := tx.Exec(`UPDATE exercises SET content_hash=?, embedded_hash='' WHERE id=?`, u.hash, u.id); err != nil {
+			return err
+		}
 	}
 	sum := make([]byte, dim*8)
 	if _, err := tx.Exec(`INSERT INTO embedding_stats (id, count, sum) VALUES (1, 0, ?)
@@ -400,15 +457,76 @@ func EmbeddingText(katex string) string {
 	return text
 }
 
-// ExerciseSearchText arma el texto que se embebe: el resumen aportado por el
-// pusher (si existe) seguido del enunciado normalizado desde KaTeX.
-func ExerciseSearchText(katex, summary string) string {
-	base := EmbeddingText(katex)
-	summary = strings.TrimSpace(summary)
-	if summary == "" {
-		return base
+// exerciseEmbeddingVersion identifica el formato del texto embebido.
+// v2 añade tema, subtema, palabras_clave y sinonimos de pedagogico.
+const exerciseEmbeddingVersion = 2
+
+func pedagogicalRawText(v any) string {
+	switch t := v.(type) {
+	case string:
+		return strings.Join(strings.Fields(strings.TrimSpace(t)), " ")
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				if n := strings.Join(strings.Fields(strings.TrimSpace(s)), " "); n != "" {
+					parts = append(parts, n)
+				}
+			}
+		}
+		return strings.Join(parts, ", ")
+	case []string:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			if n := strings.Join(strings.Fields(strings.TrimSpace(item)), " "); n != "" {
+				parts = append(parts, n)
+			}
+		}
+		return strings.Join(parts, ", ")
 	}
-	return summary + "\n" + base
+	return ""
+}
+
+// pedagogicalEmbeddingText extrae los campos curados de pedagogico que
+// ayudan a la recuperación semántica (sin metadata bibliográfica).
+func pedagogicalEmbeddingText(pedJSON string) string {
+	if strings.TrimSpace(pedJSON) == "" || pedJSON == "{}" {
+		return ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(pedJSON), &obj); err != nil || obj == nil {
+		return ""
+	}
+	fields := []struct{ key, label string }{
+		{"tema", "Tema"},
+		{"subtema", "Subtema"},
+		{"palabras_clave", "Palabras clave"},
+		{"sinonimos", "Sinónimos"},
+	}
+	lines := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if val := pedagogicalRawText(obj[f.key]); val != "" {
+			lines = append(lines, f.label+": "+val)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ExerciseSearchText arma el texto que se embebe: el resumen aportado por el
+// pusher, los campos curados de pedagogico y el enunciado normalizado desde
+// KaTeX.
+func ExerciseSearchText(katex, summary, pedJSON string) string {
+	parts := make([]string, 0, 3)
+	if summary = strings.TrimSpace(summary); summary != "" {
+		parts = append(parts, summary)
+	}
+	if ped := pedagogicalEmbeddingText(pedJSON); ped != "" {
+		parts = append(parts, ped)
+	}
+	if base := EmbeddingText(katex); base != "" {
+		parts = append(parts, base)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func normalizePedagogical(raw json.RawMessage) (string, error) {
@@ -466,7 +584,7 @@ func pedagogicalSearchText(pedJSON string) string {
 }
 
 func exerciseIndexText(katex, summary, pedJSON string) string {
-	text := ExerciseSearchText(katex, summary)
+	text := ExerciseSearchText(katex, summary, "")
 	if extra := strings.TrimSpace(pedagogicalSearchText(pedJSON)); extra != "" {
 		text += " " + extra
 	}
@@ -790,7 +908,7 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 		return nil, err
 	}
 	summary := strings.TrimSpace(in.Summary)
-	text := ExerciseSearchText(in.Katex, summary)
+	text := ExerciseSearchText(in.Katex, summary, pedJSON)
 	hash := contentHashOf(text)
 	now := time.Now().UTC().Format(time.RFC3339)
 	m := in.Metadata
@@ -930,7 +1048,7 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 		return nil, err
 	}
 	summary := strings.TrimSpace(in.Summary)
-	text := ExerciseSearchText(in.Katex, summary)
+	text := ExerciseSearchText(in.Katex, summary, pedJSON)
 	hash := contentHashOf(text)
 	m := in.Metadata
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -1083,7 +1201,7 @@ func (s *Store) ListPendingEmbeddings(limit int) ([]PendingEmbedding, error) {
 	if limit <= 0 || limit > 256 {
 		limit = 16
 	}
-	rows, err := s.DB.Query(`SELECT id, content_hash, katex, summary FROM exercises
+	rows, err := s.DB.Query(`SELECT id, content_hash, katex, summary, pedagogical_json FROM exercises
 		WHERE embedded_hash = '' OR embedded_hash != content_hash
 		ORDER BY updated_at LIMIT ?`, limit)
 	if err != nil {
@@ -1093,11 +1211,11 @@ func (s *Store) ListPendingEmbeddings(limit int) ([]PendingEmbedding, error) {
 	out := []PendingEmbedding{}
 	for rows.Next() {
 		var p PendingEmbedding
-		var katex, summary string
-		if err := rows.Scan(&p.ExerciseID, &p.ContentHash, &katex, &summary); err != nil {
+		var katex, summary, pedJSON string
+		if err := rows.Scan(&p.ExerciseID, &p.ContentHash, &katex, &summary, &pedJSON); err != nil {
 			return nil, err
 		}
-		p.Text = ExerciseSearchText(katex, summary)
+		p.Text = ExerciseSearchText(katex, summary, pedJSON)
 		out = append(out, p)
 	}
 	return out, rows.Err()

@@ -2,6 +2,20 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.2.1] - 2026-12-18
+
+### Búsqueda de ejercicios
+- El texto que se embebe ahora incluye los campos curados de `pedagogico` (`tema`, `subtema`, `palabras_clave` y `sinonimos`), además del resumen y el enunciado normalizado desde KaTeX.
+- Nueva versión del formato de texto embebido (`embedding_settings.text_version = 2`): al arrancar sobre una base de `1.2.0`, todos los vectores se invalidan automáticamente, se recalcula `content_hash` y el worker vuelve a embeber los ejercicios pendientes sin pasos manuales.
+- Cambiar los campos de `pedagogico` que alimentan el embedding invalida el vector del ejercicio igual que cambiar `katex` o `resumen`.
+- Documentación actualizada sobre el contenido del embedding, versión de índice y reembebido forzado completo con `EMBEDDING_MODEL` versionado.
+
+### Prompt de curación
+- `docs/prompt-ejercicios.md` exige priorizar siempre el método más simple en `resumen`, `pedagogico` y sinónimos; por ejemplo, para \(\int x e^{-x^2}\,dx\) indica la sustitución \(u=-x^2\), \(du=-2x\,dx\) en lugar de integración por partes u otra técnica más elaborada.
+
+### Versión
+- Versión `1.2.1`.
+
 ## [1.2.0] - 2026-12-18
 
 ### Búsqueda de ejercicios
