@@ -140,7 +140,7 @@ type parsedReference struct {
 
 var (
 	exerciseMathSpanRE    = regexp.MustCompile(`(?s)\\\(.*?\\\)|\\\[.*?\\\]`)
-	exerciseReferenceRE   = regexp.MustCompile(`(?i)\bejercicio\s+(\d+(?:\s*\(\s*[A-Za-z]\s*\))?)|\b(?:ejercicio|expresi[oó]n|resultado|funci[oó]n|inciso)\s+anterior\b`)
+	exerciseReferenceRE   = regexp.MustCompile(`(?i)\bejercicio\s+(\d+(?:\s*\(\s*[A-Za-z]\s*\))?)|\b(?:ejercicio|expresi[oó]n|resultado|funci[oó]n|inciso|problema)\s+anterior\b`)
 	exerciseNumberParenRE = regexp.MustCompile(`\s*\(\s*([a-z])\s*\)`)
 )
 

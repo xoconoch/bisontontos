@@ -7,9 +7,9 @@ import (
 
 func TestParseExerciseReferences(t *testing.T) {
 	ident := ExerciseIdentification{NumerosEjercicio: []string{"384"}, Seccion: "6.9", Capitulo: "6", TipoEjercicio: "regular"}
-	text := `Tome la derivada de la expresión anterior. Consulte el ejercicio 21(A) y \(\text{ejercicio 99}\).`
+	text := `Tome la derivada de la expresión anterior. Consulte el ejercicio 21(A), el problema anterior y \(\text{ejercicio 99}\).`
 	refs := parseExerciseReferences(text, "Calculus Volume 1", ident)
-	if len(refs) != 2 {
+	if len(refs) != 3 {
 		t.Fatalf("referencias = %+v", refs)
 	}
 	if refs[0].RawText != "expresión anterior" || refs[0].Kind != "previous" || refs[0].ExpectedNumero != "383" {
@@ -17,6 +17,9 @@ func TestParseExerciseReferences(t *testing.T) {
 	}
 	if refs[1].RawText != "ejercicio 21(A)" || refs[1].Kind != "explicit" || refs[1].ExpectedNumero != "21(a)" {
 		t.Fatalf("referencia explícita inesperada: %+v", refs[1])
+	}
+	if refs[2].RawText != "problema anterior" || refs[2].Kind != "previous" || refs[2].ExpectedNumero != "383" {
+		t.Fatalf("referencia a problema anterior inesperada: %+v", refs[2])
 	}
 	runeText := []rune(text)
 	if got := string(runeText[refs[0].Start:refs[0].End]); got != refs[0].RawText {

@@ -2,6 +2,15 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.1.2] - 2026-12-17
+
+### Referencias a ejercicios
+- Las referencias con «el problema anterior» se detectan y enlazan igual que «el ejercicio anterior», «la expresión anterior», etc. (por ejemplo, el ejercicio 510 enlaza con 509 y el 512 con 511).
+- `docs/prompt-ejercicios.md` incluye «el problema anterior» entre las referencias enlazables.
+
+### Versión
+- Versión `1.1.2`.
+
 ## [1.1.1] - 2026-12-17
 
 ### Interfaz de ejercicios
