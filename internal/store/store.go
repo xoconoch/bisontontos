@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,7 +16,8 @@ import (
 )
 
 type Store struct {
-	DB         *sql.DB
+	DB         *sql.DB // pool escritor serializado (1 conexión)
+	readDB     *sql.DB // pool lector concurrente en WAL
 	FiguresDir string
 }
 
@@ -198,13 +201,38 @@ type PendingLink struct {
 // solo verifican la configuración del índice de embeddings.
 const schemaVersion = 2
 
+func readPoolSize() (int, error) {
+	raw := strings.TrimSpace(os.Getenv("DB_READ_CONNS"))
+	if raw == "" {
+		return 4, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 16 {
+		return 0, fmt.Errorf("DB_READ_CONNS inválida: %q (usa un entero entre 1 y 16)", raw)
+	}
+	return n, nil
+}
+
+func sqliteDSN(path, query string) string {
+	if strings.Contains(path, "?") {
+		return path + "&" + query
+	}
+	return path + "?" + query
+}
+
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+	readConns, err := readPoolSize()
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", sqliteDSN(path,
+		"_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL&_synchronous=FULL&_txlock=immediate"))
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
+	db.SetMaxIdleConns(1)
+	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -241,7 +269,28 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
+	rdb, err := sql.Open("sqlite", sqliteDSN(path,
+		"_busy_timeout=5000&_foreign_keys=on&_query_only=1"))
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	rdb.SetMaxOpenConns(readConns)
+	rdb.SetMaxIdleConns(readConns)
+	if err := rdb.Ping(); err != nil {
+		rdb.Close()
+		db.Close()
+		return nil, err
+	}
+	s.readDB = rdb
 	return s, nil
+}
+
+func (s *Store) reader() *sql.DB {
+	if s.readDB != nil {
+		return s.readDB
+	}
+	return s.DB
 }
 
 // migrateRetentionIndexes (versión 2) hace que la limpieza de retención use
@@ -261,13 +310,20 @@ func (s *Store) migrateRetentionIndexes() error {
 	return nil
 }
 
-// Close hace checkpoint del WAL y cierra la conexión de SQLite.
+// Close cierra el pool lector, hace checkpoint del WAL y cierra el escritor.
 func (s *Store) Close() error {
 	if s == nil || s.DB == nil {
 		return nil
 	}
+	var readErr error
+	if s.readDB != nil && s.readDB != s.DB {
+		readErr = s.readDB.Close()
+	}
 	_, checkpointErr := s.DB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	closeErr := s.DB.Close()
+	if readErr != nil {
+		return readErr
+	}
 	if checkpointErr != nil {
 		return checkpointErr
 	}
@@ -555,7 +611,7 @@ func (s *Store) LogImport(kind, summary string) {
 }
 
 func (s *Store) RecentImports(limit int) ([]map[string]any, error) {
-	rows, err := s.DB.Query(`SELECT id, kind, summary, created_at FROM imports ORDER BY id DESC LIMIT ?`, limit)
+	rows, err := s.reader().Query(`SELECT id, kind, summary, created_at FROM imports ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -670,7 +726,7 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 
 	subjectNames := map[int64]string{}
 	subjectByName := map[string]int64{}
-	rows, err := s.DB.Query(`SELECT id, name, normalized_name FROM subjects`)
+	rows, err := s.reader().Query(`SELECT id, name, normalized_name FROM subjects`)
 	if err != nil {
 		return nil, err
 	}
@@ -692,7 +748,7 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 
 	subjectByAlias := map[string]int64{}
 	aliasesBySubject := map[int64][]string{}
-	rows, err = s.DB.Query(`SELECT alias_normalized, subject_id FROM subject_aliases`)
+	rows, err = s.reader().Query(`SELECT alias_normalized, subject_id FROM subject_aliases`)
 	if err != nil {
 		return nil, err
 	}
@@ -714,7 +770,7 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 
 	courseMatches := map[string]bool{}
 	matched := map[int64]bool{}
-	rows, err = s.DB.Query(`SELECT DISTINCT professor_id, subject FROM courses WHERE semester=?`, sem.Name)
+	rows, err = s.reader().Query(`SELECT DISTINCT professor_id, subject FROM courses WHERE semester=?`, sem.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -793,7 +849,7 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	}
 	whereSQL := strings.Join(where, " AND ")
 	var total int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM professors p WHERE `+whereSQL, args...).Scan(&total); err != nil {
+	if err := s.reader().QueryRow(`SELECT COUNT(*) FROM professors p WHERE `+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	order := "review_count DESC, p.name COLLATE NOCASE ASC"
@@ -813,7 +869,7 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	}
 	q := profSelect + ` WHERE ` + whereSQL + ` GROUP BY p.id ORDER BY ` + order + ` LIMIT ? OFFSET ?`
 	args = append(args, f.Limit, f.Offset)
-	rows, err := s.DB.Query(q, args...)
+	rows, err := s.reader().Query(q, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -837,7 +893,7 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 
 func (s *Store) GetProfessorBySlug(slug string) (*Professor, error) {
 	q := profSelect + ` WHERE p.slug=? GROUP BY p.id`
-	p, err := scanProfessorWithStats(s.DB.QueryRow(q, slug))
+	p, err := scanProfessorWithStats(s.reader().QueryRow(q, slug))
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +905,7 @@ func (s *Store) GetProfessorBySlug(slug string) (*Professor, error) {
 
 func (s *Store) GetProfessorByID(id int64) (*Professor, error) {
 	q := profSelect + ` WHERE p.id=? GROUP BY p.id`
-	p, err := scanProfessorWithStats(s.DB.QueryRow(q, id))
+	p, err := scanProfessorWithStats(s.reader().QueryRow(q, id))
 	if err != nil {
 		return nil, err
 	}
@@ -867,7 +923,7 @@ func (s *Store) attachCourses(p *Professor) error {
 	if sem == nil {
 		return s.attachSubjects(p)
 	}
-	rows, err := s.DB.Query(`SELECT id, subject, group_name, semester, schedule, modality FROM courses WHERE professor_id=? AND semester=? ORDER BY subject`, p.ID, sem.Name)
+	rows, err := s.reader().Query(`SELECT id, subject, group_name, semester, schedule, modality FROM courses WHERE professor_id=? AND semester=? ORDER BY subject`, p.ID, sem.Name)
 	if err != nil {
 		return err
 	}
@@ -886,14 +942,14 @@ func (s *Store) attachCourses(p *Professor) error {
 	rows.Close()
 	for i := range p.Courses {
 		if sid, err := s.ResolveSubjectID(p.Courses[i].Subject); err == nil {
-			_ = s.DB.QueryRow(`SELECT name FROM subjects WHERE id=?`, sid).Scan(&p.Courses[i].CanonicalSubject)
+			_ = s.reader().QueryRow(`SELECT name FROM subjects WHERE id=?`, sid).Scan(&p.Courses[i].CanonicalSubject)
 		}
 	}
 	return s.attachSubjects(p)
 }
 
 func (s *Store) attachSubjects(p *Professor) error {
-	rows, err := s.DB.Query(`SELECT s.id, s.name, ps.official_count, ps.review_count
+	rows, err := s.reader().Query(`SELECT s.id, s.name, ps.official_count, ps.review_count
 		FROM professor_subjects ps JOIN subjects s ON s.id=ps.subject_id
 		WHERE ps.professor_id=? ORDER BY (ps.official_count>0) DESC, ps.review_count DESC, s.name COLLATE NOCASE`, p.ID)
 	if err != nil {
@@ -912,7 +968,7 @@ func (s *Store) attachSubjects(p *Professor) error {
 }
 
 func (s *Store) ProfessorByNormalized(norm string) ([]Professor, error) {
-	rows, err := s.DB.Query(profSelect+` WHERE p.normalized_name=? GROUP BY p.id`, norm)
+	rows, err := s.reader().Query(profSelect+` WHERE p.normalized_name=? GROUP BY p.id`, norm)
 	if err != nil {
 		return nil, err
 	}
@@ -933,12 +989,12 @@ func (s *Store) ProfessorByMisProfesoresID(id string) (*Professor, error) {
 		return nil, sql.ErrNoRows
 	}
 	var pid int64
-	err := s.DB.QueryRow(`SELECT professor_id FROM professor_sources WHERE misprofesores_id=?`, id).Scan(&pid)
+	err := s.reader().QueryRow(`SELECT professor_id FROM professor_sources WHERE misprofesores_id=?`, id).Scan(&pid)
 	if err == nil {
 		return s.GetProfessorByID(pid)
 	}
 	q := profSelect + ` WHERE p.misprofesores_id=? GROUP BY p.id`
-	p, err := scanProfessorWithStats(s.DB.QueryRow(q, id))
+	p, err := scanProfessorWithStats(s.reader().QueryRow(q, id))
 	if err != nil {
 		return nil, err
 	}
@@ -946,7 +1002,7 @@ func (s *Store) ProfessorByMisProfesoresID(id string) (*Professor, error) {
 }
 
 func (s *Store) FindAllProfessorsLight() ([]Professor, error) {
-	rows, err := s.DB.Query(`SELECT id, slug, name, normalized_name, verified, department, origin, misprofesores_id, created_at FROM professors`)
+	rows, err := s.reader().Query(`SELECT id, slug, name, normalized_name, verified, department, origin, misprofesores_id, created_at FROM professors`)
 	if err != nil {
 		return nil, err
 	}
@@ -1069,7 +1125,7 @@ func (s *Store) ListReviews(professorID int64, includeHidden bool) ([]Review, er
 		q += ` AND status='visible'`
 	}
 	q += ` ORDER BY created_at DESC, id DESC`
-	rows, err := s.DB.Query(q, professorID)
+	rows, err := s.reader().Query(q, professorID)
 	if err != nil {
 		return nil, err
 	}
@@ -1095,7 +1151,7 @@ func (s *Store) attachCanonicalSubjects(reviews []Review) {
 		name, ok := cache[raw]
 		if !ok {
 			if id, err := s.ResolveSubjectID(raw); err == nil {
-				_ = s.DB.QueryRow(`SELECT name FROM subjects WHERE id=?`, id).Scan(&name)
+				_ = s.reader().QueryRow(`SELECT name FROM subjects WHERE id=?`, id).Scan(&name)
 			}
 			cache[raw] = name
 		}
@@ -1136,7 +1192,7 @@ func (s *Store) ListAllReviews(status string, limit int) ([]Review, error) {
 	}
 	q += ` ORDER BY r.id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.Query(q, args...)
+	rows, err := s.reader().Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1166,7 +1222,7 @@ func (s *Store) ListAllReviews(status string, limit int) ([]Review, error) {
 
 func (s *Store) RecentReviews(limit int) ([]Review, error) {
 	q := `SELECT r.id, r.professor_id, r.source, COALESCE(r.source_id,''), r.source_url, r.rating, r.difficulty, r.would_take_again, r.comment, r.subject, r.period, r.tags, r.alias, r.created_at, r.imported_at, r.status, p.name, p.slug FROM reviews r JOIN professors p ON p.id=r.professor_id WHERE r.status='visible' AND r.source='local' ORDER BY r.id DESC LIMIT ?`
-	rows, err := s.DB.Query(q, limit)
+	rows, err := s.reader().Query(q, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1260,7 +1316,7 @@ func (s *Store) ReviewExists(source, sourceID string) bool {
 		return false
 	}
 	var n int
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reviews WHERE source=? AND source_id=?`, source, sourceID).Scan(&n)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM reviews WHERE source=? AND source_id=?`, source, sourceID).Scan(&n)
 	return n > 0
 }
 
@@ -1313,7 +1369,7 @@ func (s *Store) ListReports(status string) ([]Report, error) {
 		args = append(args, status)
 	}
 	q += ` ORDER BY id DESC`
-	rows, err := s.DB.Query(q, args...)
+	rows, err := s.reader().Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1349,7 +1405,7 @@ func (s *Store) CreateRequest(professorID *int64, name, email, message string) (
 }
 
 func (s *Store) ListRequests() ([]Request, error) {
-	rows, err := s.DB.Query(`SELECT id, professor_id, name, email, message, created_at, status FROM requests ORDER BY id DESC`)
+	rows, err := s.reader().Query(`SELECT id, professor_id, name, email, message, created_at, status FROM requests ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1387,7 +1443,7 @@ func (s *Store) AddPendingLink(misID, name string, professorID *int64, score flo
 }
 
 func (s *Store) ListPendingLinks() ([]PendingLink, error) {
-	rows, err := s.DB.Query(`SELECT id, misprofesores_id, candidate_name, professor_id, score, reason, status, created_at FROM pending_links WHERE status='open' ORDER BY id DESC`)
+	rows, err := s.reader().Query(`SELECT id, misprofesores_id, candidate_name, professor_id, score, reason, status, created_at FROM pending_links WHERE status='open' ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1473,12 +1529,12 @@ func (s *Store) DeletePendingForMisID(misID string) error {
 
 func (s *Store) Stats() (map[string]any, error) {
 	var profs, verified, reviews, imported, pending, reports int
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM professors`).Scan(&profs)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM professors WHERE verified=1`).Scan(&verified)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reviews WHERE status='visible'`).Scan(&reviews)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reviews WHERE source='misprofesores' AND status='visible'`).Scan(&imported)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM pending_links WHERE status='open'`).Scan(&pending)
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM reports WHERE status='open'`).Scan(&reports)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM professors`).Scan(&profs)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM professors WHERE verified=1`).Scan(&verified)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM reviews WHERE status='visible'`).Scan(&reviews)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM reviews WHERE source='misprofesores' AND status='visible'`).Scan(&imported)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM pending_links WHERE status='open'`).Scan(&pending)
+	_ = s.reader().QueryRow(`SELECT COUNT(*) FROM reports WHERE status='open'`).Scan(&reports)
 	return map[string]any{"professors": profs, "verified": verified, "reviews": reviews, "imported_reviews": imported, "pending_links": pending, "open_reports": reports}, nil
 }
 
@@ -1493,7 +1549,7 @@ func IsUniqueErr(err error) bool {
 }
 
 func (s *Store) ListDepartments() ([]string, error) {
-	rows, err := s.DB.Query(`SELECT DISTINCT department FROM professors WHERE department != '' ORDER BY department COLLATE NOCASE`)
+	rows, err := s.reader().Query(`SELECT DISTINCT department FROM professors WHERE department != '' ORDER BY department COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -1511,12 +1567,12 @@ func (s *Store) ListDepartments() ([]string, error) {
 
 func (s *Store) CountCourses() (int, error) {
 	var n int
-	err := s.DB.QueryRow(`SELECT COUNT(*) FROM courses`).Scan(&n)
+	err := s.reader().QueryRow(`SELECT COUNT(*) FROM courses`).Scan(&n)
 	return n, err
 }
 
 func (s *Store) ListSubjects() ([]Subject, error) {
-	rows, err := s.DB.Query(`SELECT id, name, normalized_name FROM subjects ORDER BY name COLLATE NOCASE`)
+	rows, err := s.reader().Query(`SELECT id, name, normalized_name FROM subjects ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -1538,10 +1594,10 @@ func (s *Store) ResolveSubjectID(name string) (int64, error) {
 		return 0, sql.ErrNoRows
 	}
 	var id int64
-	if err := s.DB.QueryRow(`SELECT id FROM subjects WHERE normalized_name=?`, norm).Scan(&id); err == nil {
+	if err := s.reader().QueryRow(`SELECT id FROM subjects WHERE normalized_name=?`, norm).Scan(&id); err == nil {
 		return id, nil
 	}
-	if err := s.DB.QueryRow(`SELECT subject_id FROM subject_aliases WHERE alias_normalized=?`, norm).Scan(&id); err == nil {
+	if err := s.reader().QueryRow(`SELECT subject_id FROM subject_aliases WHERE alias_normalized=?`, norm).Scan(&id); err == nil {
 		return id, nil
 	}
 	return 0, sql.ErrNoRows
@@ -1612,7 +1668,7 @@ func (s *Store) DebugCount(table string) (int, error) {
 		return 0, fmt.Errorf("bad table")
 	}
 	var n int
-	err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n)
+	err := s.reader().QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n)
 	return n, err
 }
 
@@ -1664,7 +1720,7 @@ func (s *Store) RecentImportsByKinds(kinds []string, limit int) ([]map[string]an
 		args = append(args, k)
 	}
 	args = append(args, limit)
-	rows, err := s.DB.Query(`SELECT id, kind, summary, created_at FROM imports WHERE kind IN (`+placeholders+`) ORDER BY id DESC LIMIT ?`, args...)
+	rows, err := s.reader().Query(`SELECT id, kind, summary, created_at FROM imports WHERE kind IN (`+placeholders+`) ORDER BY id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1682,7 +1738,7 @@ func (s *Store) RecentImportsByKinds(kinds []string, limit int) ([]map[string]an
 }
 
 func (s *Store) GetReviewByID(id int64) (*Review, error) {
-	row := s.DB.QueryRow(`SELECT r.id, r.professor_id, r.source, COALESCE(r.source_id,''), COALESCE(r.source_url,''), r.rating, r.difficulty, r.would_take_again, r.comment, r.subject, r.period, r.tags, r.alias, r.created_at, r.imported_at, r.status, p.name, p.slug
+	row := s.reader().QueryRow(`SELECT r.id, r.professor_id, r.source, COALESCE(r.source_id,''), COALESCE(r.source_url,''), r.rating, r.difficulty, r.would_take_again, r.comment, r.subject, r.period, r.tags, r.alias, r.created_at, r.imported_at, r.status, p.name, p.slug
 		FROM reviews r JOIN professors p ON p.id=r.professor_id WHERE r.id=?`, id)
 	var r Review
 	var rating, diff, take sql.NullInt64
@@ -1705,7 +1761,7 @@ func (s *Store) GetReviewByID(id int64) (*Review, error) {
 
 func (s *Store) GetReport(id int64) (*Report, error) {
 	var r Report
-	err := s.DB.QueryRow(`SELECT id, review_id, reason, details, created_at, status FROM reports WHERE id=?`, id).
+	err := s.reader().QueryRow(`SELECT id, review_id, reason, details, created_at, status FROM reports WHERE id=?`, id).
 		Scan(&r.ID, &r.ReviewID, &r.Reason, &r.Details, &r.CreatedAt, &r.Status)
 	if err != nil {
 		return nil, err
@@ -1716,7 +1772,7 @@ func (s *Store) GetReport(id int64) (*Report, error) {
 func (s *Store) GetRequest(id int64) (*Request, error) {
 	var r Request
 	var pid sql.NullInt64
-	err := s.DB.QueryRow(`SELECT id, professor_id, name, email, message, created_at, status FROM requests WHERE id=?`, id).
+	err := s.reader().QueryRow(`SELECT id, professor_id, name, email, message, created_at, status FROM requests WHERE id=?`, id).
 		Scan(&r.ID, &pid, &r.Name, &r.Email, &r.Message, &r.CreatedAt, &r.Status)
 	if err != nil {
 		return nil, err
@@ -1731,7 +1787,7 @@ func (s *Store) GetRequest(id int64) (*Request, error) {
 func (s *Store) GetPendingLink(id int64) (*PendingLink, error) {
 	var p PendingLink
 	var pid sql.NullInt64
-	err := s.DB.QueryRow(`SELECT id, misprofesores_id, candidate_name, professor_id, score, reason, status, created_at FROM pending_links WHERE id=?`, id).
+	err := s.reader().QueryRow(`SELECT id, misprofesores_id, candidate_name, professor_id, score, reason, status, created_at FROM pending_links WHERE id=?`, id).
 		Scan(&p.ID, &p.MisProfesoresID, &p.CandidateName, &pid, &p.Score, &p.Reason, &p.Status, &p.CreatedAt)
 	if err != nil {
 		return nil, err

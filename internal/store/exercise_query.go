@@ -389,7 +389,7 @@ func (s *Store) matchingExerciseIDs(f ExerciseFilters) (map[string]bool, error) 
 	if where == "" {
 		return nil, nil
 	}
-	rows, err := s.DB.Query(`SELECT m.exercise_id FROM exercise_meta m WHERE 1=1`+where, args...)
+	rows, err := s.reader().Query(`SELECT m.exercise_id FROM exercise_meta m WHERE 1=1`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +472,7 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 	} else if limit > 200 {
 		limit = 200
 	}
-	rows, err := s.DB.Query(`SELECT e.id, f.text FROM exercise_fts_trigram f
+	rows, err := s.reader().Query(`SELECT e.id, f.text FROM exercise_fts_trigram f
 		JOIN exercises e ON e.rowid = f.rowid
 		WHERE exercise_fts_trigram MATCH ?
 		ORDER BY bm25(exercise_fts_trigram)
@@ -742,7 +742,7 @@ func (s *Store) loadCanonicalKeys(ids []string) (map[string]canonicalExerciseKey
 			placeholders[i] = "?"
 			args[i] = id
 		}
-		rows, err := s.DB.Query(`SELECT e.id, m.titulo, m.capitulo, m.seccion,
+		rows, err := s.reader().Query(`SELECT e.id, m.titulo, m.capitulo, m.seccion,
 			COALESCE((SELECT n.numero FROM exercise_numbers n
 				WHERE n.exercise_id = e.id
 				ORDER BY n.orden ASC, n.numero_normalizado ASC LIMIT 1), '')
@@ -918,7 +918,7 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	where, args := buildExerciseFilterWhere(opts.Filters, "")
 	query := `SELECT e.id FROM exercises e JOIN exercise_meta m ON m.exercise_id = e.id WHERE 1=1` + where
 	query += ` ORDER BY e.updated_at DESC, e.id ASC`
-	rows, err := s.DB.Query(query, args...)
+	rows, err := s.reader().Query(query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -966,7 +966,7 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 				placeholders[i] = "?"
 				refArgs[i] = id
 			}
-			refRows, err := s.DB.Query(`SELECT DISTINCT e.id
+			refRows, err := s.reader().Query(`SELECT DISTINCT e.id
 				FROM exercise_references r JOIN exercises e ON e.id = r.source_id
 				WHERE r.target_id IN (`+strings.Join(placeholders, ",")+`)`, refArgs...)
 			if err != nil {
@@ -1100,7 +1100,7 @@ func (s *Store) SearchExercisesLexicalPage(opts ExerciseSearchOptions) ([]Exerci
 // ExerciseCounts devuelve el total de números de ejercicio (contando cada
 // número dentro de tarjetas colapsadas) y el total de tarjetas.
 func (s *Store) ExerciseCounts() (ejercicios, tarjetas int, err error) {
-	err = s.DB.QueryRow(`SELECT
+	err = s.reader().QueryRow(`SELECT
 		(SELECT COUNT(*) FROM exercise_numbers),
 		(SELECT COUNT(*) FROM exercises)`).Scan(&ejercicios, &tarjetas)
 	return ejercicios, tarjetas, err
@@ -1152,7 +1152,7 @@ func (s *Store) ExerciseFacets(filters ExerciseFilters, texto string) (map[strin
 			query += ` AND m.exercise_id IN (` + strings.Join(placeholders, ",") + `)`
 		}
 		query += where + ` GROUP BY m.` + def.field + ` ORDER BY COUNT(*) DESC, m.` + def.field + ` ASC`
-		rows, err := s.DB.Query(query, args...)
+		rows, err := s.reader().Query(query, args...)
 		if err != nil {
 			return nil, err
 		}

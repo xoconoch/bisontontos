@@ -27,7 +27,7 @@ func (s *Store) ListSecurityEvents(limit int) ([]SecurityEvent, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := s.DB.Query(`SELECT id, kind, actor, ip_hash, detail, created_at FROM security_events ORDER BY id DESC LIMIT ?`, limit)
+	rows, err := s.reader().Query(`SELECT id, kind, actor, ip_hash, detail, created_at FROM security_events ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

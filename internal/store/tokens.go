@@ -52,7 +52,7 @@ func (s *Store) CreateAPIToken(name, scopes string) (string, *APIToken, error) {
 }
 
 func (s *Store) ListAPITokens() ([]APIToken, error) {
-	rows, err := s.DB.Query(`SELECT id, name, scopes, created_at, COALESCE(last_used_at,''), COALESCE(revoked_at,'')
+	rows, err := s.reader().Query(`SELECT id, name, scopes, created_at, COALESCE(last_used_at,''), COALESCE(revoked_at,'')
 		FROM api_tokens ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -127,7 +127,7 @@ func (s *Store) ValidAPIToken(plain string) bool {
 		return false
 	}
 	var revoked sql.NullString
-	err := s.DB.QueryRow(`SELECT revoked_at FROM api_tokens WHERE token_hash=?`, HashAPIToken(plain)).Scan(&revoked)
+	err := s.reader().QueryRow(`SELECT revoked_at FROM api_tokens WHERE token_hash=?`, HashAPIToken(plain)).Scan(&revoked)
 	if err != nil {
 		return false
 	}

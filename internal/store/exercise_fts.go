@@ -184,7 +184,7 @@ func (s *Store) searchLexicalHits(raw string, limit int) ([]lexicalHit, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	rows, err := s.DB.Query(`SELECT e.id, f.text FROM exercise_fts f
+	rows, err := s.reader().Query(`SELECT e.id, f.text FROM exercise_fts f
 		JOIN exercises e ON e.rowid = f.rowid
 		WHERE exercise_fts MATCH ?
 		ORDER BY bm25(exercise_fts) ASC

@@ -398,7 +398,7 @@ func (s *Store) resetEmbeddingIndex(dim int, model string, textVersion int) erro
 func (s *Store) EmbeddingModel() (string, int, error) {
 	var model string
 	var dim int
-	err := s.DB.QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&model, &dim)
+	err := s.reader().QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&model, &dim)
 	return model, dim, err
 }
 
@@ -991,7 +991,7 @@ func (s *Store) UpsertByExternalID(in ExerciseInput) (*Exercise, bool, error) {
 }
 
 func (s *Store) GetExercise(id string) (*Exercise, error) {
-	row := s.DB.QueryRow(`SELECT id, COALESCE(external_id,''), typst, katex, summary, pedagogical_json,
+	row := s.reader().QueryRow(`SELECT id, COALESCE(external_id,''), typst, katex, summary, pedagogical_json,
 		authors, title, edition, publisher, year, locator, url, license, license_url, original_language, attribution,
 		seccion, capitulo, tipo_ejercicio, figures_json,
 		content_hash, embedded_hash, created_at, updated_at FROM exercises WHERE id=?`, id)
@@ -1011,7 +1011,7 @@ func (s *Store) GetExercise(id string) (*Exercise, error) {
 		return nil, err
 	}
 	ex.Metadata = m
-	if ex.Identification.NumerosEjercicio, err = loadExerciseNumbers(s.DB, id); err != nil {
+	if ex.Identification.NumerosEjercicio, err = loadExerciseNumbers(s.reader(), id); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(pedJSON) == "" {
@@ -1208,7 +1208,7 @@ func (s *Store) ListPendingEmbeddings(limit int) ([]PendingEmbedding, error) {
 	if limit <= 0 || limit > 256 {
 		limit = 16
 	}
-	rows, err := s.DB.Query(`SELECT id, content_hash, katex, summary, pedagogical_json FROM exercises
+	rows, err := s.reader().Query(`SELECT id, content_hash, katex, summary, pedagogical_json FROM exercises
 		WHERE embedded_hash = '' OR embedded_hash != content_hash
 		ORDER BY updated_at LIMIT ?`, limit)
 	if err != nil {
@@ -1290,7 +1290,7 @@ func (s *Store) SetExerciseEmbedding(id, contentHash string, vec []float32) erro
 func (s *Store) embeddingConfigFromDB() (int, string, error) {
 	var model string
 	var dim int
-	err := s.DB.QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&model, &dim)
+	err := s.reader().QueryRow(`SELECT model, dim FROM embedding_settings WHERE id=1`).Scan(&model, &dim)
 	return dim, model, err
 }
 
@@ -1557,7 +1557,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 		if k > 1000 {
 			k = 1000
 		}
-		rows, err := s.DB.Query(`SELECT rowid, distance, embedding FROM exercise_vectors
+		rows, err := s.reader().Query(`SELECT rowid, distance, embedding FROM exercise_vectors
 			WHERE embedding MATCH ? AND k = ?`, queryBlob, k)
 		if err != nil {
 			return nil, 0, err
@@ -1586,7 +1586,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 		}
 
 		// Mapa rowid -> id del ejercicio (y exclusión del seed).
-		idRows, err := s.DB.Query(`SELECT rowid, id FROM exercises`)
+		idRows, err := s.reader().Query(`SELECT rowid, id FROM exercises`)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1625,7 +1625,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 		return []ExerciseResult{}, 0, nil
 	}
 
-	tx, err := s.DB.Begin()
+	tx, err := s.reader().Begin()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1766,7 +1766,7 @@ func dotF32(a, b []float32) float64 {
 // top-k global) para búsquedas filtradas o paginación profunda.
 func (s *Store) loadVectorCandidatesExact(queryVec []float32, allowedIDs map[string]bool, seedID string, needRaw bool) ([]vectorCandidate, error) {
 	scan := func(where string, args []any) ([]vectorCandidate, error) {
-		rows, err := s.DB.Query(`SELECT e.rowid, e.id, v.embedding
+		rows, err := s.reader().Query(`SELECT e.rowid, e.id, v.embedding
 			FROM exercise_vectors v JOIN exercises e ON e.rowid = v.rowid
 			WHERE e.embedded_hash != '' AND e.embedded_hash = e.content_hash`+where, args...)
 		if err != nil {
@@ -1862,7 +1862,7 @@ func (s *Store) getExerciseVectorsByIDs(ids []string) (map[string][]float32, err
 			placeholders[i] = "?"
 			args[i] = id
 		}
-		rows, err := s.DB.Query(`SELECT e.id, v.embedding
+		rows, err := s.reader().Query(`SELECT e.id, v.embedding
 			FROM exercise_vectors v JOIN exercises e ON e.rowid = v.rowid
 			WHERE e.embedded_hash != '' AND e.embedded_hash = e.content_hash
 				AND e.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
@@ -2093,7 +2093,7 @@ func getVectorByRowidTx(tx *sql.Tx, rowid int64) ([]byte, error) {
 func (s *Store) GetExerciseVector(id string) ([]float32, error) {
 	var rowid int64
 	var embeddedHash, contentHash string
-	err := s.DB.QueryRow(`SELECT rowid, embedded_hash, content_hash FROM exercises WHERE id=?`, id).Scan(&rowid, &embeddedHash, &contentHash)
+	err := s.reader().QueryRow(`SELECT rowid, embedded_hash, content_hash FROM exercises WHERE id=?`, id).Scan(&rowid, &embeddedHash, &contentHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrExerciseNotFound
 	}
@@ -2107,7 +2107,7 @@ func (s *Store) GetExerciseVector(id string) ([]float32, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.DB.Begin()
+	tx, err := s.reader().Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -2167,6 +2167,6 @@ func (s *Store) RebuildEmbeddingStats() error {
 // CountEmbedded devuelve cuántos ejercicios tienen vector vigente.
 func (s *Store) CountEmbedded() (int, error) {
 	var n int
-	err := s.DB.QueryRow(`SELECT COUNT(*) FROM exercises WHERE embedded_hash != '' AND embedded_hash = content_hash`).Scan(&n)
+	err := s.reader().QueryRow(`SELECT COUNT(*) FROM exercises WHERE embedded_hash != '' AND embedded_hash = content_hash`).Scan(&n)
 	return n, err
 }

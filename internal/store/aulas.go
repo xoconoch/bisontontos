@@ -90,7 +90,7 @@ func sessionKey(c ClassSession) string {
 }
 
 func (s *Store) ListSemesters() ([]Semester, error) {
-	rows, err := s.DB.Query(`SELECT s.name, s.source_url, s.imported_at, s.is_active,
+	rows, err := s.reader().Query(`SELECT s.name, s.source_url, s.imported_at, s.is_active,
 		(SELECT COUNT(*) FROM class_sessions c WHERE c.semester=s.name),
 		(SELECT COUNT(*) FROM semester_rooms r WHERE r.semester=s.name)
 		FROM semesters s ORDER BY s.imported_at DESC, s.name COLLATE NOCASE ASC`)
@@ -114,7 +114,7 @@ func (s *Store) ListSemesters() ([]Semester, error) {
 func (s *Store) ActiveSemester() (*Semester, error) {
 	var item Semester
 	var active int
-	err := s.DB.QueryRow(`SELECT s.name, s.source_url, s.imported_at, s.is_active,
+	err := s.reader().QueryRow(`SELECT s.name, s.source_url, s.imported_at, s.is_active,
 		(SELECT COUNT(*) FROM class_sessions c WHERE c.semester=s.name),
 		(SELECT COUNT(*) FROM semester_rooms r WHERE r.semester=s.name)
 		FROM semesters s WHERE s.is_active=1 LIMIT 1`).
@@ -183,7 +183,7 @@ func (s *Store) GetPublicAulas() (*AulasData, error) {
 	out.StartMin = meta.StartMin
 	out.EndMin = meta.EndMin
 
-	sessionRows, err := s.DB.Query(`SELECT room, day, start_min, end_min, subject, group_name, teacher, modality
+	sessionRows, err := s.reader().Query(`SELECT room, day, start_min, end_min, subject, group_name, teacher, modality
 		FROM class_sessions WHERE semester=? ORDER BY room COLLATE NOCASE ASC, day, start_min`, sem.Name)
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func (s *Store) GetPublicAulas() (*AulasData, error) {
 		return nil, err
 	}
 
-	occRows, err := s.DB.Query(`SELECT room, day, start_min, end_min, note FROM aula_occupancies
+	occRows, err := s.reader().Query(`SELECT room, day, start_min, end_min, note FROM aula_occupancies
 		WHERE semester=? ORDER BY room COLLATE NOCASE ASC, day, start_min`, sem.Name)
 	if err != nil {
 		return nil, err
@@ -229,13 +229,13 @@ func (s *Store) GetPublicAulas() (*AulasData, error) {
 func (s *Store) AulaScheduleMeta(semester string) (*AulaScheduleMeta, error) {
 	out := &AulaScheduleMeta{Semester: semester, Rooms: []string{}, Days: []int{}}
 	var exists int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM semesters WHERE name=?`, semester).Scan(&exists); err != nil {
+	if err := s.reader().QueryRow(`SELECT COUNT(*) FROM semesters WHERE name=?`, semester).Scan(&exists); err != nil {
 		return nil, err
 	}
 	if exists == 0 {
 		return out, nil
 	}
-	roomRows, err := s.DB.Query(`SELECT room FROM semester_rooms WHERE semester=? ORDER BY room COLLATE NOCASE ASC`, semester)
+	roomRows, err := s.reader().Query(`SELECT room FROM semester_rooms WHERE semester=? ORDER BY room COLLATE NOCASE ASC`, semester)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func (s *Store) AulaScheduleMeta(semester string) (*AulaScheduleMeta, error) {
 		return nil, err
 	}
 
-	rows, err := s.DB.Query(`SELECT DISTINCT day, start_min, end_min FROM class_sessions WHERE semester=?`, semester)
+	rows, err := s.reader().Query(`SELECT DISTINCT day, start_min, end_min FROM class_sessions WHERE semester=?`, semester)
 	if err != nil {
 		return nil, err
 	}

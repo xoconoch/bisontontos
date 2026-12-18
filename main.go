@@ -30,7 +30,7 @@ import (
 var embeddedWeb embed.FS
 
 // version se puede sobrescribir en compilación con -ldflags "-X main.version=...".
-var version = "1.4.1"
+var version = "1.5.0"
 
 const (
 	retentionInitialDelay = 5 * time.Minute

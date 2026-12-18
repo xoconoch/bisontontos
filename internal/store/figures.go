@@ -183,7 +183,7 @@ func (s *Store) SaveFigure(data []byte, originalName string) (*Figure, error) {
 
 func (s *Store) GetFigure(id string) (*Figure, error) {
 	var fig Figure
-	err := s.DB.QueryRow(`SELECT id, file_name, mime, width, height, bytes, original_name, created_at
+	err := s.reader().QueryRow(`SELECT id, file_name, mime, width, height, bytes, original_name, created_at
 		FROM figures WHERE id=?`, id).Scan(&fig.ID, &fig.FileName, &fig.Mime, &fig.Width, &fig.Height, &fig.Bytes, &fig.OriginalName, &fig.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrFigureNotFound

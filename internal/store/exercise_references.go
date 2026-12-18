@@ -420,7 +420,7 @@ type rawReferenceRow struct {
 }
 
 func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []RelatedExercise, error) {
-	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos,
+	rows, err := s.reader().Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos,
 		COALESCE(e.id,''), COALESCE(e.external_id,''), COALESCE(e.title,''),
 		COALESCE(e.seccion,''), COALESCE(e.capitulo,''), COALESCE(e.tipo_ejercicio,''),
 		r.expected_titulo, r.expected_seccion, r.expected_numero
@@ -463,7 +463,7 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 				targetIDs = append(targetIDs, r.DestinoID)
 			}
 		}
-		numMap, err := loadExerciseNumbersByIDs(s.DB, targetIDs)
+		numMap, err := loadExerciseNumbersByIDs(s.reader(), targetIDs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -633,7 +633,7 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 	if _, err := s.GetExercise(sourceID); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos, r.target_id,
+	rows, err := s.reader().Query(`SELECT r.id, r.kind, r.raw_text, r.start_pos, r.end_pos, r.target_id,
 		COALESCE(e.external_id,''), COALESCE(e.title,''),
 		COALESCE(e.seccion,''), COALESCE(e.capitulo,''), COALESCE(e.tipo_ejercicio,'')
 		FROM exercise_references r
@@ -671,7 +671,7 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 	}
 	rows.Close()
 	if len(targetIDs) > 0 {
-		numMap, err := loadExerciseNumbersByIDs(s.DB, targetIDs)
+		numMap, err := loadExerciseNumbersByIDs(s.reader(), targetIDs)
 		if err != nil {
 			return nil, err
 		}

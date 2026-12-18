@@ -111,7 +111,7 @@ La tabla `exercise_vectors` es consultable directamente con SQL usando las funci
 
 ## Configuración, TOTP y seguridad
 
-Las variables disponibles y sus valores por defecto están documentadas en `.env.example`. Las obligatorias son `ADMIN_PASSWORD`, `SESSION_SECRET` y `ADMIN_TOTP_SECRET`; opcionales frecuentes: `PORT`, `DB_PATH`, `DATA_RETENTION_DAYS`, las credenciales de Turnstile y la configuración de búsqueda semántica (`ML_URL`, `ML_API_KEY`, `EMBEDDING_DIM`, `EMBEDDING_MODEL`).
+Las variables disponibles y sus valores por defecto están documentadas en `.env.example`. Las obligatorias son `ADMIN_PASSWORD`, `SESSION_SECRET` y `ADMIN_TOTP_SECRET`; opcionales frecuentes: `PORT`, `DB_PATH`, `DATA_RETENTION_DAYS`, `DB_READ_CONNS` (conexiones lectoras de SQLite, por defecto 4), las credenciales de Turnstile y la configuración de búsqueda semántica (`ML_URL`, `ML_API_KEY`, `EMBEDDING_DIM`, `EMBEDDING_MODEL`).
 
 El panel `/admin` requiere contraseña y un código TOTP de 6 dígitos. Para generar los secretos iniciales y la URI `otpauth://` del autenticador, ejecuta `./scripts/pre-setup.sh`; si ya tienes `.env`, el script no sobrescribe secretos existentes y vuelve a mostrar la URI actual.
 

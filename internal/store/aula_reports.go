@@ -24,7 +24,7 @@ func scanAulaReport(row interface{ Scan(...any) error }) (AulaReport, error) {
 const aulaReportSelect = `SELECT id, semester, room, day, start_min, end_min, note, status, created_at, reviewed_at FROM aula_reports`
 
 func (s *Store) GetAulaReport(id int64) (*AulaReport, error) {
-	r, err := scanAulaReport(s.DB.QueryRow(aulaReportSelect+` WHERE id=?`, id))
+	r, err := scanAulaReport(s.reader().QueryRow(aulaReportSelect+` WHERE id=?`, id))
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func (s *Store) ListAulaReports(status string, limit int) ([]AulaReport, error) 
 	}
 	q += ` ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.Query(q, args...)
+	rows, err := s.reader().Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (s *Store) ListAulaReports(status string, limit int) ([]AulaReport, error) 
 
 func (s *Store) aulaReportOverlapWarning(r AulaReport) (string, error) {
 	var occID int64
-	err := s.DB.QueryRow(`SELECT id FROM aula_occupancies
+	err := s.reader().QueryRow(`SELECT id FROM aula_occupancies
 		WHERE semester=? AND room=? AND day=? AND start_min<? AND end_min>? LIMIT 1`,
 		r.Semester, r.Room, r.Day, r.EndMin, r.StartMin).Scan(&occID)
 	if err == nil {
@@ -104,7 +104,7 @@ func (s *Store) aulaReportOverlapWarning(r AulaReport) (string, error) {
 		return "", err
 	}
 	var reportID int64
-	err = s.DB.QueryRow(`SELECT id FROM aula_reports
+	err = s.reader().QueryRow(`SELECT id FROM aula_reports
 		WHERE semester=? AND room=? AND day=? AND start_min<? AND end_min>? AND status='pending' AND id!=? LIMIT 1`,
 		r.Semester, r.Room, r.Day, r.EndMin, r.StartMin, r.ID).Scan(&reportID)
 	if err == nil {
@@ -183,7 +183,7 @@ func scanAulaOccupancy(row interface{ Scan(...any) error }) (AulaOccupancy, erro
 const aulaOccSelect = `SELECT id, semester, room, day, start_min, end_min, note, report_id, created_at, updated_at FROM aula_occupancies`
 
 func (s *Store) GetAulaOccupancy(id int64) (*AulaOccupancy, error) {
-	o, err := scanAulaOccupancy(s.DB.QueryRow(aulaOccSelect+` WHERE id=?`, id))
+	o, err := scanAulaOccupancy(s.reader().QueryRow(aulaOccSelect+` WHERE id=?`, id))
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +191,7 @@ func (s *Store) GetAulaOccupancy(id int64) (*AulaOccupancy, error) {
 }
 
 func (s *Store) ListAulaOccupancies() ([]AulaOccupancy, error) {
-	rows, err := s.DB.Query(aulaOccSelect + ` ORDER BY semester COLLATE NOCASE ASC, day, start_min, room COLLATE NOCASE ASC, id`)
+	rows, err := s.reader().Query(aulaOccSelect + ` ORDER BY semester COLLATE NOCASE ASC, day, start_min, room COLLATE NOCASE ASC, id`)
 	if err != nil {
 		return nil, err
 	}

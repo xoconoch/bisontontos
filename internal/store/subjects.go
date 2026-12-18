@@ -12,7 +12,7 @@ var (
 )
 
 func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
-	rows, err := s.DB.Query(`SELECT s.id, s.name, s.normalized_name,
+	rows, err := s.reader().Query(`SELECT s.id, s.name, s.normalized_name,
 		(SELECT COUNT(*) FROM professor_subjects ps WHERE ps.subject_id=s.id)
 		FROM subjects s ORDER BY s.name COLLATE NOCASE`)
 	if err != nil {
@@ -36,7 +36,7 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 	}
 	rows.Close()
 
-	aliasRows, err := s.DB.Query(`SELECT subject_id, alias_normalized FROM subject_aliases ORDER BY alias_normalized`)
+	aliasRows, err := s.reader().Query(`SELECT subject_id, alias_normalized FROM subject_aliases ORDER BY alias_normalized`)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 
 	// Los conteos de cursos se calculan resolviendo cada curso contra las
 	// materias y alias vigentes, no solo por coincidencia textual.
-	courseRows, err := s.DB.Query(`SELECT subject FROM courses`)
+	courseRows, err := s.reader().Query(`SELECT subject FROM courses`)
 	if err != nil {
 		return nil, err
 	}

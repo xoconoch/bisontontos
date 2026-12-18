@@ -2,6 +2,18 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.5.0] - 2026-12-18
+
+### Concurrencia de SQLite
+- Separación de pools lector/escritor sobre la misma base SQLite en WAL: el escritor usa una conexión serializada con `_txlock=immediate` y las lecturas concurrentes usan un pool lector con `query_only=1`.
+- Nuevo parámetro opcional `DB_READ_CONNS` (1–16, por defecto 4) para ajustar el número de conexiones lectoras.
+- Los métodos de solo lectura del store usan el pool lector; escrituras, transacciones de escritura, migraciones y mantenimiento permanecen en el escritor.
+- `Store.Close()` cierra primero el pool lector, ejecuta `wal_checkpoint(TRUNCATE)` y después cierra el escritor.
+- Se mantienen `synchronous=FULL` y `busy_timeout=5000` en todas las conexiones.
+
+### Versión
+- Versión `1.5.0`.
+
 ## [1.4.1] - 2026-12-18
 
 ### Retención y arranque
