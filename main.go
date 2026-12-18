@@ -5,17 +5,20 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/base64"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
 	"mime"
 	"net/http"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"bisontontos/internal/api"
@@ -27,10 +30,13 @@ import (
 var embeddedWeb embed.FS
 
 // version se puede sobrescribir en compilación con -ldflags "-X main.version=...".
-var version = "1.3.0"
+var version = "1.4.0"
 
 func main() {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	dbPath := envOr("DB_PATH", "./data/bisontontos.db")
 	port := envOr("PORT", "8080")
 	if dir := filepath.Dir(dbPath); dir != "." && dir != "" {
@@ -40,14 +46,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("no se pudo abrir la base de datos: %v", err)
 	}
-	defer st.DB.Close()
 
 	srv, err := api.NewServer(st)
 	if err != nil {
+		_ = st.Close()
 		log.Fatalf("configuración inválida: %v", err)
 	}
 	srv.Version = version
-	go embedder.NewWorker(st, srv.ML).Run(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		embedder.NewWorker(st, srv.ML).Run(ctx)
+	}()
 
 	apiHandler := srv.Routes()
 
@@ -67,17 +77,25 @@ func main() {
 			retentionDays = n
 		}
 	}
+	cleanupDone := make(chan struct{})
 	go func() {
+		defer close(cleanupDone)
 		run := func() {
 			if err := st.CleanupRetention(retentionDays); err != nil {
 				log.Printf("limpieza de retención falló: %v", err)
 			}
 		}
 		run()
-		ticker := time.NewTicker(24 * time.Hour)
-		defer ticker.Stop()
-		for range ticker.C {
-			run()
+		timer := time.NewTimer(24 * time.Hour)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				run()
+				timer.Reset(24 * time.Hour)
+			}
 		}
 	}()
 
@@ -91,8 +109,32 @@ func main() {
 		WriteTimeout:      300 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	if err := httpSrv.ListenAndServe(); err != nil {
-		log.Fatal(err)
+	serveErrCh := make(chan error, 1)
+	go func() { serveErrCh <- httpSrv.ListenAndServe() }()
+
+	var serveErr error
+	select {
+	case serveErr = <-serveErrCh:
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = nil
+		}
+	case <-ctx.Done():
+		stop()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("apagado del servidor: %v", err)
+			_ = httpSrv.Close()
+		}
+		cancel()
+	}
+	stop()
+	<-workerDone
+	<-cleanupDone
+	if err := st.Close(); err != nil {
+		log.Printf("error al cerrar la base de datos: %v", err)
+	}
+	if serveErr != nil {
+		log.Fatal(serveErr)
 	}
 }
 

@@ -2,6 +2,18 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.4.0] - 2026-12-18
+
+### Arranque y SQLite
+- Las migraciones y reparaciones de datos se ejecutan una sola vez y quedan versionadas con `PRAGMA user_version`; los arranques normales ya no recorren completas las tablas `reviews`, `exercise_numbers`, FTS5, trigramas ni `exercise_meta`.
+- La verificación del índice de embeddings se separa del arranque pesado y sigue invalidando y recreando vectores solo cuando cambia el modelo, la dimensión o la versión del texto embebido.
+- Nuevo índice parcial para reseñas importadas pendientes de reparar.
+- Apagado ordenado con `SIGTERM`/`SIGINT`: cancela el worker y la limpieza, cierra el servidor HTTP con timeout de 10 s, ejecuta `wal_checkpoint(TRUNCATE)` y cierra SQLite.
+- El primer arranque sobre una base existente realiza una única migración; los siguientes leen solo unas pocas páginas de la base.
+
+### Versión
+- Versión `1.4.0`.
+
 ## [1.3.0] - 2026-12-18
 
 ### Orden de ejercicios y problemas al azar

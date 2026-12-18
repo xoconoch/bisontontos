@@ -132,10 +132,6 @@ func embeddingConfig() (int, string, error) {
 }
 
 func (s *Store) migrateExercises() error {
-	dim, model, err := embeddingConfig()
-	if err != nil {
-		return err
-	}
 	schema := `
 CREATE TABLE IF NOT EXISTS exercises (
 	id TEXT PRIMARY KEY,
@@ -263,7 +259,20 @@ CREATE INDEX IF NOT EXISTS idx_exercise_meta_idioma ON exercise_meta(idioma);
 	if err := s.ensureExerciseReferenceIndexes(); err != nil {
 		return err
 	}
+	if err := s.syncExerciseFTS(); err != nil {
+		return err
+	}
+	return s.syncExerciseQueryIndexes()
+}
 
+// ensureEmbeddingIndex verifica en cada arranque solo la configuración del
+// índice vectorial. La reconstrucción completa de FTS/trigram/meta ocurre una
+// sola vez en migrateExercises, no aquí.
+func (s *Store) ensureEmbeddingIndex(ensureVector bool) error {
+	dim, model, err := embeddingConfig()
+	if err != nil {
+		return err
+	}
 	var storedModel string
 	var storedDim, storedVersion int
 	err = s.DB.QueryRow(`SELECT model, dim, text_version FROM embedding_settings WHERE id=1`).Scan(&storedModel, &storedDim, &storedVersion)
@@ -285,27 +294,23 @@ CREATE INDEX IF NOT EXISTS idx_exercise_meta_idioma ON exercise_meta(idioma);
 		if err := s.ensureVectorTable(dim); err != nil {
 			return err
 		}
-		if err := s.syncExerciseFTS(); err != nil {
+	} else if ensureVector {
+		if err := s.ensureVectorTable(dim); err != nil {
 			return err
 		}
-		return s.syncExerciseQueryIndexes()
 	}
 
-	if _, err := s.DB.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS exercise_vectors USING vec0(embedding float[` + strconv.Itoa(dim) + `])`); err != nil {
-		return err
-	}
 	// Asegura la fila de estadísticas.
 	var cnt int
-	err = s.DB.QueryRow(`SELECT count(*) FROM embedding_stats WHERE id=1`).Scan(&cnt)
-	if err == nil && cnt == 0 {
+	if err := s.DB.QueryRow(`SELECT count(*) FROM embedding_stats WHERE id=1`).Scan(&cnt); err != nil {
+		return err
+	}
+	if cnt == 0 {
 		if err := s.writeStats(0, make([]float64, dim)); err != nil {
 			return err
 		}
 	}
-	if err := s.syncExerciseFTS(); err != nil {
-		return err
-	}
-	return s.syncExerciseQueryIndexes()
+	return nil
 }
 
 func (s *Store) ensureVectorTable(dim int) error {

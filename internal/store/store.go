@@ -193,6 +193,11 @@ type PendingLink struct {
 	CreatedAt       string  `json:"created_at"`
 }
 
+// schemaVersion identifica el estado de esquema/datos ya migrado. Las
+// migraciones costosas se ejecutan una sola vez; los arranques posteriores
+// solo verifican la configuración del índice de embeddings.
+const schemaVersion = 1
+
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -200,16 +205,50 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
+		db.Close()
 		return nil, err
 	}
 	s := &Store{DB: db, FiguresDir: filepath.Join(filepath.Dir(path), "figuras")}
-	if err := s.migrate(); err != nil {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		db.Close()
 		return nil, err
 	}
-	if err := s.migrateExercises(); err != nil {
+	migrated := version < schemaVersion
+	if migrated {
+		if err := s.migrate(); err != nil {
+			db.Close()
+			return nil, err
+		}
+		if err := s.migrateExercises(); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err := s.ensureEmbeddingIndex(migrated); err != nil {
+		db.Close()
 		return nil, err
+	}
+	if migrated {
+		if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
+}
+
+// Close hace checkpoint del WAL y cierra la conexión de SQLite.
+func (s *Store) Close() error {
+	if s == nil || s.DB == nil {
+		return nil
+	}
+	_, checkpointErr := s.DB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	closeErr := s.DB.Close()
+	if checkpointErr != nil {
+		return checkpointErr
+	}
+	return closeErr
 }
 
 func (s *Store) migrate() error {
@@ -259,6 +298,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 	UNIQUE(source, source_id)
 );
 CREATE INDEX IF NOT EXISTS idx_reviews_prof ON reviews(professor_id, status);
+CREATE INDEX IF NOT EXISTS idx_reviews_take_again_pending ON reviews(id, tags) WHERE source='misprofesores' AND would_take_again=0;
 CREATE TABLE IF NOT EXISTS reports (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
