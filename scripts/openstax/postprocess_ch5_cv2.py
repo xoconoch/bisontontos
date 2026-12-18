@@ -24,6 +24,10 @@ EXPLICIT: dict[str, dict[str, str]] = {
     "m117": {"katex": r"n = 2, 3, \ldots", "typst": "n = 2, 3, dots.h"},
     "m342": {"katex": r"k = 1, \ldots, 100", "typst": "k = 1, dots.h, 100"},
     # Unidades, porcentajes y moneda.
+    "m100": {
+        "katex": r"n^{1/n} = e^{\frac{1}{n}\ln n}",
+        "typst": "n^(1/n) = e^(1/n ln n)",
+    },
     "m152": {"katex": r"0.1\text{ L}", "typst": '0.1 " L"'},
     "m229": {"katex": r"M = 2{,}147{,}483{,}647", "typst": 'M = "2,147,483,647"'},
     "m835": {"katex": r"\pm 1", "typst": "plus.minus 1"},
