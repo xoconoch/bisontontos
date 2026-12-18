@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -117,6 +118,123 @@ func TestOpenMigratesUnversionedDatabaseAndThenSkipsRepair(t *testing.T) {
 	}
 	if take != 0 {
 		t.Fatalf("el arranque normal no debe ejecutar repairImportedTakeAgain; quedó %d", take)
+	}
+}
+
+func TestOpenFromVersion1OnlyRunsRetentionIndexMigration(t *testing.T) {
+	t.Setenv("EMBEDDING_DIM", "4")
+	t.Setenv("EMBEDDING_MODEL", "test")
+	path := filepath.Join(t.TempDir(), "test.db")
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := st.DB.Exec(`INSERT INTO professors (slug, name, normalized_name, created_at, updated_at)
+		VALUES ('p', 'Profesor', 'profesor', ?, ?)`, now(), now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	profID, _ := res.LastInsertId()
+	res, err = st.DB.Exec(`INSERT INTO reviews (professor_id, source, would_take_again, comment, tags, created_at)
+		VALUES (?, 'misprofesores', 0, 'Buen curso', '["Tomaría su clase otra vez"]', ?)`, profID, now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewID, _ := res.LastInsertId()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simula una base de v1.4.0: user_version=1 y sin los índices nuevos.
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"idx_reviews_ip_hash_old",
+		"idx_aula_reports_ip_hash_old",
+		"idx_requests_retention",
+		"idx_reports_retention",
+		"idx_aula_reports_retention",
+	} {
+		if _, err := raw.Exec(`DROP INDEX IF EXISTS ` + name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := raw.Exec(`PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	var version, take int
+	if err := st2.DB.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("user_version = %d, quiero %d", version, schemaVersion)
+	}
+	if err := st2.DB.QueryRow(`SELECT would_take_again FROM reviews WHERE id=?`, reviewID).Scan(&take); err != nil {
+		t.Fatal(err)
+	}
+	if take != 0 {
+		t.Fatalf("la migración v1→v2 no debe repetir reparaciones de datos; quedó %d", take)
+	}
+	for _, name := range []string{
+		"idx_reviews_ip_hash_old",
+		"idx_aula_reports_ip_hash_old",
+		"idx_requests_retention",
+		"idx_reports_retention",
+		"idx_aula_reports_retention",
+	} {
+		var got string
+		if err := st2.DB.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&got); err != nil {
+			t.Fatalf("falta índice %s: %v", name, err)
+		}
+	}
+
+	plans := []struct {
+		query string
+		index string
+	}{
+		{`UPDATE reviews SET ip_hash='' WHERE ip_hash != '' AND created_at < '2000-01-01'`, "idx_reviews_ip_hash_old"},
+		{`UPDATE aula_reports SET ip_hash='' WHERE ip_hash != '' AND created_at < '2000-01-01'`, "idx_aula_reports_ip_hash_old"},
+		{`DELETE FROM requests WHERE status != 'open' AND created_at < '2000-01-01'`, "idx_requests_retention"},
+		{`DELETE FROM reports WHERE status != 'open' AND created_at < '2000-01-01'`, "idx_reports_retention"},
+		{`DELETE FROM aula_reports WHERE status != 'pending' AND created_at < '2000-01-01'`, "idx_aula_reports_retention"},
+	}
+	for _, p := range plans {
+		rows, err := st2.DB.Query(`EXPLAIN QUERY PLAN ` + p.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		used := false
+		for rows.Next() {
+			var id, parent, notUsed int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			if strings.Contains(detail, p.index) {
+				used = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		rows.Close()
+		if !used {
+			t.Fatalf("la consulta %q no usa el índice %s", p.query, p.index)
+		}
 	}
 }
 

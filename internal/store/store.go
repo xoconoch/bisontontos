@@ -196,7 +196,7 @@ type PendingLink struct {
 // schemaVersion identifica el estado de esquema/datos ya migrado. Las
 // migraciones costosas se ejecutan una sola vez; los arranques posteriores
 // solo verifican la configuración del índice de embeddings.
-const schemaVersion = 1
+const schemaVersion = 2
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -214,8 +214,8 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	migrated := version < schemaVersion
-	if migrated {
+	baseline := version < 1
+	if baseline {
 		if err := s.migrate(); err != nil {
 			db.Close()
 			return nil, err
@@ -225,17 +225,40 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	if err := s.ensureEmbeddingIndex(migrated); err != nil {
+	if version < 2 {
+		if err := s.migrateRetentionIndexes(); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err := s.ensureEmbeddingIndex(baseline); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if migrated {
+	if version < schemaVersion {
 		if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			db.Close()
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// migrateRetentionIndexes (versión 2) hace que la limpieza de retención use
+// índices parciales en lugar de recorrer tablas completas en cada ejecución.
+func (s *Store) migrateRetentionIndexes() error {
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_reviews_ip_hash_old ON reviews(created_at) WHERE ip_hash != ''`,
+		`CREATE INDEX IF NOT EXISTS idx_aula_reports_ip_hash_old ON aula_reports(created_at) WHERE ip_hash != ''`,
+		`CREATE INDEX IF NOT EXISTS idx_requests_retention ON requests(created_at) WHERE status != 'open'`,
+		`CREATE INDEX IF NOT EXISTS idx_reports_retention ON reports(created_at) WHERE status != 'open'`,
+		`CREATE INDEX IF NOT EXISTS idx_aula_reports_retention ON aula_reports(created_at) WHERE status != 'pending'`,
+	} {
+		if _, err := s.DB.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Close hace checkpoint del WAL y cierra la conexión de SQLite.

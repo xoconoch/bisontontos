@@ -30,7 +30,12 @@ import (
 var embeddedWeb embed.FS
 
 // version se puede sobrescribir en compilación con -ldflags "-X main.version=...".
-var version = "1.4.0"
+var version = "1.4.1"
+
+const (
+	retentionInitialDelay = 5 * time.Minute
+	retentionInterval     = 24 * time.Hour
+)
 
 func main() {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
@@ -80,23 +85,7 @@ func main() {
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
-		run := func() {
-			if err := st.CleanupRetention(retentionDays); err != nil {
-				log.Printf("limpieza de retención falló: %v", err)
-			}
-		}
-		run()
-		timer := time.NewTimer(24 * time.Hour)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-				run()
-				timer.Reset(24 * time.Hour)
-			}
-		}
+		retentionCleanupLoop(ctx, st, retentionDays, retentionInitialDelay, retentionInterval)
 	}()
 
 	addr := ":" + port
@@ -135,6 +124,22 @@ func main() {
 	}
 	if serveErr != nil {
 		log.Fatal(serveErr)
+	}
+}
+
+func retentionCleanupLoop(ctx context.Context, st *store.Store, days int, initialDelay, interval time.Duration) {
+	timer := time.NewTimer(initialDelay)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if err := st.CleanupRetention(days); err != nil {
+				log.Printf("limpieza de retención falló: %v", err)
+			}
+			timer.Reset(interval)
+		}
 	}
 }
 

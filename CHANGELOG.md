@@ -2,6 +2,16 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.4.1] - 2026-12-18
+
+### Retención y arranque
+- La limpieza de retención ya no se ejecuta inmediatamente al arrancar: espera 5 minutos y luego se repite cada 24 horas, evitando bloquear la primera petición en discos lentos.
+- Nuevos índices parciales para las consultas de retención en `reviews`, `aula_reports`, `requests` y `reports`, de modo que cada limpieza toca solo filas candidatas en lugar de recorrer tablas completas.
+- Migración incremental de esquema (`user_version = 2`): las bases existentes en `v1.4.0` solo crean los índices nuevos sin repetir migraciones ni reparaciones anteriores.
+
+### Versión
+- Versión `1.4.1`.
+
 ## [1.4.0] - 2026-12-18
 
 ### Arranque y SQLite
