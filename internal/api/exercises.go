@@ -68,6 +68,17 @@ func (s *Server) handleListExercises(w http.ResponseWriter, r *http.Request) {
 		writeValidation(w, http.StatusBadRequest, map[string]string{"buscar": "máximo 500 caracteres"}, "el texto de búsqueda es demasiado largo")
 		return
 	}
+	q := r.URL.Query()
+	order := strings.ToLower(strings.TrimSpace(q.Get("orden")))
+	if order == "" {
+		order = "similitud"
+	}
+	switch order {
+	case "canonico", "similitud", "aleatorio":
+	default:
+		writeValidation(w, http.StatusBadRequest, map[string]string{"orden": "debe ser canonico, similitud o aleatorio"}, "orden inválido")
+		return
+	}
 	if !s.allow(s.clientIP(r), "ejercicios-consulta", 180, time.Minute) {
 		writeErr(w, http.StatusTooManyRequests, "demasiadas consultas, espera un momento")
 		return
@@ -76,6 +87,7 @@ func (s *Server) handleListExercises(w http.ResponseWriter, r *http.Request) {
 	filters := parseExerciseFilters(r)
 	opts := store.ExerciseSearchOptions{
 		QueryText: texto, Mode: modeStore, Limit: limit, Offset: offset, Filters: filters,
+		Order: order, RandomSeed: strings.TrimSpace(q.Get("semilla")),
 	}
 	degraded := false
 	var items []store.ExerciseResult

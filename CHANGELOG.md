@@ -2,6 +2,23 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.3.0] - 2026-12-18
+
+### Orden de ejercicios y problemas al azar
+- Nuevo parámetro `orden=similitud|canonico|aleatorio` en `GET /api/ejercicios`, con `similitud` por defecto; sin `buscar` cae a `canonico`.
+- El orden canónico ordena por título, capítulo, sección y número de ejercicio con comparación numérica natural; los faltantes quedan al final.
+- Con `buscar`, `canonico` y `aleatorio` conservan el conjunto de coincidencias y solo cambian su orden; `similitud` mantiene el ranking semántico.
+- `orden=aleatorio` acepta `semilla` opcional para mantener estable la paginación; un `orden` inválido responde `400` con error de validación.
+- La interfaz de `/ejercicios` reconoce `orden:` en la sintaxis del buscador y en la URL, y documenta los tres valores en la ayuda de filtros.
+- La vista por defecto de `/ejercicios` usa `orden=similitud` (canónico sin búsqueda); el botón con ícono de dados activa `orden: aleatorio` manteniendo búsqueda y filtros, y vuelve a mezclar los resultados al pulsarlo.
+
+### Etiquetas y referencias
+- La etiqueta `"*"` marca ejercicios particularmente difíciles con estilo y descripción propios en la tarjeta.
+- Mejor detección y enlazado automático de rangos y listas de problemas; `docs/prompt-ejercicios.md` detalla las formas canónicas aceptadas.
+
+### Versión
+- Versión `1.3.0`.
+
 ## [1.2.1] - 2026-12-18
 
 ### Búsqueda de ejercicios

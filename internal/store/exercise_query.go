@@ -3,8 +3,11 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"hash/fnv"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -699,9 +702,201 @@ func (s *Store) TextExerciseIDs(raw string) (map[string]bool, error) {
 	return ids, nil
 }
 
-// BrowseExercises lista ejercicios aplicando filtros y orden estable por
-// actualización descendente. Si hay filtro de ejercicio, muestra primero todas
-// las coincidencias primarias y luego los ejercicios que enlazan a alguna.
+func randomOrderKey(seed, id string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(seed))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(id))
+	return h.Sum64()
+}
+
+func normalizeExerciseOrder(order string) string {
+	switch strings.ToLower(strings.TrimSpace(order)) {
+	case "canonico":
+		return "canonico"
+	case "aleatorio":
+		return "aleatorio"
+	default:
+		return "similitud"
+	}
+}
+
+type canonicalExerciseKey struct {
+	titulo   string
+	capitulo string
+	seccion  string
+	numero   string
+}
+
+func (s *Store) loadCanonicalKeys(ids []string) (map[string]canonicalExerciseKey, error) {
+	keys := make(map[string]canonicalExerciseKey, len(ids))
+	for start := 0; start < len(ids); start += 400 {
+		end := start + 400
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		rows, err := s.DB.Query(`SELECT e.id, m.titulo, m.capitulo, m.seccion,
+			COALESCE((SELECT n.numero FROM exercise_numbers n
+				WHERE n.exercise_id = e.id
+				ORDER BY n.orden ASC, n.numero_normalizado ASC LIMIT 1), '')
+			FROM exercises e JOIN exercise_meta m ON m.exercise_id = e.id
+			WHERE e.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var key canonicalExerciseKey
+			if err := rows.Scan(&id, &key.titulo, &key.capitulo, &key.seccion, &key.numero); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			keys[id] = key
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return keys, nil
+}
+
+func naturalCompare(a, b string) int {
+	a = strings.ToLower(strings.TrimSpace(a))
+	b = strings.ToLower(strings.TrimSpace(b))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		ca, cb := a[i], b[j]
+		if ca >= '0' && ca <= '9' && cb >= '0' && cb <= '9' {
+			ie := i
+			for ie < len(a) && a[ie] >= '0' && a[ie] <= '9' {
+				ie++
+			}
+			je := j
+			for je < len(b) && b[je] >= '0' && b[je] <= '9' {
+				je++
+			}
+			na := strings.TrimLeft(a[i:ie], "0")
+			if na == "" {
+				na = "0"
+			}
+			nb := strings.TrimLeft(b[j:je], "0")
+			if nb == "" {
+				nb = "0"
+			}
+			if len(na) != len(nb) {
+				if len(na) < len(nb) {
+					return -1
+				}
+				return 1
+			}
+			if na != nb {
+				if na < nb {
+					return -1
+				}
+				return 1
+			}
+			i, j = ie, je
+			continue
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+		i++
+		j++
+	}
+	if i < len(a) {
+		return 1
+	}
+	if j < len(b) {
+		return -1
+	}
+	return 0
+}
+
+func compareCanonicalField(a, b string) int {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" && b == "" {
+		return 0
+	}
+	if a == "" {
+		return 1
+	}
+	if b == "" {
+		return -1
+	}
+	return naturalCompare(a, b)
+}
+
+func compareCanonicalKeys(a, b canonicalExerciseKey) int {
+	if c := compareCanonicalField(a.titulo, b.titulo); c != 0 {
+		return c
+	}
+	if c := compareCanonicalField(a.capitulo, b.capitulo); c != 0 {
+		return c
+	}
+	if c := compareCanonicalField(a.seccion, b.seccion); c != 0 {
+		return c
+	}
+	return compareCanonicalField(a.numero, b.numero)
+}
+
+// orderExerciseIDs ordena una lista de ids según el orden solicitado. Para
+// similitud devuelve una copia sin alterar el ranking de entrada.
+func (s *Store) orderExerciseIDs(ids []string, order, seed string) ([]string, error) {
+	ordered := append([]string(nil), ids...)
+	switch normalizeExerciseOrder(order) {
+	case "aleatorio":
+		if seed == "" {
+			seed = strconv.FormatInt(time.Now().UnixNano(), 10)
+		}
+		sort.SliceStable(ordered, func(i, j int) bool {
+			ki := randomOrderKey(seed, ordered[i])
+			kj := randomOrderKey(seed, ordered[j])
+			if ki != kj {
+				return ki < kj
+			}
+			return ordered[i] < ordered[j]
+		})
+	case "canonico":
+		keys, err := s.loadCanonicalKeys(ordered)
+		if err != nil {
+			return nil, err
+		}
+		sort.SliceStable(ordered, func(i, j int) bool {
+			if c := compareCanonicalKeys(keys[ordered[i]], keys[ordered[j]]); c != 0 {
+				return c < 0
+			}
+			return ordered[i] < ordered[j]
+		})
+	}
+	return ordered, nil
+}
+
+func rankByOrderedIDs(ids []string) map[string]int {
+	rank := make(map[string]int, len(ids))
+	for i, id := range ids {
+		rank[id] = i
+	}
+	return rank
+}
+
+// BrowseExercises lista ejercicios aplicando filtros y orden canónico
+// (título, capítulo, sección y número) o aleatorio. Si hay filtro de
+// ejercicio, muestra primero todas las coincidencias primarias y luego los
+// ejercicios que enlazan a alguna.
 func (s *Store) BrowseExercises(opts ExerciseSearchOptions) ([]ExerciseResult, bool, error) {
 	items, total, err := s.BrowseExercisesPage(opts)
 	if err != nil {
@@ -742,13 +937,23 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	}
 	rows.Close()
 
+	// Sin texto de búsqueda, similitud cae a orden canónico.
+	browseOrder := normalizeExerciseOrder(opts.Order)
+	if browseOrder == "similitud" {
+		browseOrder = "canonico"
+	}
+	rawIDs, err = s.orderExerciseIDs(rawIDs, browseOrder, opts.RandomSeed)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	ids := rawIDs
 	if opts.Filters.hasExercise() && len(rawIDs) > 0 {
 		primarySet := make(map[string]bool, len(rawIDs))
 		for _, id := range rawIDs {
 			primarySet[id] = true
 		}
-		linked := map[string]string{} // id -> updated_at
+		linkedSet := map[string]bool{}
 		for start := 0; start < len(rawIDs); start += 500 {
 			end := start + 500
 			if end > len(rawIDs) {
@@ -761,22 +966,22 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 				placeholders[i] = "?"
 				refArgs[i] = id
 			}
-			refRows, err := s.DB.Query(`SELECT DISTINCT e.id, e.updated_at
+			refRows, err := s.DB.Query(`SELECT DISTINCT e.id
 				FROM exercise_references r JOIN exercises e ON e.id = r.source_id
 				WHERE r.target_id IN (`+strings.Join(placeholders, ",")+`)`, refArgs...)
 			if err != nil {
 				return nil, 0, err
 			}
 			for refRows.Next() {
-				var id, updatedAt string
-				if err := refRows.Scan(&id, &updatedAt); err != nil {
+				var id string
+				if err := refRows.Scan(&id); err != nil {
 					refRows.Close()
 					return nil, 0, err
 				}
 				if primarySet[id] {
 					continue
 				}
-				linked[id] = updatedAt
+				linkedSet[id] = true
 			}
 			if err := refRows.Err(); err != nil {
 				refRows.Close()
@@ -784,17 +989,14 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			}
 			refRows.Close()
 		}
-		linkedIDs := make([]string, 0, len(linked))
-		for id := range linked {
+		linkedIDs := make([]string, 0, len(linkedSet))
+		for id := range linkedSet {
 			linkedIDs = append(linkedIDs, id)
 		}
-		sort.Slice(linkedIDs, func(i, j int) bool {
-			a, b := linkedIDs[i], linkedIDs[j]
-			if linked[a] != linked[b] {
-				return linked[a] > linked[b]
-			}
-			return a < b
-		})
+		linkedIDs, err = s.orderExerciseIDs(linkedIDs, browseOrder, opts.RandomSeed)
+		if err != nil {
+			return nil, 0, err
+		}
 		ids = append(append([]string{}, rawIDs...), linkedIDs...)
 	}
 	total := len(ids)
@@ -866,6 +1068,21 @@ func (s *Store) SearchExercisesLexicalPage(opts ExerciseSearchOptions) ([]Exerci
 		sim := clamp01(h.Coverage)
 		items = append(items, ExerciseResult{
 			Exercise: *ex, Distance: 1 - sim, Similarity: sim,
+		})
+	}
+	order := normalizeExerciseOrder(opts.Order)
+	if order == "canonico" || order == "aleatorio" {
+		ids := make([]string, len(items))
+		for i := range items {
+			ids[i] = items[i].ID
+		}
+		ordered, err := s.orderExerciseIDs(ids, order, opts.RandomSeed)
+		if err != nil {
+			return nil, 0, err
+		}
+		rank := rankByOrderedIDs(ordered)
+		sort.SliceStable(items, func(i, j int) bool {
+			return rank[items[i].ID] < rank[items[j].ID]
 		})
 	}
 	total := len(items)

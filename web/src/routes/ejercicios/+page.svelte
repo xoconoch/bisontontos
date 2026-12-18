@@ -15,7 +15,7 @@
   const FILTER_KEYS = [
     'dominio', 'tema', 'subtema', 'nivel', 'tipo', 'competencia', 'palabra_clave', 'etiqueta',
     'autor', 'titulo', 'editorial', 'licencia', 'idioma', 'anio',
-    'ejercicio', 'seccion', 'capitulo'
+    'ejercicio', 'seccion', 'capitulo', 'orden'
   ];
   const FILTER_ALIASES = {
     dominio: 'dominio', dominios: 'dominio',
@@ -36,7 +36,8 @@
     anio: 'anio', ano: 'anio', año: 'anio', años: 'anio', anos: 'anio',
     ejercicio: 'ejercicio', ejercicios: 'ejercicio',
     seccion: 'seccion', sección: 'seccion', secciones: 'seccion',
-    capitulo: 'capitulo', capítulo: 'capitulo', capitulos: 'capitulo', capítulos: 'capitulo'
+    capitulo: 'capitulo', capítulo: 'capitulo', capitulos: 'capitulo', capítulos: 'capitulo',
+    orden: 'orden', ordenar: 'orden'
   };
   const FILTER_KEY_PATTERN = new RegExp(
     `(?:^|\\s)(${Object.keys(FILTER_ALIASES)
@@ -92,6 +93,7 @@
       value = value.replace(/\s+/g, ' ').trim();
       if (!value) continue;
       const key = matches[i].key;
+      if (key === 'orden') value = normalizeKey(value);
       filters[key] = filters[key] ? `${filters[key]}, ${value}` : value;
     }
     return { texto: freeParts.join(' ').replace(/\s+/g, ' ').trim(), filters };
@@ -186,7 +188,12 @@
   let highlightEl = $state(null);
   let helpEl = $state(null);
   let debounceTimer = $state(null);
+  let randomSeed = $state('');
   let requestSeq = 0;
+
+  function makeRandomSeed() {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
 
 
   function onDocumentPointerDown(event) {
@@ -225,11 +232,17 @@
     for (const key of FILTER_KEYS) {
       nextFilters[key] = (params.get(key) || '').trim();
     }
+    if (nextFilters.orden) nextFilters.orden = normalizeKey(nextFilters.orden);
     activeQuery = texto;
     activeSimilar = similar;
     selectedFilters = nextFilters;
     if (!sameState(parseSearchSyntax(searchText), texto, nextFilters)) {
       searchText = filtersToSyntax(texto, nextFilters);
+    }
+    if (!similar && nextFilters.orden === 'aleatorio') {
+      if (!randomSeed) randomSeed = makeRandomSeed();
+    } else {
+      randomSeed = '';
     }
     if (similar) {
       seed = null;
@@ -285,6 +298,9 @@
         data = await api(`/ejercicios/${encodeURIComponent(activeSimilar)}/similares?${params}`);
       } else {
         const listParams = filterParams();
+        if (randomMode && randomSeed) {
+          listParams.set('semilla', randomSeed);
+        }
         listParams.set('limite', String(PAGE_SIZE));
         listParams.set('pagina', String(nextPage));
         data = await api(`/ejercicios?${listParams}`);
@@ -370,6 +386,20 @@
     navigateWith({ similar: '' });
   }
 
+  function shuffleRandom() {
+    haptic(6);
+    clearTimeout(debounceTimer);
+    const nextSeed = makeRandomSeed();
+    if (randomMode) {
+      randomSeed = nextSeed;
+      runSearch(false, false);
+    } else {
+      randomSeed = nextSeed;
+      navigateWith({ similar: '', filters: { ...selectedFilters, orden: 'aleatorio' } });
+    }
+    tick().then(() => window.scrollTo({ top: 0, behavior: 'auto' }));
+  }
+
   function loadMore() {
     if (loadingMore) return;
     haptic(4);
@@ -381,7 +411,10 @@
   let totalEjerciciosTexto = $derived(
     totalEjercicios === null ? '' : Number(totalEjercicios).toLocaleString('es-MX')
   );
-  let hasFilters = $derived(FILTER_KEYS.some((key) => Boolean(selectedFilters[key])));
+  let hasFilters = $derived(FILTER_KEYS.some((key) => key !== 'orden' && Boolean(selectedFilters[key])));
+  let effectiveOrder = $derived(normalizeKey(selectedFilters.orden || 'similitud'));
+  let randomMode = $derived(!activeSimilar && effectiveOrder === 'aleatorio');
+  let hasNonDefaultOrder = $derived(!activeSimilar && effectiveOrder !== 'similitud');
   run(() => {
     if (mounted) {
       const key = $page.url.search;
@@ -405,7 +438,7 @@
     <p class="search-legend">¡Busca entre {totalEjerciciosTexto} ejercicios!</p>
   {/if}
 
-  <form class="search-panel" class:has-filters={hasFilters} role="search" onsubmit={preventDefault(() => submitSearch(true))}>
+  <form class="search-panel" class:has-filters={hasFilters || hasNonDefaultOrder} role="search" onsubmit={preventDefault(() => submitSearch(true))}>
     <label class="sr-only" for="exercise-search">Buscar ejercicios</label>
     <span class="search-icon" aria-hidden="true"><Icon name="search" size={18} strokeWidth={2.2} /></span>
     <div class="search-field">
@@ -438,6 +471,16 @@
         <Icon name="close" size={16} strokeWidth={2.4} />
       </button>
     {/if}
+    <button
+      class="search-dice"
+      class:active={randomMode}
+      type="button"
+      onclick={shuffleRandom}
+      aria-label={randomMode ? 'Mezclar problemas al azar' : 'Mostrar problemas al azar'}
+      title="Problemas al azar"
+    >
+      <Icon name="dice" size={18} strokeWidth={2.1} />
+    </button>
     <details class="search-help" bind:this={helpEl}>
       <summary class="search-help-toggle" aria-label="Ver filtros de búsqueda disponibles">
         <span aria-hidden="true">?</span>
@@ -463,6 +506,7 @@
           <li><code>ejercicio:</code> 384</li>
           <li><code>seccion:</code> 6.9</li>
           <li><code>capitulo:</code> 6</li>
+          <li><code>orden:</code> similitud · canonico · aleatorio</li>
         </ul>
       </div>
     </details>
@@ -516,7 +560,11 @@
     </div>
   {:else}
     <p class="result-summary" id="result-summary" tabindex="-1" aria-live="polite">
-      {items.length === 1 ? '1 resultado' : `Mostrando ${items.length} resultados`}
+      {#if randomMode}
+        {items.length === 1 ? '1 problema al azar' : `Mostrando ${items.length} problemas al azar`}
+      {:else}
+        {items.length === 1 ? '1 resultado' : `Mostrando ${items.length} resultados`}
+      {/if}
     </p>
 
     <div class="exercise-list">
@@ -669,6 +717,35 @@
 
   .search-panel input.search-input[type="search"]::-webkit-search-cancel-button {
     display: none;
+  }
+
+  .search-dice {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(35, 23, 28, 0.25);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.55);
+    color: #5a1038;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+  }
+
+  .search-dice:hover {
+    background: #fff;
+  }
+
+  .search-dice:active {
+    transform: rotate(-12deg) scale(0.96);
+  }
+
+  .search-dice.active {
+    border-color: #7a1046;
+    background: #ffe1ef;
+    color: #4b0e2f;
   }
 
   .search-help {

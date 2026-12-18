@@ -78,6 +78,13 @@
     <path d="m9 6 6 6-6 6" />
   {:else if name === 'chevron-down'}
     <path d="m6 9 6 6 6-6" />
+  {:else if name === 'dice'}
+    <rect x="4" y="4" width="16" height="16" rx="3.2" />
+    <circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
   {:else if name === 'calculator'}
     <rect x="5" y="3" width="14" height="18" rx="2" />
     <rect x="8" y="6" width="8" height="3" rx="0.7" />

@@ -91,13 +91,15 @@ type PendingEmbedding struct {
 }
 
 type ExerciseSearchOptions struct {
-	Query     []float32
-	QueryText string // texto original para el ranking léxico (FTS5 + RRF)
-	Mode      string
-	Limit     int
-	Offset    int
-	SeedID    string // para similares: excluye este ejercicio
-	Filters   ExerciseFilters
+	Query      []float32
+	QueryText  string // texto original para el ranking léxico (FTS5 + RRF)
+	Mode       string
+	Limit      int
+	Offset     int
+	SeedID     string // para similares: excluye este ejercicio
+	Order      string // similitud (por defecto), canonico o aleatorio
+	RandomSeed string // semilla para mantener estable la paginación aleatoria
+	Filters    ExerciseFilters
 }
 
 type ExerciseResult struct {
@@ -1703,6 +1705,22 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 		return s.hybridTextSearch(opts, queryVec, candidates, allowedIDs)
 	}
 
+	order := normalizeExerciseOrder(opts.Order)
+	if order == "canonico" || order == "aleatorio" {
+		ids := make([]string, len(candidates))
+		for i, c := range candidates {
+			ids[i] = c.id
+		}
+		ordered, err := s.orderExerciseIDs(ids, order, opts.RandomSeed)
+		if err != nil {
+			return nil, 0, err
+		}
+		rank := rankByOrderedIDs(ordered)
+		sort.SliceStable(candidates, func(i, j int) bool {
+			return rank[candidates[i].id] < rank[candidates[j].id]
+		})
+	}
+
 	total := len(candidates)
 	end := opts.Offset + opts.Limit
 	if end > len(candidates) {
@@ -1961,6 +1979,22 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 		}
 		return items[i].rrf > items[j].rrf
 	})
+
+	order := normalizeExerciseOrder(opts.Order)
+	if order == "canonico" || order == "aleatorio" {
+		ids := make([]string, len(items))
+		for i, it := range items {
+			ids[i] = it.id
+		}
+		ordered, err := s.orderExerciseIDs(ids, order, opts.RandomSeed)
+		if err != nil {
+			return nil, 0, err
+		}
+		rank := rankByOrderedIDs(ordered)
+		sort.SliceStable(items, func(i, j int) bool {
+			return rank[items[i].id] < rank[items[j].id]
+		})
+	}
 
 	total := len(items)
 	end := opts.Offset + opts.Limit
