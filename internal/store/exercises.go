@@ -1406,63 +1406,6 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	queryVec := normalizeF32(opts.Query)
 	queryBlob := encodeF32(queryVec)
 
-	needed := opts.Offset + opts.Limit
-	k := needed * 8
-	if k < 128 {
-		k = 128
-	}
-	if k > 1000 {
-		k = 1000
-	}
-
-	rows, err := s.DB.Query(`SELECT rowid, distance, embedding FROM exercise_vectors
-		WHERE embedding MATCH ? AND k = ?`, queryBlob, k)
-	if err != nil {
-		return nil, 0, err
-	}
-	var candidates []vectorCandidate
-	for rows.Next() {
-		var c vectorCandidate
-		var blob []byte
-		if err := rows.Scan(&c.rowid, &c.distance, &blob); err != nil {
-			rows.Close()
-			return nil, 0, err
-		}
-		c.raw = decodeF32ToF64(blob)
-		c.rawCos = clamp01(1 - c.distance/2)
-		candidates = append(candidates, c)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, 0, err
-	}
-	rows.Close()
-
-	if len(candidates) == 0 {
-		return []ExerciseResult{}, 0, nil
-	}
-
-	// Mapa rowid -> id del ejercicio (y exclusión del seed).
-	idRows, err := s.DB.Query(`SELECT rowid, id FROM exercises`)
-	if err != nil {
-		return nil, 0, err
-	}
-	rowidToID := map[int64]string{}
-	for idRows.Next() {
-		var rid int64
-		var id string
-		if err := idRows.Scan(&rid, &id); err != nil {
-			idRows.Close()
-			return nil, 0, err
-		}
-		rowidToID[rid] = id
-	}
-	if err := idRows.Err(); err != nil {
-		idRows.Close()
-		return nil, 0, err
-	}
-	idRows.Close()
-
 	allowedIDs, hasFilters, err := s.exercisesAllowedIDs(opts.Filters)
 	if err != nil {
 		return nil, 0, err
@@ -1470,22 +1413,89 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	if hasFilters && len(allowedIDs) == 0 {
 		return []ExerciseResult{}, 0, nil
 	}
-	filtered := candidates[:0]
-	for _, c := range candidates {
-		id, ok := rowidToID[c.rowid]
-		if !ok {
-			continue
+
+	needed := opts.Offset + opts.Limit
+	var candidates []vectorCandidate
+	if hasFilters || needed > 1000 {
+		// Con filtros (o paginación profunda) se puntúan exactamente todos los
+		// vectores permitidos en vez de recortar el top-k global y filtrar
+		// después, que devolvía 0 resultados en filtros estrechos.
+		candidates, err = s.loadVectorCandidatesExact(queryVec, allowedIDs, opts.SeedID, opts.Mode != "raw")
+		if err != nil {
+			return nil, 0, err
 		}
-		if opts.SeedID != "" && id == opts.SeedID {
-			continue
+	} else {
+		k := needed * 8
+		if k < 256 {
+			k = 256
 		}
-		if hasFilters && !allowedIDs[id] {
-			continue
+		if k > 1000 {
+			k = 1000
 		}
-		c.id = id
-		filtered = append(filtered, c)
+		rows, err := s.DB.Query(`SELECT rowid, distance, embedding FROM exercise_vectors
+			WHERE embedding MATCH ? AND k = ?`, queryBlob, k)
+		if err != nil {
+			return nil, 0, err
+		}
+		for rows.Next() {
+			var c vectorCandidate
+			var blob []byte
+			if err := rows.Scan(&c.rowid, &c.distance, &blob); err != nil {
+				rows.Close()
+				return nil, 0, err
+			}
+			if opts.Mode != "raw" {
+				c.raw = decodeF32ToF64(blob)
+			}
+			c.rawCos = clamp01(1 - c.distance/2)
+			candidates = append(candidates, c)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		rows.Close()
+
+		if len(candidates) == 0 {
+			return []ExerciseResult{}, 0, nil
+		}
+
+		// Mapa rowid -> id del ejercicio (y exclusión del seed).
+		idRows, err := s.DB.Query(`SELECT rowid, id FROM exercises`)
+		if err != nil {
+			return nil, 0, err
+		}
+		rowidToID := map[int64]string{}
+		for idRows.Next() {
+			var rid int64
+			var id string
+			if err := idRows.Scan(&rid, &id); err != nil {
+				idRows.Close()
+				return nil, 0, err
+			}
+			rowidToID[rid] = id
+		}
+		if err := idRows.Err(); err != nil {
+			idRows.Close()
+			return nil, 0, err
+		}
+		idRows.Close()
+
+		filtered := candidates[:0]
+		for _, c := range candidates {
+			id, ok := rowidToID[c.rowid]
+			if !ok {
+				continue
+			}
+			if opts.SeedID != "" && id == opts.SeedID {
+				continue
+			}
+			c.id = id
+			filtered = append(filtered, c)
+		}
+		candidates = filtered
 	}
-	candidates = filtered
+
 	if len(candidates) == 0 {
 		return []ExerciseResult{}, 0, nil
 	}
@@ -1525,22 +1535,33 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	for i := range candidates {
 		c := &candidates[i]
 		if useCentered {
-			c.centered = make([]float64, dim)
-			for j := 0; j < dim; j++ {
-				c.centered[j] = c.raw[j] - mean[j]
-			}
-			c.norm = l2norm(c.centered)
-			if c.norm >= minVectorNorm {
-				c.centeredCos = dot(seedCentered, c.centered) / c.norm
-				if opts.Mode == "hybrid" && len(refs) > 0 {
-					var sum float64
-					for _, ref := range refs {
-						sum += dot(c.centered, ref) / c.norm
-					}
-					c.centeredCos -= hubnessAlpha * (sum / float64(len(refs)))
+			if c.raw == nil {
+				// Cargado por el camino exacto sin vectores crudos.
+				blob, err := getVectorByRowidTx(tx, c.rowid)
+				if err == nil && blob != nil {
+					c.raw = decodeF32ToF64(blob)
 				}
-			} else {
+			}
+			if c.raw == nil {
 				c.centeredCos = -1
+			} else {
+				c.centered = make([]float64, dim)
+				for j := 0; j < dim; j++ {
+					c.centered[j] = c.raw[j] - mean[j]
+				}
+				c.norm = l2norm(c.centered)
+				if c.norm >= minVectorNorm {
+					c.centeredCos = dot(seedCentered, c.centered) / c.norm
+					if opts.Mode == "hybrid" && len(refs) > 0 {
+						var sum float64
+						for _, ref := range refs {
+							sum += dot(c.centered, ref) / c.norm
+						}
+						c.centeredCos -= hubnessAlpha * (sum / float64(len(refs)))
+					}
+				} else {
+					c.centeredCos = -1
+				}
 			}
 			c.relevance = c.centeredCos
 			c.similarity = clamp01((c.relevance + 1) / 2)
@@ -1548,7 +1569,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 		} else {
 			c.relevance = c.rawCos
 			c.similarity = c.rawCos
-			c.outDist = c.distance
+			c.outDist = 1 - c.rawCos
 		}
 	}
 	tx.Rollback()
@@ -1588,6 +1609,143 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	return results, total, nil
 }
 
+func dotF32(a, b []float32) float64 {
+	n := len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	var sum float64
+	for i := 0; i < n; i++ {
+		sum += float64(a[i]) * float64(b[i])
+	}
+	return sum
+}
+
+// loadVectorCandidatesExact puntúa todos los vectores permitidos (sin recorte
+// top-k global) para búsquedas filtradas o paginación profunda.
+func (s *Store) loadVectorCandidatesExact(queryVec []float32, allowedIDs map[string]bool, seedID string, needRaw bool) ([]vectorCandidate, error) {
+	scan := func(where string, args []any) ([]vectorCandidate, error) {
+		rows, err := s.DB.Query(`SELECT e.rowid, e.id, v.embedding
+			FROM exercise_vectors v JOIN exercises e ON e.rowid = v.rowid
+			WHERE e.embedded_hash != '' AND e.embedded_hash = e.content_hash`+where, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []vectorCandidate
+		for rows.Next() {
+			var rowid int64
+			var id string
+			var blob []byte
+			if err := rows.Scan(&rowid, &id, &blob); err != nil {
+				return nil, err
+			}
+			if seedID != "" && id == seedID {
+				continue
+			}
+			vec := decodeF32(blob)
+			rawCos := clamp01(dotF32(queryVec, vec))
+			dist := 2 - 2*rawCos
+			if dist < 0 {
+				dist = 0
+			}
+			c := vectorCandidate{
+				rowid:    rowid,
+				id:       id,
+				distance: dist,
+				rawCos:   rawCos,
+			}
+			if needRaw {
+				c.raw = make([]float64, len(vec))
+				for i, v := range vec {
+					c.raw[i] = float64(v)
+				}
+			}
+			out = append(out, c)
+		}
+		return out, rows.Err()
+	}
+
+	if allowedIDs == nil {
+		return scan("", nil)
+	}
+	ids := make([]string, 0, len(allowedIDs))
+	for id := range allowedIDs {
+		ids = append(ids, id)
+	}
+	var all []vectorCandidate
+	for start := 0; start < len(ids); start += 400 {
+		end := start + 400
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		cands, err := scan(` AND e.id IN (`+strings.Join(placeholders, ",")+`)`, args)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, cands...)
+	}
+	return all, nil
+}
+
+func (s *Store) getExerciseVectorsByIDs(ids []string) (map[string][]float32, error) {
+	out := make(map[string][]float32, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	seen := map[string]bool{}
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	for start := 0; start < len(unique); start += 400 {
+		end := start + 400
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		rows, err := s.DB.Query(`SELECT e.id, v.embedding
+			FROM exercise_vectors v JOIN exercises e ON e.rowid = v.rowid
+			WHERE e.embedded_hash != '' AND e.embedded_hash = e.content_hash
+				AND e.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var blob []byte
+			if err := rows.Scan(&id, &blob); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = decodeF32(blob)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
 // hybridTextSearch combina el ranking vectorial y el léxico (BM25) mediante
 // Reciprocal Rank Fusion. El vector conserva el peso semántico principal y el
 // léxico asegura que un término exacto ("induccion") no se pierda entre
@@ -1596,7 +1754,6 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 	const (
 		rrfK      = 60.0
 		lexWeight = 0.4
-		cutRatio  = 0.70
 	)
 	type hybridItem struct {
 		id         string
@@ -1615,11 +1772,16 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 		})
 	}
 
-	lexHits, err := s.combinedLexicalHits(opts.QueryText, 1000)
+	lexLimit := 400
+	if allowedIDs != nil {
+		lexLimit = 1000
+	}
+	lexHits, err := s.combinedLexicalHits(opts.QueryText, lexLimit)
 	if err != nil {
 		return nil, 0, err
 	}
 	coverageByID := map[string]float64{}
+	var lexOnlyIDs []string
 	for i, hit := range lexHits {
 		id := hit.ID
 		if opts.SeedID != "" && id == opts.SeedID {
@@ -1635,20 +1797,29 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 			}
 			continue
 		}
-		// Resultado léxico fuera del top vectorial: calcula su similitud cruda.
-		vec, err := s.GetExerciseVector(id)
-		if err != nil || vec == nil {
-			continue
+		byID[id] = -1
+		lexOnlyIDs = append(lexOnlyIDs, id)
+	}
+	if len(lexOnlyIDs) > 0 {
+		vectors, err := s.getExerciseVectorsByIDs(lexOnlyIDs)
+		if err != nil {
+			return nil, 0, err
 		}
-		var sim float64
-		for j := 0; j < len(queryVec) && j < len(vec); j++ {
-			sim += float64(queryVec[j]) * float64(vec[j])
+		for i, hit := range lexHits {
+			id := hit.ID
+			if byID[id] != -1 {
+				continue
+			}
+			vec := vectors[id]
+			if vec == nil {
+				continue
+			}
+			sim := clamp01(dotF32(queryVec, vec))
+			byID[id] = len(items)
+			items = append(items, hybridItem{
+				id: id, similarity: sim, distance: 1 - sim, lexRank: i + 1,
+			})
 		}
-		sim = clamp01(sim)
-		byID[id] = len(items)
-		items = append(items, hybridItem{
-			id: id, similarity: sim, distance: 1 - sim, lexRank: i + 1,
-		})
 	}
 
 	for i := range items {
@@ -1672,17 +1843,6 @@ func (s *Store) hybridTextSearch(opts ExerciseSearchOptions, queryVec []float32,
 		}
 		return items[i].rrf > items[j].rrf
 	})
-
-	if len(items) > 0 {
-		threshold := items[0].rrf * cutRatio
-		kept := items[:0]
-		for _, it := range items {
-			if it.rrf >= threshold {
-				kept = append(kept, it)
-			}
-		}
-		items = kept
-	}
 
 	total := len(items)
 	end := opts.Offset + opts.Limit

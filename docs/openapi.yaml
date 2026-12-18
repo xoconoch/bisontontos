@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API de Bisontontos
-  version: 1.1.2
+  version: 1.2.0
   description: |
     API HTTP de Bisontontos. Todas las rutas viven bajo `/api`; las lecturas
     públicas y escrituras ciudadanas no requieren sesión, y todo lo autenticado
@@ -25,7 +25,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  version: { type: string, example: '1.1.2' }
+                  version: { type: string, example: '1.2.0' }
                   clave_sitio_turnstile: { type: string }
                   materias:
                     type: array

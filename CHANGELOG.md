@@ -2,6 +2,19 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.2.0] - 2026-12-18
+
+### Búsqueda de ejercicios
+- La búsqueda semántica ya no recorta el ranking con un umbral relativo de RRF: devuelve el ranking completo y permite paginar todos los resultados.
+- Con filtros activos (dominio, tema, nivel, etc.) el ranking vectorial se calcula sobre todos los ejercicios permitidos en lugar de filtrar el top-k global; se corrigen los falsos `total: 0` y mejora la relevancia de las búsquedas filtradas.
+- La búsqueda difusa (trigramas + Levenshtein) solo se ejecuta cuando el índice FTS5 no cubre todos los términos de la consulta; los errores de escritura siguen resolviéndose por similitud de edición.
+- Los resultados léxicos fuera del top vectorial cargan sus vectores en lote en vez de una consulta por ejercicio; el `k` mínimo de candidatos vectoriales sube de 128 a 256.
+- Nueva caché de embeddings de consulta (512 entradas, TTL de 15 minutos) para búsquedas repetidas y paginación.
+- Pruebas nuevas de búsqueda filtrada exacta, ranking híbrido sin truncado y caché de consultas.
+
+### Versión
+- Versión `1.2.0`.
+
 ## [1.1.2] - 2026-12-17
 
 ### Referencias a ejercicios

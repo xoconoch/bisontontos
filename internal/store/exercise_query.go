@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // ExerciseFilters contiene filtros estructurados sobre la metadata pedagógica
@@ -423,13 +424,19 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 	if len(stems) == 0 {
 		return nil, nil
 	}
-	var terms []string
+	type fuzzyTerm struct {
+		text  string
+		runes []rune
+	}
+	seenTerms := map[string]bool{}
+	var terms []fuzzyTerm
 	for _, field := range strings.FieldsFunc(raw, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
 		tok := normalizeSearchToken(field)
-		if len([]rune(tok)) >= 3 && !ftsStopwords[tok] {
-			terms = append(terms, tok)
+		if utf8.RuneCountInString(tok) >= 3 && !ftsStopwords[tok] && !seenTerms[tok] {
+			seenTerms[tok] = true
+			terms = append(terms, fuzzyTerm{text: tok, runes: []rune(tok)})
 		}
 	}
 	if len(terms) == 0 {
@@ -438,7 +445,7 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 	seenTri := map[string]bool{}
 	var tris []string
 	for _, term := range terms {
-		r := []rune(term)
+		r := term.runes
 		for i := 0; i+3 <= len(r); i++ {
 			t := string(r[i : i+3])
 			if !seenTri[t] {
@@ -458,7 +465,9 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 		quoted[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"`
 	}
 	if limit <= 0 || limit > 1000 {
-		limit = 400
+		limit = 200
+	} else if limit > 200 {
+		limit = 200
 	}
 	rows, err := s.DB.Query(`SELECT e.id, f.text FROM exercise_fts_trigram f
 		JOIN exercises e ON e.rowid = f.rowid
@@ -474,28 +483,65 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 		coverage float64
 	}
 	var hits []hit
+	matchedTerms := make([]bool, len(terms))
 	for rows.Next() {
 		var id, text string
 		if err := rows.Scan(&id, &text); err != nil {
 			return nil, err
 		}
-		docTokens := map[string]bool{}
+		seenTokens := map[string]bool{}
+		var docTokens []string
 		for _, field := range strings.FieldsFunc(text, func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		}) {
-			docTokens[normalizeSearchToken(field)] = true
+			tok := normalizeSearchToken(field)
+			if tok == "" || seenTokens[tok] {
+				continue
+			}
+			seenTokens[tok] = true
+			docTokens = append(docTokens, tok)
 		}
+		for i := range matchedTerms {
+			matchedTerms[i] = false
+		}
+		remaining := len(terms)
 		matched := 0
-		for _, term := range terms {
-			best := 0.0
-			for tok := range docTokens {
-				sim := tokenSimilarity(term, tok)
-				if sim > best {
-					best = sim
+		for _, tok := range docTokens {
+			tokLen := utf8.RuneCountInString(tok)
+			var tokRunes []rune
+			for ti := range terms {
+				if matchedTerms[ti] {
+					continue
+				}
+				term := &terms[ti]
+				if strings.HasPrefix(tok, term.text) || strings.HasPrefix(term.text, tok) {
+					matchedTerms[ti] = true
+					matched++
+					remaining--
+					continue
+				}
+				if absInt(tokLen-len(term.runes)) > 2 {
+					continue
+				}
+				if tokRunes == nil {
+					tokRunes = []rune(tok)
+				}
+				maxLen := len(term.runes)
+				if len(tokRunes) > maxLen {
+					maxLen = len(tokRunes)
+				}
+				if maxLen == 0 {
+					continue
+				}
+				sim := 1 - float64(levenshtein(term.runes, tokRunes))/float64(maxLen)
+				if sim >= 0.72 {
+					matchedTerms[ti] = true
+					matched++
+					remaining--
 				}
 			}
-			if best >= 0.72 {
-				matched++
+			if remaining == 0 {
+				break
 			}
 		}
 		if matched == 0 {
@@ -512,8 +558,12 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 		}
 		return hits[i].coverage > hits[j].coverage
 	})
-	if len(hits) > len(stems)*40+40 {
-		hits = hits[:len(stems)*40+40]
+	maxHits := len(stems)*40 + 40
+	if maxHits > 200 {
+		maxHits = 200
+	}
+	if len(hits) > maxHits {
+		hits = hits[:maxHits]
 	}
 	out := make([]lexicalHit, len(hits))
 	for i, h := range hits {
@@ -593,22 +643,41 @@ func (s *Store) combinedLexicalHits(raw string, limit int) ([]lexicalHit, error)
 	if err != nil {
 		return nil, err
 	}
-	fuzzy, err := s.searchFuzzyHits(raw, limit)
-	if err != nil {
-		return nil, err
-	}
 	seen := map[string]bool{}
-	out := make([]lexicalHit, 0, len(exact)+len(fuzzy))
+	out := make([]lexicalHit, 0, len(exact))
+	allTermsCovered := false
 	for _, h := range exact {
-		seen[h.ID] = true
-		out = append(out, h)
-	}
-	for _, h := range fuzzy {
-		if seen[h.ID] {
-			continue
+		if h.Coverage >= 0.999 {
+			allTermsCovered = true
 		}
 		seen[h.ID] = true
 		out = append(out, h)
+	}
+	// La búsqueda difusa solo aporta cuando el índice exacto no cubrió todos
+	// los términos (errores de escritura u omisiones). Evita trigramas +
+	// Levenshtein en cada consulta normal.
+	if !allTermsCovered && len(out) < limit {
+		fuzzyLimit := limit - len(out)
+		if fuzzyLimit > 120 {
+			fuzzyLimit = 120
+		}
+		fuzzy, err := s.searchFuzzyHits(raw, fuzzyLimit)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range fuzzy {
+			if seen[h.ID] {
+				continue
+			}
+			seen[h.ID] = true
+			out = append(out, h)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
 }

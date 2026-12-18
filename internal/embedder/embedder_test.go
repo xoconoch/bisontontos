@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"bisontontos/internal/store"
@@ -68,5 +69,42 @@ func TestWorkerEmbedsPendingExercises(t *testing.T) {
 	}
 	if len(pending) != 0 {
 		t.Fatalf("quedaron pendientes: %+v", pending)
+	}
+}
+
+func TestEmbedQueryCache(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body struct {
+			Texts []string `json:"texts"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		embs := make([][]float32, len(body.Texts))
+		for i := range embs {
+			embs[i] = []float32{0.5, 0.5, 0, 0}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": embs})
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL, "")
+	for i := 0; i < 3; i++ {
+		vec, err := client.EmbedQuery(context.Background(), "  Límites   y continuidad ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(vec) != 4 || vec[0] != 0.5 {
+			t.Fatalf("vector inesperado: %v", vec)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("llamadas al servicio = %d, quiero 1 (caché de consulta)", calls.Load())
+	}
+	if _, err := client.EmbedQuery(context.Background(), "derivadas"); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("llamadas al servicio = %d, quiero 2", calls.Load())
 	}
 }
