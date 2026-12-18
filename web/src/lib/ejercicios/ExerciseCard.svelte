@@ -54,7 +54,14 @@
           {#each tags as tag}<span class="ex-tag">{tag}</span>{/each}
           {#each extraTags as tag}
             {@const calculator = tag.toLocaleLowerCase('es') === 'usar calculadora'}
-            <span class="ex-tag" class:calculator-tag={calculator}>
+            {@const star = tag === '*'}
+            <span
+              class="ex-tag"
+              class:calculator-tag={calculator}
+              class:star-tag={star}
+              title={star ? 'Ejercicio particularmente difícil' : undefined}
+              aria-label={star ? 'Ejercicio particularmente difícil' : undefined}
+            >
               {#if calculator}<Icon name="calculator" size={11} strokeWidth={2.2} />{/if}
               {tag}
             </span>
@@ -183,6 +190,21 @@
     background: #fff1c7;
     color: #6b4300;
     font-weight: 700;
+  }
+
+  .ex-tag.star-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.45em;
+    padding: 1px 7px;
+    border-color: rgba(120, 35, 70, 0.45);
+    background: #fbe3ee;
+    color: #6d123d;
+    font-size: 0.78rem;
+    font-weight: 800;
+    line-height: 1.1;
+    cursor: help;
   }
 
   .ex-actions {
