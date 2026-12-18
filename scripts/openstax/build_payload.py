@@ -273,7 +273,9 @@ def main() -> None:
     for src in data["exercises"]:
         cur = curated[src["id_externo"]]
         ejercicios.append(
-            build_exercise_payload(src, cur, data["math"], figuras_subidas=figmap)
+            build_exercise_payload(
+                src, cur, data["math"], figuras_subidas=figmap, book=data.get("book")
+            )
         )
 
     out_doc = {"ejercicios": ejercicios}

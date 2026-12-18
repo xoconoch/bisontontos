@@ -26,6 +26,15 @@ METADATOS_BASE = {
     "atribucion": "Traducción al español basada en la edición oficial de OpenStax",
 }
 
+METADATOS_POR_LIBRO = {
+    "openstax-calculus-volume-1": METADATOS_BASE,
+    "openstax-calculus-volume-2": {
+        **METADATOS_BASE,
+        "titulo": "Calculus Volume 2",
+        "url": "https://openstax.org/details/books/calculus-volume-2",
+    },
+}
+
 MATH_RE = re.compile(r"⟦(m\d+)⟧")
 PLACEHOLDER_RE = re.compile(r"\{\{(TABLA:\d+|figura:[\w-]+)\}\}")
 
@@ -312,6 +321,7 @@ def build_exercise_payload(
     curated: dict[str, Any],
     math: dict[str, dict[str, Any]],
     figuras_subidas: dict[str, str] | None = None,
+    book: str | None = None,
 ) -> dict[str, Any]:
     """Construye un elemento final de `{"ejercicios":[...]}`."""
     markup = curated["enunciado_es"]
@@ -355,7 +365,7 @@ def build_exercise_payload(
         except ValueError:
             etiqueta = "ejercicios " + ", ".join(numeros)
         ubicacion = prefijo + etiqueta
-    metadatos = dict(METADATOS_BASE)
+    metadatos = dict(METADATOS_POR_LIBRO.get(book or "", METADATOS_BASE))
     metadatos["ubicacion"] = ubicacion
 
     payload: dict[str, Any] = {

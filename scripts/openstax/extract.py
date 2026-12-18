@@ -373,7 +373,21 @@ CHAPTER5_GROUP_RANGES: dict[str, list[tuple[int, int]]] = {
 }
 
 
-GROUP_RANGES: dict[str, dict[str, list[tuple[int, int]]]] = {
+
+# Rangos explícitos de los conjuntos de instrucciones del capítulo 3 de
+# OpenStax Calculus Volume 2 (Técnicas de integración).
+CHAPTER3_CV2_GROUP_RANGES: dict[str, list[tuple[int, int]]] = {
+    "3.1": [(1, 5), (6, 37), (38, 47), (48, 50), (52, 57), (58, 59), (60, 61)],
+    "3.2": [(69, 70), (71, 72), (73, 78), (79, 94), (95, 96), (97, 102), (103, 115), (116, 117), (121, 122), (124, 125)],
+    "3.3": [(126, 130), (131, 133), (134, 153), (154, 159), (160, 164), (176, 177)],
+    "3.4": [(182, 195), (196, 206), (207, 210), (211, 213), (214, 227), (228, 229), (233, 235), (240, 242)],
+    "3.5": [(244, 260), (261, 272), (273, 278), (279, 284), (285, 298)],
+    "3.6": [(299, 306), (307, 315)],
+    "3.7": [(347, 352), (355, 371), (372, 373), (374, 384), (385, 392), (401, 404), (406, 407)],
+    "review-3": [(408, 411), (412, 417), (418, 422), (423, 425), (426, 427), (428, 429), (430, 431)],
+}
+
+GROUP_RANGES_VOLUME1: dict[str, dict[str, list[tuple[int, int]]]] = {
     "1": CHAPTER1_GROUP_RANGES,
     "2": CHAPTER2_GROUP_RANGES,
     "3": CHAPTER3_GROUP_RANGES,
@@ -381,13 +395,22 @@ GROUP_RANGES: dict[str, dict[str, list[tuple[int, int]]]] = {
     "5": CHAPTER5_GROUP_RANGES,
 }
 
+GROUP_RANGES: dict[str, dict[str, dict[str, list[tuple[int, int]]]]] = {
+    "openstax-calculus-volume-1": GROUP_RANGES_VOLUME1,
+    "openstax-calculus-volume-2": {
+        "3": CHAPTER3_CV2_GROUP_RANGES,
+    },
+}
 
-def group_index_for(chapter: str, section: str, numero: str) -> int | None:
+def group_index_for(
+    chapter: str, section: str, numero: str, slug_prefix: str = "openstax-calculus-volume-1"
+) -> int | None:
     try:
         n = int(numero)
     except ValueError:
         return None
-    ranges = GROUP_RANGES.get(chapter, {}).get(section)
+    book_ranges = GROUP_RANGES.get(slug_prefix, GROUP_RANGES_VOLUME1)
+    ranges = book_ranges.get(chapter, {}).get(section)
     if not ranges:
         return None
     for idx, (start, end) in enumerate(ranges, start=1):
@@ -1177,7 +1200,7 @@ def extract(html_dir: str, out_path: str, slug_prefix: str, chapter: str = "1") 
                 # Elimina párrafos vacíos que sólo contienen la numeración.
                 all_figs: list[dict[str, Any]] = []
                 all_blocks: list[dict[str, Any]] = []
-                gi = group_index_for(chapter, seccion, numero)
+                gi = group_index_for(chapter, seccion, numero, slug_prefix)
                 active_group = groups.get(f"{seccion}-g{gi}") if gi else None
                 if active_group is not None:
                     gblocks, gfigs = remap_figures(
@@ -1233,7 +1256,7 @@ def extract(html_dir: str, out_path: str, slug_prefix: str, chapter: str = "1") 
 
     math = convert_math(registry.raw, pandoc)
     out = {
-        "book": "openstax-calculus-volume-1",
+        "book": slug_prefix,
         "chapter": chapter,
         "math": math,
         "exercises": exercises,
