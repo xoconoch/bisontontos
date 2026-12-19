@@ -1,4 +1,4 @@
-ARG VERSION=1.5.1
+ARG VERSION=1.5.2
 
 FROM node:24-alpine AS frontend
 WORKDIR /src/web

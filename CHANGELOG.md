@@ -2,6 +2,16 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.5.2] - 2026-12-19
+
+### Pie de página y navegación
+- El pie de página muestra la versión en ejecución del sitio (`v1.5.2`).
+- Nuevo enlace «Dump de datos» en el pie de página al repositorio público `xoconoch/bisontontos-dump`.
+- Se retira «Contacto» de la navegación superior y el correo del pie de página se reemplaza por un enlace a la sección `/contacto`.
+
+### Versión
+- Versión `1.5.2`.
+
 ## [1.5.1] - 2026-12-19
 
 ### Dump público diario a GitHub
