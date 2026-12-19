@@ -392,18 +392,20 @@
         <div class="prof-title-block">
           <div class="prof-title-row">
             <h1>{professor.nombre}</h1>
-            <button class="share-btn" type="button" onclick={shareProfile} aria-label={`Compartir perfil de ${professor.nombre}`}>
-              <Icon name="share" size={19} />
-              <span>Compartir</span>
-            </button>
+            {#if professor.verificado}
+              <span class="verified-mark" role="img" aria-label="Profesor verificado" title="Profesor verificado">
+                <Icon name="check" size={15} strokeWidth={3} />
+              </span>
+            {/if}
           </div>
-          {#if professor.verificado}
-            <span class="badge ok">Verificado</span>
-          {/if}
+          <button class="share-btn" type="button" onclick={shareProfile} aria-label={`Compartir perfil de ${professor.nombre}`}>
+            <Icon name="share" size={19} />
+            <span>Compartir</span>
+          </button>
         </div>
-        <div class="prof-score">
-          <b>{avg}</b>
-          <span>{professor.total_resenas} {professor.total_resenas === 1 ? 'reseña' : 'reseñas'}</span>
+        <div class="prof-score" class:no-score={professor.promedio === null}>
+          <b>{avg}{#if professor.promedio !== null}<small>/10</small>{/if}</b>
+          <span class="prof-score-count">{professor.total_resenas} {professor.total_resenas === 1 ? 'reseña' : 'reseñas'}</span>
         </div>
       </div>
 
@@ -486,7 +488,9 @@
         </div>
       {/if}
 
-      {#each reviews as r (r.id)}
+      {#if reviews.length > 0}
+        <div class="reviews-list">
+          {#each reviews as r (r.id)}
         {@const tags = cleanTags(r.etiquetas)}
         {@const long = isLongReview(r.comentario)}
         {@const isExpanded = Boolean(expanded[r.id])}
@@ -540,7 +544,9 @@
             </button>
           </div>
         </article>
-      {/each}
+          {/each}
+        </div>
+      {/if}
     </div>
   </PullToRefresh>
 
@@ -606,15 +612,19 @@
   .prof-title-row {
     display: flex;
     align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 5px;
+    gap: 8px;
+    margin-bottom: 8px;
   }
 
   .prof-title-row h1 {
+    flex: 1 1 auto;
     margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .prof-title-row .verified-mark {
+    margin-top: 4px;
   }
 
   .share-btn {
@@ -897,7 +907,9 @@
     }
     .share-btn span { display: none; }
     .prof-head { flex-direction: row; align-items: flex-start; gap: 12px; }
-    .prof-score { flex: 0 0 auto; text-align: right; }
+    .prof-score { flex: 0 0 auto; min-width: 92px; padding: 10px 12px 11px; text-align: right; }
+    .prof-score b { font-size: 2rem; }
+    .prof-score.no-score b { font-size: 1.05rem; }
   }
 
   @media (min-width: 861px) {
