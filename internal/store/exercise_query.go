@@ -241,7 +241,7 @@ func (s *Store) syncExerciseQueryIndexes() error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`DELETE FROM exercise_meta`); err != nil {
 		return err
 	}
@@ -271,16 +271,16 @@ func (s *Store) syncExerciseQueryIndexes() error {
 			&r.m.Locator, &r.m.URL, &r.m.License, &r.m.LicenseURL,
 			&r.m.OriginalLanguage, &r.m.Attribution,
 			&r.ident.Seccion, &r.ident.Capitulo, &r.ident.TipoEjercicio); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		all = append(all, r)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	for _, r := range all {
 		nums, err := loadExerciseNumbers(tx, r.id)
 		if err != nil {
@@ -393,7 +393,7 @@ func (s *Store) matchingExerciseIDs(f ExerciseFilters) (map[string]bool, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	ids := map[string]bool{}
 	for rows.Next() {
 		var id string
@@ -480,7 +480,7 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	type hit struct {
 		id       string
 		coverage float64
@@ -573,32 +573,6 @@ func (s *Store) searchFuzzyHits(raw string, limit int) ([]lexicalHit, error) {
 		out[i] = lexicalHit{ID: h.id, Coverage: h.coverage}
 	}
 	return out, nil
-}
-
-func tokenSimilarity(a, b string) float64 {
-	if a == b {
-		return 1
-	}
-	if strings.HasPrefix(a, b) || strings.HasPrefix(b, a) {
-		return 0.95
-	}
-	ra, rb := []rune(a), []rune(b)
-	maxLen := len(ra)
-	if len(rb) > maxLen {
-		maxLen = len(rb)
-	}
-	if maxLen == 0 {
-		return 0
-	}
-	if absInt(len(ra)-len(rb)) > 2 {
-		return 0
-	}
-	dist := levenshtein(ra, rb)
-	sim := 1 - float64(dist)/float64(maxLen)
-	if sim < 0 {
-		return 0
-	}
-	return sim
 }
 
 func absInt(v int) int {
@@ -755,16 +729,16 @@ func (s *Store) loadCanonicalKeys(ids []string) (map[string]canonicalExerciseKey
 			var id string
 			var key canonicalExerciseKey
 			if err := rows.Scan(&id, &key.titulo, &key.capitulo, &key.seccion, &key.numero); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return nil, err
 			}
 			keys[id] = key
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
 	return keys, nil
 }
@@ -926,16 +900,16 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, 0, err
 		}
 		rawIDs = append(rawIDs, id)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, 0, err
 	}
-	rows.Close()
+	_ = rows.Close()
 
 	// Sin texto de búsqueda, similitud cae a orden canónico.
 	browseOrder := normalizeExerciseOrder(opts.Order)
@@ -975,7 +949,7 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			for refRows.Next() {
 				var id string
 				if err := refRows.Scan(&id); err != nil {
-					refRows.Close()
+					_ = refRows.Close()
 					return nil, 0, err
 				}
 				if primarySet[id] {
@@ -984,10 +958,10 @@ func (s *Store) BrowseExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 				linkedSet[id] = true
 			}
 			if err := refRows.Err(); err != nil {
-				refRows.Close()
+				_ = refRows.Close()
 				return nil, 0, err
 			}
-			refRows.Close()
+			_ = refRows.Close()
 		}
 		linkedIDs := make([]string, 0, len(linkedSet))
 		for id := range linkedSet {
@@ -1160,16 +1134,16 @@ func (s *Store) ExerciseFacets(filters ExerciseFilters, texto string) (map[strin
 			var value string
 			var count int
 			if err := rows.Scan(&value, &count); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return nil, err
 			}
 			facets[def.key][value] = count
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
 	return facets, nil
 }

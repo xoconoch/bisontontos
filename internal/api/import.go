@@ -74,7 +74,7 @@ func (s *Server) handleImportHorarios(w http.ResponseWriter, r *http.Request) {
 			writeValidation(w, 400, map[string]string{"archivo": "falta el PDF"}, "falta el archivo PDF")
 			return
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		pdfData, err = io.ReadAll(io.LimitReader(file, 25<<20))
 		if err != nil {
 			writeErr(w, 400, "no se pudo leer el archivo")

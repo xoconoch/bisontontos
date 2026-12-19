@@ -42,7 +42,9 @@ func TestFigureUploadAndExerciseFigures(t *testing.T) {
 	if _, err := part.Write(pngBuf.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-	mw.Close()
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/api/admin/figuras", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)

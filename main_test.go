@@ -20,7 +20,7 @@ func TestRetentionCleanupWaitsForInitialDelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	if _, err := st.DB.Exec(`INSERT INTO admin_sessions (token_hash, password_tag, created_at, expires_at)
 		VALUES ('h', 'p', '2000-01-01T00:00:00Z', '2000-01-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ func (s *Store) ListSecurityEvents(limit int) ([]SecurityEvent, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []SecurityEvent{}
 	for rows.Next() {
 		var e SecurityEvent
@@ -50,7 +50,7 @@ func (s *Store) ConsumeTOTPStep(step int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`INSERT OR IGNORE INTO admin_totp_state (id, last_step) VALUES (1, 0)`); err != nil {
 		return false, err
 	}

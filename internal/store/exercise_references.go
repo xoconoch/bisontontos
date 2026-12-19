@@ -68,7 +68,7 @@ func loadExerciseNumbers(q sqlQueryer, exerciseID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []string{}
 	for rows.Next() {
 		var n string
@@ -115,16 +115,16 @@ func loadExerciseNumbersByIDs(q sqlQueryer, ids []string) (map[string][]string, 
 		for rows.Next() {
 			var id, n string
 			if err := rows.Scan(&id, &n); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return nil, err
 			}
 			out[id] = append(out[id], n)
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
 	return out, nil
 }
@@ -339,16 +339,16 @@ func (s *Store) resolvePendingReferenceKeyTx(tx *sql.Tx, key referenceKey) error
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	if len(ids) != 1 {
 		return nil
 	}
@@ -431,7 +431,7 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var all []rawReferenceRow
 	for rows.Next() {
 		var r rawReferenceRow
@@ -455,7 +455,7 @@ func (s *Store) loadExerciseReferences(id string) ([]ExerciseReference, []Relate
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 	if len(all) > 0 {
 		targetIDs := make([]string, 0, len(all))
 		for _, r := range all {
@@ -603,16 +603,16 @@ func (s *Store) reanchorManualReferencesTx(tx *sql.Tx, sourceID, katex string) e
 	for rows.Next() {
 		var r manualRow
 		if err := rows.Scan(&r.id, &r.texto, &r.oldStart); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		manual = append(manual, r)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	for _, r := range manual {
 		spans := findTextOccurrencesInPlain(katex, r.texto)
 		if span, ok := chooseOccurrence(spans, 0, r.oldStart); ok {
@@ -643,7 +643,7 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []ExerciseRelation{}
 	targetIDs := []string{}
 	for rows.Next() {
@@ -652,7 +652,7 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 		if err := rows.Scan(&r.ID, &r.Origen, &r.Texto, &r.Inicio, &r.Fin, &targetID,
 			&r.DestinoIDExterno, &r.DestinoTitulo,
 			&r.DestinoSeccion, &r.DestinoCapitulo, &r.DestinoTipoEjercicio); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		if r.Origen != "manual" {
@@ -666,10 +666,10 @@ func (s *Store) ListExerciseRelationsAdmin(sourceID string) ([]ExerciseRelation,
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 	if len(targetIDs) > 0 {
 		numMap, err := loadExerciseNumbersByIDs(s.reader(), targetIDs)
 		if err != nil {

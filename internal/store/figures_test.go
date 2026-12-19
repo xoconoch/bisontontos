@@ -31,7 +31,7 @@ func TestFigureUploadOptimizationAndExerciseFigures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	orig := testPNG(t, 240, 120)
 	fig, err := st.SaveFigure(orig, "grafica.png")
@@ -49,7 +49,9 @@ func TestFigureUploadOptimizationAndExerciseFigures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	large, err := st.SaveFigure(testPNG(t, 2000, 1000), "grande.png")
 	if err != nil {
@@ -101,7 +103,7 @@ func TestManualRelationsAndReanchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	newEx := func(num, katex string) ExerciseInput {
 		in := testExerciseInput(katex)

@@ -257,7 +257,7 @@ func BuildSnapshot(db *sql.DB, figuresDir string) (*Snapshot, error) {
 		prefix := "INSERT INTO " + t.name + " (" + strings.Join(colNames, ", ") + ") VALUES ("
 		for rows.Next() {
 			if err := rows.Scan(ptrs...); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return nil, fmt.Errorf("dump de tabla %s: %w", t.name, err)
 			}
 			b.WriteString(prefix)
@@ -270,10 +270,10 @@ func BuildSnapshot(db *sql.DB, figuresDir string) (*Snapshot, error) {
 			b.WriteString(");\n")
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, fmt.Errorf("dump de tabla %s: %w", t.name, err)
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
 	b.WriteString("\nCOMMIT;\n")
 
@@ -289,20 +289,20 @@ func BuildSnapshot(db *sql.DB, figuresDir string) (*Snapshot, error) {
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, fmt.Errorf("dump de figuras: %w", err)
 		}
 		if name == "" || strings.ContainsAny(name, "/\\") || name == "." || name == ".." {
-			rows.Close()
+			_ = rows.Close()
 			return nil, fmt.Errorf("figura con nombre de archivo inválido: %q", name)
 		}
 		names = append(names, name)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, fmt.Errorf("dump de figuras: %w", err)
 	}
-	rows.Close()
+	_ = rows.Close()
 	sort.Strings(names)
 	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(figuresDir, name))

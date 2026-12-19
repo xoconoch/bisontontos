@@ -12,7 +12,7 @@ func TestImportHorariosLinksUnverifiedTeacherIgnoringAccentsAndCase(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	p, err := st.CreateProfessor("JOSE ANGEL ABREGO MARTINEZ", "LMAD", "user", "", "jose-angel-abrego-martinez", false)
 	if err != nil {

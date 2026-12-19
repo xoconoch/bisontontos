@@ -37,7 +37,7 @@ func TestOpenEmptyDatabaseSetsSchemaVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st2.Close()
+	defer func() { _ = st2.Close() }()
 	if err := st2.DB.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestOpenMigratesUnversionedDatabaseAndThenSkipsRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st3.Close()
+	defer func() { _ = st3.Close() }()
 	if err := st3.DB.QueryRow(`SELECT would_take_again FROM reviews WHERE id=?`, reviewID).Scan(&take); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestOpenFromVersion1OnlyRunsRetentionIndexMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st2.Close()
+	defer func() { _ = st2.Close() }()
 	var version, take int
 	if err := st2.DB.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestOpenFromVersion1OnlyRunsRetentionIndexMigration(t *testing.T) {
 			var id, parent, notUsed int
 			var detail string
 			if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				t.Fatal(err)
 			}
 			if strings.Contains(detail, p.index) {
@@ -228,10 +228,10 @@ func TestOpenFromVersion1OnlyRunsRetentionIndexMigration(t *testing.T) {
 			}
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			t.Fatal(err)
 		}
-		rows.Close()
+		_ = rows.Close()
 		if !used {
 			t.Fatalf("la consulta %q no usa el índice %s", p.query, p.index)
 		}
@@ -245,7 +245,7 @@ func TestExerciseWritesStoreNormalizedNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	in := testExerciseInput("Ejercicio con número normalizado.")
 	in.Identification.NumerosEjercicio = []string{" 21 (A) "}

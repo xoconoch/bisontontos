@@ -56,7 +56,7 @@ func TestExercisesAPIFlow(t *testing.T) {
 		for i := range embs {
 			embs[i] = []float32{1, 0, 0, 0}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"embeddings": embs})
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": embs})
 	}))
 	defer ml.Close()
 

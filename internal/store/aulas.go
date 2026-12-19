@@ -19,7 +19,7 @@ func (s *Store) ReplaceSemesterSchedule(semester, sourceURL string, rooms []stri
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	importedAt := now()
 	_, err = tx.Exec(`INSERT INTO semesters (name, source_url, imported_at, is_active) VALUES (?,?,?,0)
@@ -97,7 +97,7 @@ func (s *Store) ListSemesters() ([]Semester, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []Semester{}
 	for rows.Next() {
 		var item Semester
@@ -134,7 +134,7 @@ func (s *Store) SetActiveSemester(name string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var exists int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM semesters WHERE name=?`, name).Scan(&exists); err != nil {
 		return err
@@ -188,7 +188,7 @@ func (s *Store) GetPublicAulas() (*AulasData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer sessionRows.Close()
+	defer func() { _ = sessionRows.Close() }()
 	for sessionRows.Next() {
 		var c ClassSession
 		if err := sessionRows.Scan(&c.Room, &c.Day, &c.StartMin, &c.EndMin, &c.Subject, &c.GroupName, &c.Teacher, &c.Modality); err != nil {
@@ -206,7 +206,7 @@ func (s *Store) GetPublicAulas() (*AulasData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer occRows.Close()
+	defer func() { _ = occRows.Close() }()
 	for occRows.Next() {
 		var c ClassSession
 		if err := occRows.Scan(&c.Room, &c.Day, &c.StartMin, &c.EndMin, &c.Note); err != nil {
@@ -239,7 +239,7 @@ func (s *Store) AulaScheduleMeta(semester string) (*AulaScheduleMeta, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer roomRows.Close()
+	defer func() { _ = roomRows.Close() }()
 	for roomRows.Next() {
 		var room string
 		if err := roomRows.Scan(&room); err != nil {
@@ -255,7 +255,7 @@ func (s *Store) AulaScheduleMeta(semester string) (*AulaScheduleMeta, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	daySet := map[int]bool{}
 	minStart := 24 * 60
 	maxEnd := 0

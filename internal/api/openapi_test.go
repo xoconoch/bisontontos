@@ -29,7 +29,7 @@ func TestOpenAPICoversAllRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	documented := map[string]bool{}
 	pathRe := regexp.MustCompile(`^  (/api\S*):\s*$`)
 	methodRe := regexp.MustCompile(`^    (get|post|put|patch|delete):\s*$`)

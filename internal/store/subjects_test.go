@@ -12,7 +12,7 @@ func TestMergeSubjectsPersistsAcrossImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	cleanName := "Introducción a la Geometría Algebráica"
 	badName := "INTRODUCCIÓN A LA GEOMETRÍA ALGE"
@@ -107,7 +107,7 @@ func TestProfessorCoursesFollowActiveSemester(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	prof, err := st.CreateProfessor("Ana Lopez", "", "official", "", "ana-lopez", true)
 	if err != nil {
@@ -146,7 +146,7 @@ func TestListProfessorsSubjectSearchUsesActiveSemester(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	current, err := st.CreateProfessor("Ana Actual", "", "official", "", "ana-actual", true)
 	if err != nil {
@@ -211,7 +211,7 @@ func TestListProfessorsSubjectSearchMatchesCanonicalAndAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	cleanName := "Introducción a la Geometría Algebráica"
 	badName := "INTRODUCCIÓN A LA GEOMETRÍA ALGE"
@@ -244,7 +244,7 @@ func TestCreateSubjectWithAliasesBackfillsFutureImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	cleanName := "Cálculo Variacional y Tensorial"
 	badName := "CÁLCULO VARIACIONAL Y TENSIORAL"

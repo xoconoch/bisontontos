@@ -72,7 +72,7 @@ func TestMultiNumberListReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	in := testExerciseInput(`Usa los problemas 1148–1150 y el problema 38.`)
 	in.Identification = ExerciseIdentification{NumerosEjercicio: []string{"1162"}, Seccion: "14", Capitulo: "3", TipoEjercicio: "regular"}
@@ -103,7 +103,7 @@ func TestIdentificationReferencesAndGroupedFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	newInput := func(num, katex string) ExerciseInput {
 		in := testExerciseInput(katex)

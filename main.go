@@ -242,7 +242,7 @@ func spaHandler(embedded fs.FS, liveDir string) http.Handler {
 		}
 		clean := path.Clean("/" + r.URL.Path)
 		rel := strings.TrimPrefix(clean, "/")
-		var content fs.FS = embedded
+		content := embedded
 		var ok bool
 		if liveDir != "" {
 			if st, err := os.Stat(liveDir); err == nil && st.IsDir() {
@@ -256,7 +256,7 @@ func spaHandler(embedded fs.FS, liveDir string) http.Handler {
 			if info, err := fs.Stat(content, rel); err == nil && !info.IsDir() {
 				f, err := content.Open(rel)
 				if err == nil {
-					defer f.Close()
+					defer func() { _ = f.Close() }()
 					if rel == "sw.js" || rel == "manifest.webmanifest" {
 						w.Header().Set("Cache-Control", "no-cache")
 					}

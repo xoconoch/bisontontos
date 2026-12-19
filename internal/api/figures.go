@@ -40,7 +40,7 @@ func (s *Server) handleUploadFigure(w http.ResponseWriter, r *http.Request) {
 		writeValidation(w, http.StatusBadRequest, map[string]string{"archivo": "falta la imagen"}, "falta el archivo de figura en el campo 'archivo'")
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, store.MaxFigureBytes+1))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "no se pudo leer el archivo")
@@ -75,7 +75,7 @@ func (s *Server) handleGetFigure(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "figura no encontrada")
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	modTime, _ := time.Parse(time.RFC3339, fig.CreatedAt)
 	w.Header().Set("Content-Type", fig.Mime)
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

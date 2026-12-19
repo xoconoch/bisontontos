@@ -57,7 +57,7 @@ func (s *Store) ListAPITokens() ([]APIToken, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []APIToken{}
 	for rows.Next() {
 		var t APIToken

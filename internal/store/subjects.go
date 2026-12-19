@@ -23,7 +23,7 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 	for rows.Next() {
 		var item AdminSubject
 		if err := rows.Scan(&item.ID, &item.Name, &item.NormalizedName, &item.ProfessorCount); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		item.Aliases = []string{}
@@ -31,10 +31,10 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 		out = append(out, item)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 
 	aliasRows, err := s.reader().Query(`SELECT subject_id, alias_normalized FROM subject_aliases ORDER BY alias_normalized`)
 	if err != nil {
@@ -44,7 +44,7 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 		var sid int64
 		var alias string
 		if err := aliasRows.Scan(&sid, &alias); err != nil {
-			aliasRows.Close()
+			_ = aliasRows.Close()
 			return nil, err
 		}
 		if idx, ok := index[sid]; ok {
@@ -52,10 +52,10 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 		}
 	}
 	if err := aliasRows.Err(); err != nil {
-		aliasRows.Close()
+		_ = aliasRows.Close()
 		return nil, err
 	}
-	aliasRows.Close()
+	_ = aliasRows.Close()
 
 	// Los conteos de cursos se calculan resolviendo cada curso contra las
 	// materias y alias vigentes, no solo por coincidencia textual.
@@ -67,16 +67,16 @@ func (s *Store) ListAdminSubjects() ([]AdminSubject, error) {
 	for courseRows.Next() {
 		var raw string
 		if err := courseRows.Scan(&raw); err != nil {
-			courseRows.Close()
+			_ = courseRows.Close()
 			return nil, err
 		}
 		rawCourses = append(rawCourses, raw)
 	}
 	if err := courseRows.Err(); err != nil {
-		courseRows.Close()
+		_ = courseRows.Close()
 		return nil, err
 	}
-	courseRows.Close()
+	_ = courseRows.Close()
 	courseCounts := map[int64]int{}
 	for _, raw := range rawCourses {
 		if sid, err := s.ResolveSubjectID(raw); err == nil {
@@ -101,7 +101,7 @@ func (s *Store) CreateSubject(name string, aliases []string) (*Subject, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var existing int64
 	err = tx.QueryRow(`SELECT id FROM subjects WHERE normalized_name=?`, norm).Scan(&existing)
@@ -160,7 +160,7 @@ func (s *Store) MergeSubjects(sourceID, targetID int64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var sourceNorm, targetNorm string
 	if err := tx.QueryRow(`SELECT normalized_name FROM subjects WHERE id=?`, sourceID).Scan(&sourceNorm); err != nil {
@@ -185,16 +185,16 @@ func (s *Store) MergeSubjects(sourceID, targetID int64) error {
 	for aliasRows.Next() {
 		var alias string
 		if err := aliasRows.Scan(&alias); err != nil {
-			aliasRows.Close()
+			_ = aliasRows.Close()
 			return err
 		}
 		aliases = append(aliases, alias)
 	}
 	if err := aliasRows.Err(); err != nil {
-		aliasRows.Close()
+		_ = aliasRows.Close()
 		return err
 	}
-	aliasRows.Close()
+	_ = aliasRows.Close()
 	for _, alias := range aliases {
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO subject_aliases (alias_normalized, subject_id) VALUES (?,?)`, alias, targetID); err != nil {
 			return err
@@ -217,16 +217,16 @@ func (s *Store) MergeSubjects(sourceID, targetID int64) error {
 	for profRows.Next() {
 		var pc profCount
 		if err := profRows.Scan(&pc.professorID, &pc.official, &pc.reviewCount); err != nil {
-			profRows.Close()
+			_ = profRows.Close()
 			return err
 		}
 		counts = append(counts, pc)
 	}
 	if err := profRows.Err(); err != nil {
-		profRows.Close()
+		_ = profRows.Close()
 		return err
 	}
-	profRows.Close()
+	_ = profRows.Close()
 	for _, pc := range counts {
 		if _, err := tx.Exec(`INSERT INTO professor_subjects (professor_id, subject_id, official_count, review_count)
 			VALUES (?,?,?,?)

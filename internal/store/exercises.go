@@ -329,7 +329,7 @@ func (s *Store) ensureEmbeddingSettingsColumns() error {
 		var name, typ string
 		var dflt sql.NullString
 		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		if name == "text_version" {
@@ -337,10 +337,10 @@ func (s *Store) ensureEmbeddingSettingsColumns() error {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	if hasVersion {
 		return nil
 	}
@@ -353,7 +353,7 @@ func (s *Store) resetEmbeddingIndex(dim int, model string, textVersion int) erro
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`DROP TABLE IF EXISTS exercise_vectors`); err != nil {
 		return err
 	}
@@ -371,16 +371,16 @@ func (s *Store) resetEmbeddingIndex(dim int, model string, textVersion int) erro
 	for rows.Next() {
 		var id, katex, summary, pedJSON string
 		if err := rows.Scan(&id, &katex, &summary, &pedJSON); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		updates = append(updates, hashUpdate{id: id, hash: contentHashOf(ExerciseSearchText(katex, summary, pedJSON))})
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	for _, u := range updates {
 		if _, err := tx.Exec(`UPDATE exercises SET content_hash=?, embedded_hash='' WHERE id=?`, u.hash, u.id); err != nil {
 			return err
@@ -612,16 +612,16 @@ func (s *Store) ensureExerciseColumns() error {
 			var dflt sql.NullString
 			var pk int
 			if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			cols[name] = true
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
-		rows.Close()
+		_ = rows.Close()
 		for _, col := range columns {
 			if cols[col[0]] {
 				continue
@@ -658,7 +658,7 @@ func tableHasColumn(q sqlQueryer, table, column string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -699,7 +699,7 @@ func (s *Store) migrateExerciseNumbers() error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS exercise_numbers (
 		exercise_id TEXT NOT NULL REFERENCES exercises(id) ON DELETE CASCADE,
 		numero TEXT NOT NULL,
@@ -726,16 +726,16 @@ func (s *Store) migrateExerciseNumbers() error {
 		for rows.Next() {
 			var item legacyNumber
 			if err := rows.Scan(&item.id, &item.numero); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			legacy = append(legacy, item)
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
-		rows.Close()
+		_ = rows.Close()
 		for _, item := range legacy {
 			n := strings.TrimSpace(item.numero)
 			if n == "" {
@@ -775,16 +775,16 @@ func (s *Store) migrateExerciseNumbers() error {
 	for rows.Next() {
 		var r numberRow
 		if err := rows.Scan(&r.exerciseID, &r.numero, &r.normalized, &r.orden); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		all = append(all, r)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	for _, r := range all {
 		norm := normalizeReferenceNumber(r.numero)
 		if norm == r.normalized {
@@ -927,7 +927,7 @@ func (s *Store) CreateExercise(in ExerciseInput) (*Exercise, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	res, err := tx.Exec(`INSERT INTO exercises (
 		id, external_id, typst, katex, summary, pedagogical_json, authors, title, edition, publisher, year, locator, url,
 		license, license_url, original_language, attribution,
@@ -1078,7 +1078,7 @@ func (s *Store) UpdateExercise(id string, in ExerciseInput) (*Exercise, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if hash != current.ContentHash {
 		if err := s.deleteVectorTx(tx, id, dim); err != nil {
@@ -1164,7 +1164,7 @@ func (s *Store) DeleteExercise(id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var rowid int64
 	if err := tx.QueryRow(`SELECT rowid FROM exercises WHERE id=?`, id).Scan(&rowid); err != nil {
 		return err
@@ -1214,7 +1214,7 @@ func (s *Store) ListPendingEmbeddings(limit int) ([]PendingEmbedding, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []PendingEmbedding{}
 	for rows.Next() {
 		var p PendingEmbedding
@@ -1244,7 +1244,7 @@ func (s *Store) SetExerciseEmbedding(id, contentHash string, vec []float32) erro
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var currentHash string
 	var rowid int64
@@ -1332,12 +1332,6 @@ type embeddingStats struct {
 	sum   []float64
 }
 
-func (s embeddingStats) clone() embeddingStats {
-	out := embeddingStats{count: s.count, sum: make([]float64, len(s.sum))}
-	copy(out.sum, s.sum)
-	return out
-}
-
 func (s *embeddingStats) add(vec []float32, delta int64) {
 	for i := range s.sum {
 		if i < len(vec) {
@@ -1389,7 +1383,7 @@ func (s *Store) writeStats(count int64, sum []float64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err := writeStatsTx(tx, embeddingStats{count: count, sum: sum}); err != nil {
 		return err
 	}
@@ -1566,7 +1560,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			var c vectorCandidate
 			var blob []byte
 			if err := rows.Scan(&c.rowid, &c.distance, &blob); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return nil, 0, err
 			}
 			if opts.Mode != "raw" {
@@ -1576,10 +1570,10 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			candidates = append(candidates, c)
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, 0, err
 		}
-		rows.Close()
+		_ = rows.Close()
 
 		if len(candidates) == 0 {
 			return []ExerciseResult{}, 0, nil
@@ -1595,16 +1589,16 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			var rid int64
 			var id string
 			if err := idRows.Scan(&rid, &id); err != nil {
-				idRows.Close()
+				_ = idRows.Close()
 				return nil, 0, err
 			}
 			rowidToID[rid] = id
 		}
 		if err := idRows.Err(); err != nil {
-			idRows.Close()
+			_ = idRows.Close()
 			return nil, 0, err
 		}
-		idRows.Close()
+		_ = idRows.Close()
 
 		filtered := candidates[:0]
 		for _, c := range candidates {
@@ -1631,7 +1625,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 	}
 	stats, err := readStatsTx(tx, dim)
 	if err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return nil, 0, err
 	}
 	var refs [][]float64
@@ -1652,7 +1646,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			}
 			refs, err = loadHubnessRefsTx(tx, dim, mean)
 			if err != nil {
-				tx.Rollback()
+				_ = tx.Rollback()
 				return nil, 0, err
 			}
 		}
@@ -1697,7 +1691,7 @@ func (s *Store) SearchExercisesPage(opts ExerciseSearchOptions) ([]ExerciseResul
 			c.outDist = 1 - c.rawCos
 		}
 	}
-	tx.Rollback()
+	_ = tx.Rollback()
 
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].relevance == candidates[j].relevance {
@@ -1772,7 +1766,7 @@ func (s *Store) loadVectorCandidatesExact(queryVec []float32, allowedIDs map[str
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var out []vectorCandidate
 		for rows.Next() {
 			var rowid int64
@@ -1873,16 +1867,16 @@ func (s *Store) getExerciseVectorsByIDs(ids []string) (map[string][]float32, err
 			var id string
 			var blob []byte
 			if err := rows.Scan(&id, &blob); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return nil, err
 			}
 			out[id] = decodeF32(blob)
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
 	return out, nil
 }
@@ -2034,16 +2028,16 @@ func loadHubnessRefsTx(tx *sql.Tx, dim int, mean []float64) ([][]float64, error)
 	for rows.Next() {
 		var rid int64
 		if err := rows.Scan(&rid); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		rowids = append(rowids, rid)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 	if len(rowids) == 0 {
 		return nil, nil
 	}
@@ -2111,7 +2105,7 @@ func (s *Store) GetExerciseVector(id string) ([]float32, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	vec, err := getVectorTx(tx, rowid, dim)
 	if err != nil {
 		return nil, err
@@ -2151,16 +2145,16 @@ func (s *Store) RebuildEmbeddingStats() error {
 	for rows.Next() {
 		var blob []byte
 		if err := rows.Scan(&blob); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		stats.add(decodeF32(blob), 1)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	return s.writeStats(stats.count, stats.sum)
 }
 

@@ -37,7 +37,7 @@ func moderateComment(text string) string {
 		return "no incluyas numeros telefonicos en la reseña"
 	}
 	words := strings.FieldsFunc(low, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r == 'á' || r == 'é' || r == 'í' || r == 'ó' || r == 'ú' || r == 'ñ')
+		return (r < 'a' || r > 'z') && r != 'á' && r != 'é' && r != 'í' && r != 'ó' && r != 'ú' && r != 'ñ'
 	})
 	set := map[string]bool{}
 	for _, w := range words {

@@ -71,7 +71,7 @@ func TestImportHorariosSessionsAndActiveSemester(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	empty, err := st.GetPublicAulas()
 	if err != nil {

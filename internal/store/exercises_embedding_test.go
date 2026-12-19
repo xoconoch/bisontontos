@@ -78,13 +78,13 @@ func TestEmbeddingTextVersionForcesReembed(t *testing.T) {
 	if _, err := st.DB.Exec(`UPDATE embedding_settings SET text_version=1 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	st.DB.Close()
+	_ = st.DB.Close()
 
 	st2, err := Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st2.DB.Close()
+	defer func() { _ = st2.DB.Close() }()
 	got, err := st2.GetExercise(ex.ID)
 	if err != nil {
 		t.Fatal(err)

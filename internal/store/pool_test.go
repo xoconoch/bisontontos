@@ -39,7 +39,7 @@ func TestReadPoolSizeFromEnv(t *testing.T) {
 func TestPoolsApplyPragmasToEveryConnection(t *testing.T) {
 	ctx := context.Background()
 	st := openPoolTestStore(t)
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	if st.readDB == nil || st.readDB == st.DB {
 		t.Fatal("se esperaban pools separados para escritura y lectura")
@@ -114,7 +114,7 @@ func TestPoolsApplyPragmasToEveryConnection(t *testing.T) {
 
 func TestReaderServesWhileWriterTransactionIsOpen(t *testing.T) {
 	st := openPoolTestStore(t)
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	res, err := st.DB.Exec(`INSERT INTO professors (slug, name, normalized_name, verified, department, origin, created_at, updated_at)
 		VALUES ('prof', 'Original', 'original', 0, '', 'user', ?, ?)`, now(), now())
@@ -127,7 +127,7 @@ func TestReaderServesWhileWriterTransactionIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`UPDATE professors SET name='Cambiado' WHERE id=?`, profID); err != nil {
 		t.Fatal(err)
 	}

@@ -222,7 +222,7 @@ func (s *Server) handleSimilarExercises(w http.ResponseWriter, r *http.Request) 
 }
 
 func decodeBodyLimited(r *http.Request, maxBytes int64) ([]byte, error) {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	return io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
 }
 

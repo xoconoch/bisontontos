@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -361,10 +360,6 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, map[string]any{"id": id, "estado": "abierta"})
-}
-
-func round2(v float64) float64 {
-	return math.Round(v*100) / 100
 }
 
 func (s *Server) handleRecentReviews(w http.ResponseWriter, r *http.Request) {

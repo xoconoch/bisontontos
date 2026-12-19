@@ -32,7 +32,7 @@ func TestWorkerEmbedsPendingExercises(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 	ex, err := st.CreateExercise(store.ExerciseInput{
 		Typst: "Resuelve $x$",
 		Katex: "Resuelve \\(x\\).",

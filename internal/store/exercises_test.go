@@ -47,7 +47,7 @@ func TestExerciseLifecycleAndVectorSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	vecs := [][]float32{
 		{1, 0, 0, 0},
@@ -147,14 +147,14 @@ func TestChangingModelInvalidatesVectors(t *testing.T) {
 	if err := st.SetExerciseEmbedding(ex.ID, contentHashOf(EmbeddingText(in.Katex)), []float32{1, 0, 0, 0}); err != nil {
 		t.Fatal(err)
 	}
-	st.DB.Close()
+	_ = st.DB.Close()
 
 	t.Setenv("EMBEDDING_MODEL", "model-b")
 	st2, err := Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st2.DB.Close()
+	defer func() { _ = st2.DB.Close() }()
 	got, err := st2.GetExercise(ex.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +175,7 @@ func TestAPITokenLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 	plain, tok, err := st.CreateAPIToken("pusher", "ejercicios:escribir")
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestHybridLexicalBoostsExactTopic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	inductionInput := testExerciseInput("Demuestra por inducción matemática que la suma es correcta.")
 	otherInput := testExerciseInput("Se descarga grava formando un montículo cónico.")
@@ -253,7 +253,7 @@ func TestSummaryAndPedagogicalEnrichment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	in := testExerciseInput("Calcula el valor de una expresión numérica.")
 	in.Summary = "Ejercicio de inducción matemática para demostrar una suma."

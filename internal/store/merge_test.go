@@ -10,7 +10,7 @@ func TestMergeKeepsMultipleMisProfesoresSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	target, err := st.CreateProfessor("Profesor Verificado", "", "official", "100", "profesor-verificado", true)
 	if err != nil {

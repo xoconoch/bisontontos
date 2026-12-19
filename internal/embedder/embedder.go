@@ -112,7 +112,7 @@ func (c *Client) embed(ctx context.Context, texts []string, inputType string) ([
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return nil, fmt.Errorf("servicio de embeddings respondió %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))

@@ -22,7 +22,7 @@ func TestAulaReportsAndOccupanciesFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 	seedSemester(t, st, "ene-jun-2027", "101", 1, 420, 480)
 
 	// First report creates a pending row.

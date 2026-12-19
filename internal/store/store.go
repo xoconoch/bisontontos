@@ -233,59 +233,59 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	if err := db.Ping(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	s := &Store{DB: db, FiguresDir: filepath.Join(filepath.Dir(path), "figuras")}
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	baseline := version < 1
 	if baseline {
 		if err := s.migrate(); err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, err
 		}
 		if err := s.migrateExercises(); err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, err
 		}
 	}
 	if version < 2 {
 		if err := s.migrateRetentionIndexes(); err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, err
 		}
 	}
 	if version < 3 {
 		if err := s.migrateDumpState(); err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, err
 		}
 	}
 	if err := s.ensureEmbeddingIndex(baseline); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	if version < schemaVersion {
 		if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, err
 		}
 	}
 	rdb, err := sql.Open("sqlite", sqliteDSN(path,
 		"_busy_timeout=5000&_foreign_keys=on&_query_only=1"))
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	rdb.SetMaxOpenConns(readConns)
 	rdb.SetMaxIdleConns(readConns)
 	if err := rdb.Ping(); err != nil {
-		rdb.Close()
-		db.Close()
+		_ = rdb.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	s.readDB = rdb
@@ -551,7 +551,7 @@ func (s *Store) repairImportedTakeAgain() error {
 		var id int64
 		var tagsJSON string
 		if err := rows.Scan(&id, &tagsJSON); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		var tags []string
@@ -574,10 +574,10 @@ func (s *Store) repairImportedTakeAgain() error {
 		fixes = append(fixes, fix{id: id, take: take})
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	if len(fixes) == 0 {
 		return nil
 	}
@@ -585,17 +585,17 @@ func (s *Store) repairImportedTakeAgain() error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	stmtSet, err := tx.Prepare(`UPDATE reviews SET would_take_again=1 WHERE id=?`)
 	if err != nil {
 		return err
 	}
-	defer stmtSet.Close()
+	defer func() { _ = stmtSet.Close() }()
 	stmtClear, err := tx.Prepare(`UPDATE reviews SET would_take_again=NULL WHERE id=?`)
 	if err != nil {
 		return err
 	}
-	defer stmtClear.Close()
+	defer func() { _ = stmtClear.Close() }()
 	for _, f := range fixes {
 		if f.take == nil {
 			if _, err := stmtClear.Exec(f.id); err != nil {
@@ -621,7 +621,7 @@ func (s *Store) RecentImports(limit int) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []map[string]any
 	for rows.Next() {
 		var id int64
@@ -740,17 +740,17 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 		var id int64
 		var name, norm string
 		if err := rows.Scan(&id, &name, &norm); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		subjectNames[id] = name
 		subjectByName[norm] = id
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 
 	subjectByAlias := map[string]int64{}
 	aliasesBySubject := map[int64][]string{}
@@ -762,17 +762,17 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 		var alias string
 		var id int64
 		if err := rows.Scan(&alias, &id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		subjectByAlias[alias] = id
 		aliasesBySubject[id] = append(aliasesBySubject[id], alias)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 
 	courseMatches := map[string]bool{}
 	matched := map[int64]bool{}
@@ -784,7 +784,7 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 		var professorID int64
 		var raw string
 		if err := rows.Scan(&professorID, &raw); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		match, seen := courseMatches[raw]
@@ -815,10 +815,10 @@ func (s *Store) activeSubjectProfessorIDs(query string) ([]int64, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return nil, err
 	}
-	rows.Close()
+	_ = rows.Close()
 
 	ids := make([]int64, 0, len(matched))
 	for id := range matched {
@@ -848,9 +848,10 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 		}
 		where = append(where, `(`+strings.Join(conditions, " OR ")+`)`)
 	}
-	if f.Verified == "verified" {
+	switch f.Verified {
+	case "verified":
 		where = append(where, "p.verified=1")
-	} else if f.Verified == "unverified" {
+	case "unverified":
 		where = append(where, "p.verified=0")
 	}
 	whereSQL := strings.Join(where, " AND ")
@@ -879,7 +880,7 @@ func (s *Store) ListProfessors(f ProfessorFilter) ([]Professor, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Professor
 	for rows.Next() {
 		p, err := scanProfessorWithStats(rows)
@@ -936,16 +937,16 @@ func (s *Store) attachCourses(p *Professor) error {
 	for rows.Next() {
 		var c Course
 		if err := rows.Scan(&c.ID, &c.Subject, &c.GroupName, &c.Semester, &c.Schedule, &c.Modality); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		p.Courses = append(p.Courses, c)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	for i := range p.Courses {
 		if sid, err := s.ResolveSubjectID(p.Courses[i].Subject); err == nil {
 			_ = s.reader().QueryRow(`SELECT name FROM subjects WHERE id=?`, sid).Scan(&p.Courses[i].CanonicalSubject)
@@ -961,7 +962,7 @@ func (s *Store) attachSubjects(p *Professor) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var ps ProfessorSubject
 		if err := rows.Scan(&ps.SubjectID, &ps.Name, &ps.OfficialCount, &ps.ReviewCount); err != nil {
@@ -978,7 +979,7 @@ func (s *Store) ProfessorByNormalized(norm string) ([]Professor, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Professor
 	for rows.Next() {
 		p, err := scanProfessorWithStats(rows)
@@ -1012,7 +1013,7 @@ func (s *Store) FindAllProfessorsLight() ([]Professor, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Professor
 	for rows.Next() {
 		p, err := scanProfessor(rows)
@@ -1077,7 +1078,7 @@ func (s *Store) MergeProfessors(targetID, sourceID int64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var sourceMis sql.NullString
 	if err := tx.QueryRow(`SELECT misprofesores_id FROM professors WHERE id=?`, sourceID).Scan(&sourceMis); err != nil {
 		return err
@@ -1135,7 +1136,7 @@ func (s *Store) ListReviews(professorID int64, includeHidden bool) ([]Review, er
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	reviews, err := scanReviews(rows)
 	if err != nil {
 		return nil, err
@@ -1202,7 +1203,7 @@ func (s *Store) ListAllReviews(status string, limit int) ([]Review, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Review
 	for rows.Next() {
 		var r Review
@@ -1232,7 +1233,7 @@ func (s *Store) RecentReviews(limit int) ([]Review, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Review
 	for rows.Next() {
 		var r Review
@@ -1379,7 +1380,7 @@ func (s *Store) ListReports(status string) ([]Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Report
 	for rows.Next() {
 		var r Report
@@ -1415,7 +1416,7 @@ func (s *Store) ListRequests() ([]Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Request
 	for rows.Next() {
 		var r Request
@@ -1453,7 +1454,7 @@ func (s *Store) ListPendingLinks() ([]PendingLink, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []PendingLink
 	for rows.Next() {
 		var p PendingLink
@@ -1475,7 +1476,7 @@ func (s *Store) ResolvePendingLink(id int64, professorID int64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var misID string
 	var placeholderID sql.NullInt64
 	if err := tx.QueryRow(`SELECT misprofesores_id, professor_id FROM pending_links WHERE id=?`, id).Scan(&misID, &placeholderID); err != nil {
@@ -1559,7 +1560,7 @@ func (s *Store) ListDepartments() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var d string
@@ -1582,7 +1583,7 @@ func (s *Store) ListSubjects() ([]Subject, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Subject
 	for rows.Next() {
 		var sub Subject
@@ -1624,16 +1625,16 @@ func (s *Store) SyncOfficialSubjects(professorID int64) error {
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		raws = append(raws, raw)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	counts := map[int64]int{}
 	for _, raw := range raws {
 		sid, err := s.ResolveSubjectID(raw)
@@ -1653,7 +1654,7 @@ func (s *Store) SyncOfficialSubjects(professorID int64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`UPDATE professor_subjects SET official_count=0 WHERE professor_id=?`, professorID); err != nil {
 		return err
 	}
@@ -1692,7 +1693,7 @@ func (s *Store) SetMisProfesoresID(id int64, misID string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`INSERT INTO professor_sources (misprofesores_id, professor_id, candidate_name, created_at)
 		SELECT ?, ?, name, ? FROM professors WHERE id=?
 		ON CONFLICT(misprofesores_id) DO UPDATE SET professor_id=excluded.professor_id`, misID, id, now(), id); err != nil {
@@ -1730,7 +1731,7 @@ func (s *Store) RecentImportsByKinds(kinds []string, limit int) ([]map[string]an
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []map[string]any{}
 	for rows.Next() {
 		var id int64

@@ -60,7 +60,7 @@ func FetchMisProfesoresList(ctx context.Context, client *http.Client) ([]MPTeach
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func fetchHTML(ctx context.Context, client *http.Client, url string) (string, er
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		return "", fmt.Errorf("http %d en %s", resp.StatusCode, url)
 	}

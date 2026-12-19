@@ -67,7 +67,7 @@ func (s *Store) ListAulaReports(status string, limit int) ([]AulaReport, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []AulaReport{}
 	for rows.Next() {
 		r, err := scanAulaReport(rows)
@@ -121,7 +121,7 @@ func (s *Store) ApproveAulaReport(id int64, room string, day, startMin, endMin i
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var semester, status string
 	if err := tx.QueryRow(`SELECT semester, status FROM aula_reports WHERE id=?`, id).Scan(&semester, &status); err != nil {
@@ -195,7 +195,7 @@ func (s *Store) ListAulaOccupancies() ([]AulaOccupancy, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []AulaOccupancy{}
 	for rows.Next() {
 		o, err := scanAulaOccupancy(rows)

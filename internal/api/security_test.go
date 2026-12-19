@@ -128,8 +128,11 @@ func TestClientIPOnlyTrustsConfiguredProxy(t *testing.T) {
 
 func TestRateLimiterBoundedAndWindow(t *testing.T) {
 	rl := newRateLimiter(3)
-	if !rl.allow("a", 2, time.Hour) || !rl.allow("a", 2, time.Hour) {
-		t.Fatal("expected first two attempts to pass")
+	if !rl.allow("a", 2, time.Hour) {
+		t.Fatal("expected first attempt to pass")
+	}
+	if !rl.allow("a", 2, time.Hour) {
+		t.Fatal("expected second attempt to pass")
 	}
 	if rl.allow("a", 2, time.Hour) {
 		t.Fatal("expected third attempt within window to be denied")

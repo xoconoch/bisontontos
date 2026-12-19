@@ -88,7 +88,7 @@ func (s *Service) ghDo(ctx context.Context, method, path string, body, out any) 
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return resp.StatusCode, err
@@ -117,10 +117,6 @@ func gitBlobSHA(data []byte) string {
 
 func repoPath(repo string, suffix string) string {
 	return "/repos/" + repo + suffix
-}
-
-func branchRefURL(branch string) string {
-	return "/git/refs/heads/" + url.PathEscape(branch)
 }
 
 func (s *Service) uploadSnapshot(ctx context.Context, snap *Snapshot, message string) (Result, error) {

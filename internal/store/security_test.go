@@ -11,7 +11,7 @@ func TestConsumeTOTPStepPreventsReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	ok, err := st.ConsumeTOTPStep(100)
 	if err != nil || !ok {
@@ -36,7 +36,7 @@ func TestCleanupRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	old := time.Now().UTC().AddDate(0, 0, -200).Format(time.RFC3339)
 	recent := now()

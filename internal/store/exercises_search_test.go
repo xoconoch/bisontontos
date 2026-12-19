@@ -13,7 +13,7 @@ func newSearchTestStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.DB.Close() })
+	t.Cleanup(func() { _ = st.DB.Close() })
 	return st
 }
 

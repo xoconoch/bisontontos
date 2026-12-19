@@ -23,7 +23,7 @@ func (s *Store) syncExerciseFTS() error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`DELETE FROM exercise_fts`); err != nil {
 		return err
 	}
@@ -41,16 +41,16 @@ func (s *Store) syncExerciseFTS() error {
 	for rows.Next() {
 		var r row
 		if err := rows.Scan(&r.rowid, &r.katex, &r.summary, &r.ped); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		all = append(all, r)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
-	rows.Close()
+	_ = rows.Close()
 	for _, r := range all {
 		if err := insertFTS(tx, r.rowid, exerciseIndexText(r.katex, r.summary, r.ped)); err != nil {
 			return err
@@ -192,7 +192,7 @@ func (s *Store) searchLexicalHits(raw string, limit int) ([]lexicalHit, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var hits []lexicalHit
 	for rows.Next() {
 		var id, text string

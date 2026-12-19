@@ -14,7 +14,7 @@ func TestMultiNumberExerciseFiltersAndReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 
 	makeInput := func(nums []string, katex string) ExerciseInput {
 		in := testExerciseInput(katex)
@@ -196,7 +196,7 @@ INSERT INTO exercises (
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB.Close()
+	defer func() { _ = st.DB.Close() }()
 	for _, table := range []string{"exercises", "exercise_meta"} {
 		has, err := tableHasColumn(st.DB, table, "numero_ejercicio")
 		if err != nil {
