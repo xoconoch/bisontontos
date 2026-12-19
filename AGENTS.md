@@ -16,6 +16,16 @@
 
   La imagen se construye automáticamente la primera vez (`docker/dev.Dockerfile`). Para reconstruirla usa `make dev-build` o `DEV_REBUILD=1 ./scripts/dev.sh ...`.
 - **Externa limitaciones del sandbox de inmediato.** En general, cualquier limitación que imponga el sandbox y que no permita continuar con el trabajo debe comunicarse al usuario de inmediato para que este decida si se levanta o no la limitación. No intentes workarounds por tu cuenta.
+- **Levanta un contenedor Docker fresco al finalizar cada tarea.** Antes de responder, construye una imagen nueva con los cambios y arranca un contenedor nuevo para que el usuario pueda evaluar el resultado (reemplaza cualquier contenedor anterior que use el puerto 8080). Usa el `Dockerfile` de producción y monta `./bisontontos_data:/data` con `.env`:
+
+  ```sh
+  docker build -t bisontontos:eval .
+  docker ps -q --filter "publish=8080" | xargs -r docker rm -f
+  docker rm -f bisontontos-eval 2>/dev/null || true
+  docker run -d --name bisontontos-eval --restart unless-stopped \
+    --user "$(id -u):$(id -g)" -p 8080:8080 --env-file .env \
+    -v "$PWD/bisontontos_data:/data" bisontontos:eval
+  ```
 
 ## Uso de `scripts/dev.sh`
 
