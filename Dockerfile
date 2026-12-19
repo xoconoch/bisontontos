@@ -3,7 +3,7 @@ ARG VERSION=1.5.2
 FROM node:24-alpine AS frontend
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
 RUN npm run build
 
@@ -13,9 +13,12 @@ WORKDIR /src
 RUN apk add --no-cache ca-certificates upx
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
+# Solo fuentes Go; los cambios de frontend no deben invalidar estas capas.
+COPY *.go ./
+COPY internal ./internal
 COPY --from=frontend /src/web/build ./web/build
-RUN CGO_ENABLED=0 go build -tags nodynamic -buildvcs=false -ldflags="-s -w -X main.version=${VERSION}" -o /out/bisontontos . \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -tags nodynamic -buildvcs=false -ldflags="-s -w -X main.version=${VERSION}" -o /out/bisontontos . \
     && upx --lzma -9 /out/bisontontos \
     && mkdir -p /out/data /out/tmp \
     && chown 10001:10001 /out/data \
