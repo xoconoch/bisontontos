@@ -1,5 +1,5 @@
 <script>
-  import { run, preventDefault, createBubbler } from 'svelte/legacy';
+  import { preventDefault, createBubbler } from 'svelte/legacy';
 
   const bubble = createBubbler();
   import { onMount, onDestroy, tick } from 'svelte';
@@ -56,8 +56,6 @@
   let draftVerified = $state('');
   let addOpen = $state(false);
 
-  let sentinel = $state(null);
-  let observer = null;
   let scrollRestoreTimer = null;
   let leavingViaCard = false;
 
@@ -293,24 +291,6 @@
     search(false);
   }
 
-  function attachObserver() {
-    if (observer || !sentinel) return;
-    observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) loadMore();
-      },
-      { rootMargin: '320px 0px' }
-    );
-    observer.observe(sentinel);
-  }
-
-  function detachObserver() {
-    if (observer) {
-      observer.disconnect();
-      observer = null;
-    }
-  }
-
   function onCardClick() {
     leavingViaCard = true;
     commitRecent();
@@ -352,7 +332,6 @@
     clearTimeout(searchTimer);
     clearTimeout(blurTimer);
     clearTimeout(scrollRestoreTimer);
-    detachObserver();
     if (abortCtrl) abortCtrl.abort();
     if (typeof window !== 'undefined') {
       if (leavingViaCard) saveMemory(false);
@@ -367,12 +346,6 @@
   let canLoadMore = $derived(firstLoadDone && !loading && !loadingMore && items.length < total && !moreError && !error);
   let resultLabel = $derived(loading && !items.length ? 'Buscando…' : `${total} ${total === 1 ? 'profesor' : 'profesores'}`);
   let showRecent = $derived(searchFocused && !q.trim() && recentSearches.length > 0);
-  run(() => {
-    if (typeof window !== 'undefined') {
-      if (canLoadMore && sentinel) attachObserver();
-      else detachObserver();
-    }
-  });
 </script>
 
 <svelte:head><title>Bisontontos | FCFM UANL</title></svelte:head>
@@ -505,20 +478,15 @@
     </div>
 
     {#if items.length > 0 && items.length < total}
-      <div class="load-more-zone" bind:this={sentinel}>
-        {#if loadingMore}
-          <div class="load-more-loading" role="status">
-            <span class="spinner" aria-hidden="true"></span>
-            Cargando más…
-          </div>
-        {:else if moreError}
+      <div class="more-wrap">
+        {#if moreError}
           <div class="error-box inline-error">
             <span>{moreError}</span>
             <button class="btn dark small" type="button" onclick={retry}>Reintentar</button>
           </div>
         {:else}
-          <button class="btn dark load-more-btn" type="button" onclick={loadMore}>
-            Cargar más · {items.length} de {total}
+          <button class="btn aqua" type="button" disabled={loadingMore} onclick={loadMore}>
+            {loadingMore ? 'Cargando…' : 'Cargar más'}
           </button>
         {/if}
       </div>
@@ -527,14 +495,14 @@
     {/if}
   {/if}
   <div class="cta-spacer" aria-hidden="true"></div>
+  <div class="add-cta">
+    <button class="btn cta-add" type="button" onclick={() => (addOpen = true)}>
+      <Icon name="plus" size={19} strokeWidth={2.4} />
+      Agregar profesor
+    </button>
+  </div>
+  <div class="cta-spacer-end" aria-hidden="true"></div>
 </PullToRefresh>
-
-<div class="add-cta">
-  <button class="btn cta-add" type="button" onclick={() => (addOpen = true)}>
-    <Icon name="plus" size={19} strokeWidth={2.4} />
-    Agregar profesor
-  </button>
-</div>
 
 <AddProfessorSheet open={addOpen} on:close={() => (addOpen = false)} on:created={() => search(true)} />
 
@@ -667,17 +635,18 @@
   }
 
   .add-cta {
-    position: fixed;
-    left: 0;
-    right: 0;
+    position: sticky;
     bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
     z-index: 40;
     display: flex;
     justify-content: center;
+    margin: 0 calc(-1 * clamp(16px, 3vw, 36px));
     padding: 9px 14px;
     background: linear-gradient(180deg, rgba(226, 169, 180, 0) 0%, rgba(216, 148, 163, 0.92) 35%, #d48d9b 100%);
     pointer-events: none;
   }
+
+  .cta-spacer-end { height: 0; }
 
   .cta-add {
     pointer-events: auto;
@@ -807,32 +776,16 @@
 
   .prof-name .badge { margin-left: 5px; vertical-align: 1px; }
 
-  .load-more-zone {
+  .more-wrap {
     display: flex;
     justify-content: center;
+    margin-top: 2px;
     padding: 10px 0 4px;
-    min-height: 52px;
   }
 
-  .load-more-btn { min-height: 46px; min-width: 220px; }
-
-  .load-more-loading {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 46px;
-    font-size: 0.86rem;
-    font-weight: 600;
-    color: #4f3038;
-  }
-
-  .spinner {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    border: 2.5px solid rgba(79, 48, 56, 0.25);
-    border-top-color: #7a1046;
-    animation: spin 0.75s linear infinite;
+  .more-wrap .btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
   }
 
   .list-end {
@@ -950,7 +903,6 @@
   }
   .filter-actions .btn { min-height: 48px; }
 
-  @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes shimmer {
     0% { background-position: 200% 0; }
     100% { background-position: -200% 0; }
@@ -958,9 +910,9 @@
 
   @media (min-width: 861px) {
     .add-cta {
-      left: auto;
-      right: max(20px, calc((100vw - 940px) / 2 + 24px));
       bottom: 22px;
+      justify-content: flex-end;
+      margin: 0;
       padding: 0;
       background: none;
     }
@@ -971,6 +923,7 @@
       border-radius: 12px;
     }
     .cta-spacer { height: 0; }
+    .cta-spacer-end { height: 10px; }
   }
 
   @media (max-width: 860px) {
@@ -983,7 +936,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .spinner { animation-duration: 2s; }
     .skeleton { animation: none; }
   }
 </style>
