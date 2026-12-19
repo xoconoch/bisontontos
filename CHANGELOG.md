@@ -2,6 +2,20 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.5.3] - 2026-12-19
+
+### Página de profesor
+- Las reseñas comparten un solo fondo uniforme con separadores internos, en lugar de tarjetas independientes.
+- La cabecera muestra la verificación como una palomita accesible junto al nombre y mueve el botón «Compartir» debajo del título.
+- La calificación gana protagonismo con escala `/10` sobre una mancha pixelada, sin tarjeta ni título «Calificación».
+
+### Docker y desarrollo
+- El `Dockerfile` copia solo fuentes Go en la etapa de backend y usa cachés de compilación para npm y Go, manteniendo el mismo tamaño de imagen.
+- `AGENTS.md` documenta levantar un contenedor Docker fresco al terminar cada tarea.
+
+### Versión
+- Versión `1.5.3`.
+
 ## [1.5.2] - 2026-12-19
 
 ### Pie de página y navegación
