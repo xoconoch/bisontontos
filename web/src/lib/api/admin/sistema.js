@@ -24,3 +24,6 @@ export function crearToken(payload) {
 export function revocarToken(id) {
   return api(`/admin/tokens/${id}`, { method: 'DELETE' });
 }
+export function subirDump() {
+  return api('/admin/dump', { method: 'POST' });
+}

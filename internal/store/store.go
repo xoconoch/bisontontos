@@ -199,7 +199,7 @@ type PendingLink struct {
 // schemaVersion identifica el estado de esquema/datos ya migrado. Las
 // migraciones costosas se ejecutan una sola vez; los arranques posteriores
 // solo verifican la configuración del índice de embeddings.
-const schemaVersion = 2
+const schemaVersion = 3
 
 func readPoolSize() (int, error) {
 	raw := strings.TrimSpace(os.Getenv("DB_READ_CONNS"))
@@ -255,6 +255,12 @@ func Open(path string) (*Store, error) {
 	}
 	if version < 2 {
 		if err := s.migrateRetentionIndexes(); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if version < 3 {
+		if err := s.migrateDumpState(); err != nil {
 			db.Close()
 			return nil, err
 		}

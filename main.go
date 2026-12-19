@@ -30,7 +30,7 @@ import (
 var embeddedWeb embed.FS
 
 // version se puede sobrescribir en compilación con -ldflags "-X main.version=...".
-var version = "1.5.0"
+var version = "1.5.1"
 
 const (
 	retentionInitialDelay = 5 * time.Minute
@@ -87,6 +87,15 @@ func main() {
 		defer close(cleanupDone)
 		retentionCleanupLoop(ctx, st, retentionDays, retentionInitialDelay, retentionInterval)
 	}()
+	dumpDone := make(chan struct{})
+	if srv.Dump != nil && srv.Dump.Enabled() {
+		go func() {
+			defer close(dumpDone)
+			srv.Dump.RunLoop(ctx, log.Printf)
+		}()
+	} else {
+		close(dumpDone)
+	}
 
 	addr := ":" + port
 	log.Printf("Bisontontos v%s escuchando en http://localhost%s", version, addr)
@@ -119,6 +128,7 @@ func main() {
 	stop()
 	<-workerDone
 	<-cleanupDone
+	<-dumpDone
 	if err := st.Close(); err != nil {
 		log.Printf("error al cerrar la base de datos: %v", err)
 	}

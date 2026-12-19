@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"bisontontos/internal/dump"
 	"bisontontos/internal/embedder"
 	"bisontontos/internal/importer"
 	"bisontontos/internal/store"
@@ -58,6 +59,7 @@ type Server struct {
 	TOTPIssuer      string
 	TOTPAccount     string
 	ML              *embedder.Client
+	Dump            *dump.Service
 
 	clientIPHeader string
 	trustedProxies []*net.IPNet
@@ -176,6 +178,9 @@ func NewServer(st *store.Store) (*Server, error) {
 		sessionTTL:      adminSessionTTL,
 		now:             time.Now,
 	}
+	if dumpCfg := dump.ConfigFromEnv(); dumpCfg.Enabled() {
+		s.Dump = dump.New(st, dumpCfg)
+	}
 	return s, nil
 }
 
@@ -262,6 +267,7 @@ func (s *Server) Routes() http.Handler {
 			r.Delete("/ocupaciones/{id}", s.adminOnly(s.handleAdminDeleteAulaOccupancy))
 
 			r.Get("/importaciones", s.adminOnly(s.handleAdminImports))
+			r.Post("/dump", s.adminOnly(s.handleAdminDump))
 			r.Post("/importaciones/horarios", s.adminOnly(s.handleImportHorarios))
 			r.Post("/importaciones/misprofesores", s.adminOnly(s.handleImportMisProfesores))
 			r.Get("/importaciones/misprofesores", s.adminOnly(s.handleImportStatus))

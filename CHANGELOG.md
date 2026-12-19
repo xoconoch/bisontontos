@@ -2,6 +2,19 @@
 
 Todas las fechas usan formato ISO (UTC).
 
+## [1.5.1] - 2026-12-19
+
+### Dump público diario a GitHub
+- Nuevo dump diario de los datos públicamente accesibles del sitio hacia un repositorio de GitHub (`dump.sql` con esquema e `INSERT` deterministas + `figuras/`), subido en un commit atómico.
+- Se habilita solo al definir `DUMP_REPO` y `DUMP_TOKEN` (opcionalmente `DUMP_BRANCH`, por defecto `main`); se ejecuta a las 03:00 `America/Monterrey` con catch-up al arrancar y reintentos con backoff.
+- Lista blanca de tablas y columnas públicas: excluye sesiones admin, tokens, TOTP, eventos de seguridad, reportes, solicitudes, vínculos pendientes, importaciones, embeddings, `ip_hash`, `raw_json`, reseñas ocultas y reportes de aula no aprobados.
+- Nuevo endpoint admin `POST /api/admin/dump` y botón «Subir dump ahora» en `/admin/importaciones`.
+- Nueva migración de esquema (`user_version = 3`) con la tabla `dump_state` para registrar el último dump exitoso.
+- Script `scripts/restore-dump.sh` para restaurar un dump en una base SQLite nueva y documentación en README y `.env.example`.
+
+### Versión
+- Versión `1.5.1`.
+
 ## [1.5.0] - 2026-12-18
 
 ### Concurrencia de SQLite

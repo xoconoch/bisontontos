@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import {
     listarImportaciones, previsualizarHorarios, importarHorarios,
-    iniciarImportacionMisProfesores, estadoImportacionMisProfesores
+    iniciarImportacionMisProfesores, estadoImportacionMisProfesores, subirDump
   } from '$lib/api/admin/sistema.js';
   import { ok, fail, camposDe } from '$lib/admin/feedback.svelte.js';
 
@@ -21,6 +21,9 @@
   let timer = null;
 
   let historial = $state([]);
+  let dumpBusy = $state(false);
+  let dumpResult = $state(null);
+  let dumpError = $state('');
 
   async function loadHistorial() {
     try {
@@ -71,6 +74,18 @@
         }
       } catch {}
     }, 2500);
+  }
+
+  async function subirDumpAhora() {
+    dumpBusy = true;
+    dumpError = '';
+    try {
+      dumpResult = await subirDump();
+      ok('Dump público subido a GitHub');
+    } catch (e) {
+      dumpError = e?.message || 'No se pudo subir el dump';
+      fail(e);
+    } finally { dumpBusy = false; }
   }
 
   async function importarMP() {
@@ -127,6 +142,30 @@
   <p class="admin-muted" style="margin-top: 10px;">
     {job.en_curso ? `En curso: ${job.hechos}/${job.total} — ${job.mensaje}` : (job.error ? `Error: ${job.error}` : (job.mensaje || 'Sin importación reciente'))}
   </p>
+</div>
+
+<div class="admin-card">
+  <h2>Dump público</h2>
+  <p class="admin-muted">Genera el dump de los datos públicamente accesibles y lo sube al repositorio de GitHub configurado.</p>
+  <div class="admin-actions" style="margin-top: 12px;">
+    <button class="admin-btn" type="button" disabled={dumpBusy} onclick={subirDumpAhora}>
+      {dumpBusy ? 'Subiendo…' : 'Subir dump ahora'}
+    </button>
+  </div>
+  {#if dumpError}
+    <p class="admin-error" style="margin-top: 10px;">{dumpError}</p>
+  {/if}
+  {#if dumpResult}
+    <div class="admin-item" style="margin-top: 12px;">
+      <strong>Dump subido</strong>
+      <p class="admin-muted">
+        {dumpResult.archivos} archivos · {dumpResult.figuras} figuras · commit {dumpResult.commit}
+      </p>
+      <p class="admin-muted">
+        <a href="https://github.com/{dumpResult.repo}" target="_blank" rel="noreferrer">{dumpResult.repo}</a>
+      </p>
+    </div>
+  {/if}
 </div>
 
 <div class="admin-card">

@@ -117,6 +117,20 @@ El panel `/admin` requiere contraseña y un código TOTP de 6 dígitos. Para gen
 
 La seguridad incluye CSRF con doble cookie y validación de `Origin`, sesiones admin hasheadas y revocables, rate limiting por IP confiable, cabeceras CSP/HSTS/COOP/CORP y registro de eventos en `security_events`.
 
+## Dump público diario a GitHub
+
+Si defines `DUMP_REPO` (por ejemplo `xoconoch/bisontontos-datos`) y `DUMP_TOKEN` (token con permiso de escritura de contenidos sobre ese repositorio), Bisontontos sube cada día a las 03:00 (`America/Monterrey`) un dump de los datos públicamente accesibles del sitio. Al arrancar hace catch-up si nunca se ha subido o si pasaron más de 24 h desde el último envío exitoso. La rama se puede ajustar con `DUMP_BRANCH` (por defecto `main`); los errores se reintentan con backoff y solo quedan en los logs.
+
+El dump escribe `dump.sql` (esquema e `INSERT` deterministas) y `figuras/` en el repositorio, reemplazando el snapshot anterior en un único commit atómico. Incluye solo tablas y columnas públicas: profesores, materias, cursos, sesiones de clase, semestres, aulas, reseñas visibles (sin `ip_hash` ni `raw_json`), reportes de aula aprobados, ocupaciones, ejercicios, números, referencias, metadatos y figuras. Quedan fuera sesiones admin, tokens, TOTP, eventos de seguridad, reportes, solicitudes, vínculos pendientes, importaciones y embeddings.
+
+También puedes disparar una subida manual desde `/admin/importaciones` con el botón «Subir dump ahora» o con `POST /api/admin/dump` (requiere sesión admin).
+
+Para restaurar un dump en una base SQLite nueva (requiere `sqlite3`):
+
+```bash
+./scripts/restore-dump.sh /ruta/al/dump /ruta/destino/bisontontos.db
+```
+
 ## Notas
 
 - Las reseñas importadas de MisProfesores.com se muestran con atribución y enlace a la fuente; el operador del sitio asume la responsabilidad de su uso.
