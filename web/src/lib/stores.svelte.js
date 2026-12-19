@@ -1,6 +1,6 @@
 import { api } from './api.js';
 
-const defaultConfig = { clave_sitio_turnstile: '', materias: [] };
+const defaultConfig = { version: '', clave_sitio_turnstile: '', materias: [] };
 
 export const appState = $state({
   config: defaultConfig,

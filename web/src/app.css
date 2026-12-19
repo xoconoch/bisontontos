@@ -621,6 +621,7 @@ label.field, .field-label { display: block; font-weight: 600; font-size: 0.82rem
 }
 .footer-links a { text-decoration: none; }
 .footer-links a:hover { color: var(--aqua); }
+.footer-version { color: #9f9792; }
 
 .footer-install {
   display: inline-flex;

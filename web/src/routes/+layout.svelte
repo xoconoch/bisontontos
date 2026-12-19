@@ -4,7 +4,7 @@
   import { fade } from 'svelte/transition';
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/stores';
-  import { loadConfig } from '$lib/stores.svelte.js';
+  import { loadConfig, appState } from '$lib/stores.svelte.js';
   import { initPwa, isStandalone, promptInstall } from '$lib/pwa.js';
   import { hasInternalHistory, goBack } from '$lib/navigation.js';
   import Icon from '$lib/Icon.svelte';
@@ -81,7 +81,6 @@
       <a class="nav-link" class:active={active('/')} href="/">Inicio</a>
       <a class="nav-link" class:active={active('/aulas')} href="/aulas">Aulas libres</a>
       <a class="nav-link" class:active={active('/ejercicios')} href="/ejercicios">Ejercicios</a>
-      <a class="nav-link" class:active={active('/contacto')} href="/contacto">Contacto</a>
     </nav>
 
     <OfflineBanner />
@@ -98,8 +97,10 @@
       <div class="footer-links">
         <a href="/terminos">Términos</a>
         <a href="/privacidad">Privacidad</a>
-        <a href="mailto:contacto@cordovault.com">contacto@cordovault.com</a>
+        <a href="/contacto">Contacto</a>
         <a href="https://github.com/xoconoch/bisontontos" target="_blank" rel="noopener noreferrer">Fuente</a>
+        <a href="https://github.com/xoconoch/bisontontos-dump" target="_blank" rel="noopener noreferrer">Dump de datos</a>
+        <span class="footer-version">v{appState.config.version}</span>
         {#if !$isStandalone}
           <button class="footer-install" type="button" onclick={promptInstall}>
             <Icon name="install" size={15} /> Instalar app
